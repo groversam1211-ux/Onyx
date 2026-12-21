@@ -2306,7 +2306,8 @@ class PlayerEngineManager(
     private fun buildLocalDataSourceFactory(): DataSource.Factory {
         val httpDataSourceFactory = buildHardenedHttpDataSourceFactory(activeHttpRequestHeaders)
         val baseDataSourceFactory = DefaultDataSource.Factory(context, httpDataSourceFactory)
-        return OnyxVaultDataSource.Factory(baseDataSourceFactory) { uri ->
+        val bufferedFactory = BufferedLocalDataSource.Factory(baseDataSourceFactory)
+        return OnyxVaultDataSource.Factory(bufferedFactory) { uri ->
             com.example.data.OnyxVaultHeaderLock.resolveHeaderLockedVaultId(uri, prefs)
         }
     }
@@ -4849,6 +4850,41 @@ class PlayerEngineManager(
             } else {
                 val seekParams = when {
                     !fastKeyframeScrubbingEnabled -> SeekParameters.EXACT
+                    preferPreviousSync -> SeekParameters.PREVIOUS_SYNC
+                    else -> SeekParameters.CLOSEST_SYNC
+                }
+                player.setSeekParameters(seekParams)
+                player.seekTo(clamped)
+            }
+        }
+        syncExternalAudioSeek(clamped)
+    }
+
+    /**
+     * Single direct keyframe seek for quick (<350ms) horizontal screen flicks.
+     * Never toggles ScrubbingMode or tears down the audio renderer.
+     */
+    fun seekQuickSwipe(positionMs: Long, preferPreviousSync: Boolean = false) {
+        val dur = _durationMs.value
+        val bounded = if (dur > 0L) positionMs.coerceIn(0L, dur) else positionMs.coerceAtLeast(0L)
+        val abActive = isAbLoopBoundsActive()
+        val clamped = resolveEffectiveSeekTargetMs(bounded)
+        _currentPositionMs.value = clamped
+        updateActiveSubtitleCue(clamped)
+        pushCurrentAssVideoTime(positionMsOverride = clamped, forceImmediate = true)
+
+        _exoPlayerFlow.value?.let { player ->
+            if (abActive) {
+                lastAbLoopJumpRealtimeMs = android.os.SystemClock.elapsedRealtime()
+                player.setSeekParameters(SeekParameters.EXACT)
+                try {
+                    player.seekTo(clamped)
+                } finally {
+                    player.setSeekParameters(preferredNonScrubSeekParameters())
+                }
+            } else {
+                val seekParams = when {
+                    !fastKeyframeScrubbingEnabled -> preferredNonScrubSeekParameters()
                     preferPreviousSync -> SeekParameters.PREVIOUS_SYNC
                     else -> SeekParameters.CLOSEST_SYNC
                 }

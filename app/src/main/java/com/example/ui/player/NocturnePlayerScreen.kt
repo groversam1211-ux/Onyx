@@ -1071,7 +1071,7 @@ fun NocturnePlayerScreen(
         controlsInteractionNonce++
     }
 
-    // 2. Horizontal Screen Swipe Pipeline: Deferred ScrubbingMode (220ms) so quick flicks perform
+    // 2. Horizontal Screen Swipe Pipeline: Deferred ScrubbingMode (350ms) so quick flicks perform
     // a single direct keyframe seek with ZERO audio renderer teardown or re-buffer stall.
     val swipePacingRef = remember { SwipeSeekPacingRef() }
     val handleHorizontalSwipeScrubStart: (Long, Float) -> Unit = { initialPos, _ ->
@@ -1103,7 +1103,7 @@ fun NocturnePlayerScreen(
         scrubPreviewPositionMsState.longValue = resolvedTargetPos
         val nowMs = android.os.SystemClock.elapsedRealtime()
         if (!swipePacingRef.isLiveScrubbingActivated) {
-            if ((nowMs - swipePacingRef.swipeStartRealtimeMs) >= 220L) {
+            if ((nowMs - swipePacingRef.swipeStartRealtimeMs) >= 350L) {
                 swipePacingRef.isLiveScrubbingActivated = true
                 swipePacingRef.lastHwSeekRealtimeMs = nowMs
                 swipePacingRef.lastHwTargetMs = resolvedTargetPos
@@ -1122,7 +1122,7 @@ fun NocturnePlayerScreen(
     }
     val handleHorizontalSwipeScrubEnd: (Long, Boolean) -> Unit = { finalPos, canceled ->
         val wasSwiping = isHorizontalSwipeSeeking
-        val activatedLiveScrub = swipePacingRef.isLiveScrubbingActivated
+        val didActivateLiveScrubForSwipe = swipePacingRef.isLiveScrubbingActivated
         val swipeDurationMs = (android.os.SystemClock.elapsedRealtime() - swipePacingRef.swipeStartRealtimeMs)
             .coerceAtLeast(0L)
         swipePacingRef.isLiveScrubbingActivated = false
@@ -1138,23 +1138,19 @@ fun NocturnePlayerScreen(
                 timelineClock.seekLockUntilRealtimeMs = 0L
                 timelineClock.positionMs = dragStartPosMs
             }
-            if (activatedLiveScrub) {
+            if (didActivateLiveScrubForSwipe) {
                 playerEngine.stopScrubbing(
                     positionMs = resolvedFinal,
                     canceled = canceled,
                     exactFinalSeek = !globalSettings.fastKeyframeScrubbing
                 )
-            } else {
-                if (engineScrubbing) {
-                    playerEngine.disableScrubbingMode()
-                }
-                if (!canceled) {
-                    playerEngine.seekTo(
-                        positionMs = resolvedFinal,
-                        preferPreviousSync = resolvedFinal < dragStartPosMs
-                    )
-                    PlaybackPerfProbe.onQuickFlickSeek(playerEngine.exoPlayerFlow.value, swipeDurationMs)
-                }
+                PlaybackPerfProbe.overrideLastSwipeDuration(swipeDurationMs)
+            } else if (!canceled) {
+                playerEngine.seekQuickSwipe(
+                    positionMs = resolvedFinal,
+                    preferPreviousSync = resolvedFinal < dragStartPosMs
+                )
+                PlaybackPerfProbe.onQuickFlickSeek(playerEngine.exoPlayerFlow.value, swipeDurationMs)
             }
         } else if (engineScrubbing) {
             playerEngine.disableScrubbingMode()

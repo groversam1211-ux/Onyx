@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * TEMPORARY read-only diagnostic probe measuring exact millisecond startup latency
@@ -38,6 +39,9 @@ object PlaybackPerfProbe {
         val seekMapDeltaMs: Long = -1L,
         val seekMapSeekable: Boolean? = null,
         val seekMapDurationMs: Long = -1L,
+        val extractorReadsToSeekMap: Long = 0L,
+        val upstreamReadsToSeekMap: Long = 0L,
+        val bytesReadToSeekMap: Long = 0L,
         val surfaceBoundDeltaMs: Long = -1L,
         val tracksDeltaMs: Long = -1L,
         val videoDecDeltaMs: Long = -1L,
@@ -87,6 +91,9 @@ object PlaybackPerfProbe {
                 append(" rd=").append(fmt(firstReadDeltaMs))
                 append(" map=").append(fmt(seekMapDeltaMs))
                 append(" skbl=").append(when (seekMapSeekable) { true -> "Y"; false -> "N"; null -> "?" }).append('\n')
+                append("io=").append(extractorReadsToSeekMap)
+                append("/").append(upstreamReadsToSeekMap)
+                append(" ").append(bytesReadToSeekMap / 1024L).append("KB\n")
                 append("vDec=").append(fmt(videoDecDeltaMs))
                 append("(").append(fmt(videoDecoderInitMs)).append(") ")
                 append("aDec=").append(fmt(audioDecDeltaMs)).append('\n')
@@ -118,6 +125,7 @@ object PlaybackPerfProbe {
                 appendLine("  scheme=${playbackScheme.ifBlank { "?" }} allFilesAccess=$allFilesAccess usesAssExtractor=$usesAssExtractor startPosMs=$startPosMs")
                 appendLine("  tLoadStart=${fmt(loadStartDeltaMs)} tPrepare=${fmt(prepareDeltaMs)} tSurfaceBound=${fmt(surfaceBoundDeltaMs)} tTracks=${fmt(tracksDeltaMs)}")
                 appendLine("  tSniff=${fmt(sniffDoneDeltaMs)} tFirstRead=${fmt(firstReadDeltaMs)} tSeekMap=${fmt(seekMapDeltaMs)} (seekable=${seekMapSeekable ?: "?"}, dur=${fmt(seekMapDurationMs)})")
+                appendLine("  ioToSeekMap: extractorReads=$extractorReadsToSeekMap upstreamReads=$upstreamReadsToSeekMap bytes=${bytesReadToSeekMap / 1024L}KB")
                 appendLine("  tVideoDec=${fmt(videoDecDeltaMs)} (init=${fmt(videoDecoderInitMs)}) vDecoder=${videoDecoderName.ifBlank { "--" }}")
                 appendLine("  tAudioDec=${fmt(audioDecDeltaMs)} aDecoder=${audioDecoderName.ifBlank { "--" }}")
                 appendLine("  tReady=${fmt(readyDeltaMs)} tFrame1=${fmt(frame1DeltaMs)} surfaceClears=$surfaceClearCount surfaceResizes=$surfaceResizeCount")
@@ -150,6 +158,9 @@ object PlaybackPerfProbe {
     private var hasFirstReadForLaunch: Boolean = false
     @Volatile
     private var hasSeekMapForLaunch: Boolean = false
+    private val extractorReadsCounter = AtomicLong(0L)
+    private val upstreamReadsCounter = AtomicLong(0L)
+    private val bytesReadCounter = AtomicLong(0L)
 
     // Swipe tracking (in-memory, zero allocations on hot drag path)
     @Volatile
@@ -259,6 +270,9 @@ object PlaybackPerfProbe {
         hasSniffDoneForLaunch = false
         hasFirstReadForLaunch = false
         hasSeekMapForLaunch = false
+        extractorReadsCounter.set(0L)
+        upstreamReadsCounter.set(0L)
+        bytesReadCounter.set(0L)
         swipeInProgress = false
         awaitingLiftReady = false
         awaitingLiftFrames = false
@@ -296,6 +310,9 @@ object PlaybackPerfProbe {
         hasSniffDoneForLaunch = false
         hasFirstReadForLaunch = false
         hasSeekMapForLaunch = false
+        extractorReadsCounter.set(0L)
+        upstreamReadsCounter.set(0L)
+        bytesReadCounter.set(0L)
         val d = deltaSinceT0(now)
         val manage = checkAllFilesAccess()
         update { s ->
@@ -325,17 +342,34 @@ object PlaybackPerfProbe {
         update { s -> if (s.firstReadDeltaMs < 0L) s.copy(firstReadDeltaMs = d) else s }
     }
 
+    fun onExtractorReadCall() {
+        if (!hasPreparedCurrentLaunch || hasSeekMapForLaunch) return
+        extractorReadsCounter.incrementAndGet()
+    }
+
+    fun onUpstreamRead(bytesRead: Int) {
+        if (!hasPreparedCurrentLaunch || hasSeekMapForLaunch || bytesRead <= 0) return
+        upstreamReadsCounter.incrementAndGet()
+        bytesReadCounter.addAndGet(bytesRead.toLong())
+    }
+
     fun onSeekMapEmitted(isSeekable: Boolean, durationUs: Long) {
         if (!hasPreparedCurrentLaunch || hasSeekMapForLaunch) return
         hasSeekMapForLaunch = true
         val d = deltaSinceT0(nowMs())
         val durMs = if (durationUs > 0L) durationUs / 1_000L else -1L
+        val extReads = extractorReadsCounter.get()
+        val upReads = upstreamReadsCounter.get()
+        val upBytes = bytesReadCounter.get()
         update { s ->
             if (s.seekMapDeltaMs < 0L) {
                 s.copy(
                     seekMapDeltaMs = d,
                     seekMapSeekable = isSeekable,
-                    seekMapDurationMs = durMs
+                    seekMapDurationMs = durMs,
+                    extractorReadsToSeekMap = extReads,
+                    upstreamReadsToSeekMap = upReads,
+                    bytesReadToSeekMap = upBytes
                 )
             } else {
                 s
@@ -406,7 +440,7 @@ object PlaybackPerfProbe {
         }
     }
 
-    fun onSwipeStop(player: ExoPlayer?) {
+    fun onSwipeStop(player: ExoPlayer?, fullSwipeDurationMs: Long = -1L) {
         if (!swipeInProgress) return
         val now = nowMs()
         swipeInProgress = false
@@ -414,7 +448,11 @@ object PlaybackPerfProbe {
         val curRendered = counters?.renderedOutputBufferCount ?: swipeStartRendered
         val curDropped = counters?.droppedBufferCount ?: swipeStartDropped
         val curSkipped = counters?.skippedInputBufferCount ?: swipeStartSkippedInput
-        val duration = (now - swipeStartRealtimeMs).coerceAtLeast(0L)
+        val duration = if (fullSwipeDurationMs >= 0L) {
+            fullSwipeDurationMs
+        } else {
+            (now - swipeStartRealtimeMs).coerceAtLeast(0L)
+        }
         val alreadyReady = try {
             player?.playbackState == Player.STATE_READY
         } catch (_: Throwable) {
@@ -443,6 +481,11 @@ object PlaybackPerfProbe {
                 liftToNextFrameMs = -1L
             )
         }
+    }
+
+    fun overrideLastSwipeDuration(fullSwipeDurationMs: Long) {
+        if (fullSwipeDurationMs < 0L) return
+        update { s -> s.copy(swipeDurationMs = fullSwipeDurationMs) }
     }
 
     fun onQuickFlickSeek(player: ExoPlayer?, swipeDurationMs: Long) {
