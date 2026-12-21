@@ -186,6 +186,8 @@ class GlassPocketsMigrationTest {
             assertTrue("whole.offsetYDp out of range: ${whole.offsetYDp}", whole.offsetYDp in -6.0f..14.0f)
             assertTrue("whole.offsetXDp out of range: ${whole.offsetXDp}", whole.offsetXDp in -5.0f..5.0f)
             assertTrue("whole.scale out of range: ${whole.scale}", whole.scale in 0.96f..1.0f)
+            assertTrue("whole.widthFraction out of range: ${whole.widthFraction}", whole.widthFraction in 0.44f..0.525f)
+            assertTrue("whole.heightFactor out of range: ${whole.heightFactor}", whole.heightFactor in 0.93f..1.07f)
             if (whole.rotationDeg < 0f) wholeNegativeCount++ else wholePositiveCount++
             if (prevWholeRotation != null && (prevWholeRotation >= 0f) == (whole.rotationDeg >= 0f)) {
                 sameWholeLeanAdjacentCount++
@@ -196,9 +198,16 @@ class GlassPocketsMigrationTest {
                 assertTrue("rotationDeg out of harmonized range: ${pose.rotationDeg}", pose.rotationDeg in -3.5f..3.5f)
                 assertTrue("offsetXDp out of range: ${pose.offsetXDp}", pose.offsetXDp in -9.0f..9.0f)
                 assertTrue("widthFraction out of range: ${pose.widthFraction}", pose.widthFraction in 0.84f..0.94f)
-                assertTrue("topPeekDp unsafe: ${pose.topPeekDp}", pose.topPeekDp in 7f..30f)
+                assertTrue("topPeekDp unsafe: ${pose.topPeekDp}", pose.topPeekDp in 3f..25f)
                 assertTrue("pressLiftDp should lift upward: ${pose.pressLiftDp}", pose.pressLiftDp < 0f)
+                assertTrue("openScaleDelta out of range: ${pose.openScaleDelta}", pose.openScaleDelta in 0.02f..0.04f)
+                assertTrue("openDriftXDp magnitude out of range: ${pose.openDriftXDp}", kotlin.math.abs(pose.openDriftXDp) in 3.0f..6.0f)
+                assertTrue("openTiltDeltaDeg magnitude out of range: ${pose.openTiltDeltaDeg}", kotlin.math.abs(pose.openTiltDeltaDeg) in 1.8f..3.2f)
+                assertTrue("singleOpenLiftDp out of range: ${pose.singleOpenLiftDp}", pose.singleOpenLiftDp in -14f..-10f)
             }
+            assertTrue("back openLiftDp out of range: ${poses.back.openLiftDp}", poses.back.openLiftDp in -23f..-18f)
+            assertTrue("middle openLiftDp out of range: ${poses.middle.openLiftDp}", poses.middle.openLiftDp in -17f..-13f)
+            assertTrue("front openLiftDp out of range: ${poses.front.openLiftDp}", poses.front.openLiftDp in -11f..-8f)
             if ((poses.back.rotationDeg >= 0f) == (poses.middle.rotationDeg >= 0f)) {
                 sameLeanBackMidCount++
             }
@@ -214,5 +223,79 @@ class GlassPocketsMigrationTest {
         assertTrue("Expected some folders with same-direction back/middle lean, got $sameLeanBackMidCount", sameLeanBackMidCount > 4)
         assertTrue("Expected non-staircase peek heights across folders, got $nonStaircaseCount", nonStaircaseCount > 4)
         assertTrue("Expected both negative and positive front tilts", negativeFrontCount > 5 && positiveFrontCount > 5)
+    }
+
+    @Test
+    fun folioSleeveScatterRowsRespectCompositionOverlapAndSafetyBounds() {
+        var overlapCount = 0
+        var tightCount = 0
+        var looseCount = 0
+        var leftOnTopOverlap = 0
+        var rightOnTopOverlap = 0
+
+        for (i in 0 until 120) {
+            val leftPath = "/storage/emulated/0/Movies/Row_${i}_A"
+            val rightPath = "/storage/emulated/0/Movies/Row_${i}_B"
+            val leftPose = computeFolioSleevePoses(leftPath, "b_${i}_a").whole
+            val rightPose = computeFolioSleevePoses(rightPath, "b_${i}_b").whole
+            val spec = computeFolioSleeveRowLayout(
+                rowWidthDp = 360f,
+                density = 2.75f,
+                leftFolderKey = leftPath,
+                leftBucketId = "b_${i}_a",
+                leftPose = leftPose,
+                rightFolderKey = rightPath,
+                rightBucketId = "b_${i}_b",
+                rightPose = rightPose
+            )
+            assertEquals(2, spec.items.size)
+            assertTrue("minEdgeInsetDp < 6.dp: ${spec.minEdgeInsetDp}", spec.minEdgeInsetDp >= 6.0f)
+            when (spec.kind) {
+                FolioSleeveRowKind.OVERLAP -> {
+                    overlapCount++
+                    assertTrue("overlap out of 4..11dp: ${spec.horizontalOverlapDp}", spec.horizontalOverlapDp in 3.9f..11.1f)
+                    assertTrue("stagger on overlap must be 20..34dp: ${spec.verticalStaggerDp}", spec.verticalStaggerDp in 24.0f..34.0f)
+                    val l = spec.items[0]
+                    val r = spec.items[1]
+                    if (l.zIndex > r.zIndex) {
+                        leftOnTopOverlap++
+                        assertTrue("Lower sleeve should sit in front on overlap", l.yPx > r.yPx)
+                    } else {
+                        rightOnTopOverlap++
+                        assertTrue("Lower sleeve should sit in front on overlap", r.yPx > l.yPx)
+                    }
+                }
+                FolioSleeveRowKind.TIGHT_CLUSTER -> {
+                    tightCount++
+                    val gapDp = -spec.horizontalOverlapDp
+                    assertTrue("tight gap out of 4..10dp: $gapDp", gapDp in 3.9f..10.1f)
+                    assertTrue("tight stagger out of 12..28dp: ${spec.verticalStaggerDp}", spec.verticalStaggerDp in 11.9f..28.1f)
+                }
+                FolioSleeveRowKind.LOOSE -> {
+                    looseCount++
+                    val gapDp = -spec.horizontalOverlapDp
+                    assertTrue("loose gap out of 12..18dp: $gapDp", gapDp in 11.9f..18.1f)
+                    assertTrue("loose stagger out of 8..24dp: ${spec.verticalStaggerDp}", spec.verticalStaggerDp in 7.9f..24.1f)
+                }
+                FolioSleeveRowKind.SINGLE -> error("Expected pair row")
+            }
+        }
+        assertTrue("Expected mix of OVERLAP ($overlapCount), TIGHT ($tightCount), LOOSE ($looseCount)",
+            overlapCount in 25..70 && tightCount in 20..65 && looseCount in 12..55)
+        assertTrue("Expected non-patterned z-order on overlap rows ($leftOnTopOverlap vs $rightOnTopOverlap)",
+            leftOnTopOverlap > 5 && rightOnTopOverlap > 5)
+
+        // Odd last folder stays organically inside safe margins
+        val singlePose = computeFolioSleevePoses("/storage/emulated/0/Movies/LastOdd", "odd1").whole
+        val singleSpec = computeFolioSleeveRowLayout(
+            rowWidthDp = 360f,
+            density = 2.75f,
+            leftFolderKey = "/storage/emulated/0/Movies/LastOdd",
+            leftBucketId = "odd1",
+            leftPose = singlePose
+        )
+        assertEquals(FolioSleeveRowKind.SINGLE, singleSpec.kind)
+        assertEquals(1, singleSpec.items.size)
+        assertTrue("single minEdgeInsetDp < 6.dp: ${singleSpec.minEdgeInsetDp}", singleSpec.minEdgeInsetDp >= 6.0f)
     }
 }

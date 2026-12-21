@@ -4383,7 +4383,7 @@ internal fun OnyxHomeTabContent(
                                 ) + 16.dp + navBarInset
                                 maxOf(folderBottomPadding, miniNavBarClearance)
                             } else if (isSleeveFolio) {
-                                folderBottomPadding + 24.dp
+                                folderBottomPadding + 28.dp
                             } else {
                                 folderBottomPadding
                             }
@@ -4392,15 +4392,15 @@ internal fun OnyxHomeTabContent(
                                 columns = GridCells.Fixed(folioColumnCount),
                                 userScrollEnabled = true,
                                 contentPadding = PaddingValues(
-                                    start = if (isSleeveFolio) 18.dp else 16.dp,
-                                    end = if (isSleeveFolio) 18.dp else 16.dp,
-                                    top = if (isSleeveFolio) 12.dp else 4.dp,
+                                    start = if (isSleeveFolio) 0.dp else 16.dp,
+                                    end = if (isSleeveFolio) 0.dp else 16.dp,
+                                    top = if (isSleeveFolio) 10.dp else 4.dp,
                                     bottom = folioBottomPadding
                                 ),
                                 horizontalArrangement = Arrangement.spacedBy(
                                     when {
                                         isMiniFolio -> 10.dp
-                                        isSleeveFolio -> 20.dp
+                                        isSleeveFolio -> 0.dp
                                         else -> 12.dp
                                     }
                                 ),
@@ -4408,7 +4408,7 @@ internal fun OnyxHomeTabContent(
                                     when {
                                         isMiniFolio -> 10.dp
                                         isClassicFolio -> 18.dp
-                                        isSleeveFolio -> 30.dp
+                                        isSleeveFolio -> 22.dp
                                         else -> 14.dp
                                     }
                                 ),
@@ -4417,25 +4417,10 @@ internal fun OnyxHomeTabContent(
                                     .testTag("folders_folio_grid")
                             ) {
                             val itemContentType = "folder_folio_${folioStyle.name}"
-                            val renderFolioItem: @Composable (VideoFolder, Boolean, Boolean, androidx.compose.runtime.State<Float>, Int, ((Boolean) -> Unit)?) -> Unit = { folder, isPinned, isFolderSelected, selectionProgressState, sleeveColumnIndex, onSleevePressChange ->
-                                val bucketId = folder.bucketId
-                                val latestIsFolderSelectMode = rememberUpdatedState(isFolderSelectMode)
-                                val latestOnOpenFolder = rememberUpdatedState(onOpenFolder)
-                                val latestFolder = rememberUpdatedState(folder)
-                                val onCardClick = remember(bucketId, onToggleSelectFolder) {
-                                    {
-                                        if (latestIsFolderSelectMode.value) {
-                                            onToggleSelectFolder(bucketId)
-                                        } else {
-                                            latestOnOpenFolder.value(latestFolder.value)
-                                        }
-                                    }
-                                }
-                                val onCardLongClick = remember(bucketId, onFolderLongClick) {
-                                    { onFolderLongClick(latestFolder.value) }
-                                }
-                                val cardProps = remember(
-                                    bucketId,
+                            @Composable
+                            fun rememberFolioCardData(folder: VideoFolder): FolioCardData {
+                                return remember(
+                                    folder.bucketId,
                                     folder.normalizedPath,
                                     folder.path,
                                     folder.name,
@@ -4466,7 +4451,7 @@ internal fun OnyxHomeTabContent(
                                         )
                                     }
                                     FolioCardData(
-                                        bucketId = bucketId,
+                                        bucketId = folder.bucketId,
                                         folderPath = folder.normalizedPath.ifBlank { folder.path },
                                         name = folder.name,
                                         subtitleText = subtitleText,
@@ -4477,6 +4462,25 @@ internal fun OnyxHomeTabContent(
                                         showLast = globalSettings.highlightLastMediaInFolder && folder.containsLastPlayed
                                     )
                                 }
+                            }
+                            val renderFolioItem: @Composable (VideoFolder, Boolean, Boolean, androidx.compose.runtime.State<Float>, Int, ((Boolean) -> Unit)?, Boolean, Float) -> Unit = { folder, isPinned, isFolderSelected, selectionProgressState, sleeveColumnIndex, onSleevePressChange, sleeveUsesScatterRow, sleeveBaseZIndex ->
+                                val bucketId = folder.bucketId
+                                val latestIsFolderSelectMode = rememberUpdatedState(isFolderSelectMode)
+                                val latestOnOpenFolder = rememberUpdatedState(onOpenFolder)
+                                val latestFolder = rememberUpdatedState(folder)
+                                val onCardClick = remember(bucketId, onToggleSelectFolder) {
+                                    {
+                                        if (latestIsFolderSelectMode.value) {
+                                            onToggleSelectFolder(bucketId)
+                                        } else {
+                                            latestOnOpenFolder.value(latestFolder.value)
+                                        }
+                                    }
+                                }
+                                val onCardLongClick = remember(bucketId, onFolderLongClick) {
+                                    { onFolderLongClick(latestFolder.value) }
+                                }
+                                val cardProps = rememberFolioCardData(folder)
                                 OnyxFolioFolderCard(
                                     data = cardProps,
                                     style = folioStyle,
@@ -4487,8 +4491,95 @@ internal fun OnyxHomeTabContent(
                                     onLongClick = onCardLongClick,
                                     selectionProgressState = selectionProgressState,
                                     sleeveColumnIndex = sleeveColumnIndex,
-                                    onSleevePressChange = onSleevePressChange
+                                    onSleevePressChange = onSleevePressChange,
+                                    sleeveUsesScatterRow = sleeveUsesScatterRow,
+                                    sleeveBaseZIndex = sleeveBaseZIndex
                                 )
+                            }
+                            val renderSleeveScatterSection: (List<Pair<VideoFolder, String>>, Boolean, String) -> Unit = { sectionFolders, isPinnedSection, keyPrefix ->
+                                val pairedRows = sectionFolders.chunked(2)
+                                items(
+                                    items = pairedRows,
+                                    key = { row -> "${keyPrefix}_${row.joinToString("_") { it.second }}" },
+                                    span = { GridItemSpan(maxLineSpan) },
+                                    contentType = { "folder_folio_SLEEVE_ROW" }
+                                ) { row ->
+                                    val leftFolder = row[0].first
+                                    val rightFolder = row.getOrNull(1)?.first
+                                    val leftCardData = rememberFolioCardData(leftFolder)
+                                    val rightCardData = rightFolder?.let { rememberFolioCardData(it) }
+
+                                    val leftSelected = if (selectedFolderBucketIds.isEmpty()) false else leftFolder.bucketId in selectedFolderBucketIds
+                                    val rightSelected = if (rightFolder == null || selectedFolderBucketIds.isEmpty()) false else rightFolder.bucketId in selectedFolderBucketIds
+
+                                    val leftSelProgress = rememberFolderSelectionProgress(leftSelected)
+                                    val rightSelProgress = rememberFolderSelectionProgress(rightSelected)
+
+                                    var leftPressed by remember(leftFolder.bucketId) { mutableStateOf(false) }
+                                    var rightPressed by remember(rightFolder?.bucketId) { mutableStateOf(false) }
+                                    val onLeftPress = remember(leftFolder.bucketId) { { pressed: Boolean -> leftPressed = pressed } }
+                                    val onRightPress = remember(rightFolder?.bucketId) { { pressed: Boolean -> rightPressed = pressed } }
+
+                                    val latestLeftSel = rememberUpdatedState(leftSelected)
+                                    val latestRightSel = rememberUpdatedState(rightSelected)
+                                    val latestLeftPressed = rememberUpdatedState(leftPressed)
+                                    val latestRightPressed = rememberUpdatedState(rightPressed)
+                                    val rowElevated by remember {
+                                        derivedStateOf {
+                                            latestLeftSel.value ||
+                                                latestRightSel.value ||
+                                                latestLeftPressed.value ||
+                                                latestRightPressed.value ||
+                                                leftSelProgress.value > 0.005f ||
+                                                rightSelProgress.value > 0.005f
+                                        }
+                                    }
+
+                                    FolioSleeveScatterRow(
+                                        leftData = leftCardData,
+                                        leftIsSelected = leftSelected,
+                                        leftIsPressed = leftPressed,
+                                        leftSelectionProgress = leftSelProgress,
+                                        leftContent = { baseZ ->
+                                            renderFolioItem(
+                                                leftFolder,
+                                                isPinnedSection,
+                                                leftSelected,
+                                                leftSelProgress,
+                                                0,
+                                                onLeftPress,
+                                                true,
+                                                baseZ
+                                            )
+                                        },
+                                        rightData = rightCardData,
+                                        rightIsSelected = rightSelected,
+                                        rightIsPressed = rightPressed,
+                                        rightSelectionProgress = rightSelProgress,
+                                        rightContent = if (rightFolder != null) {
+                                            { baseZ ->
+                                                renderFolioItem(
+                                                    rightFolder,
+                                                    isPinnedSection,
+                                                    rightSelected,
+                                                    rightSelProgress,
+                                                    1,
+                                                    onRightPress,
+                                                    true,
+                                                    baseZ
+                                                )
+                                            }
+                                        } else null,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .zIndex(if (rowElevated) 20f else 0f)
+                                            .animateItem(
+                                                fadeInSpec = null,
+                                                fadeOutSpec = null,
+                                                placementSpec = itemPlacementSpec
+                                            )
+                                    )
+                                }
                             }
                             if (keyedPinnedFolders.isNotEmpty()) {
                                 item(
@@ -4498,33 +4589,32 @@ internal fun OnyxHomeTabContent(
                                 ) {
                                     OnyxSectionOverlineHeader(
                                         title = "PINNED",
-                                        horizontalPadding = 0.dp,
+                                        horizontalPadding = if (isSleeveFolio) 16.dp else 0.dp,
                                         topPadding = 4.dp,
-                                        bottomPadding = if (isSleeveFolio) 12.dp else 2.dp
+                                        bottomPadding = if (isSleeveFolio) 14.dp else 2.dp
                                     )
                                 }
-                                itemsIndexed(keyedPinnedFolders, key = { _, pair -> pair.second }, contentType = { _, _ -> itemContentType }) { idx, (folder, _) ->
-                                    val isSelected = if (selectedFolderBucketIds.isEmpty()) false else folder.bucketId in selectedFolderBucketIds
-                                    val selectionProgressState = rememberFolderSelectionProgress(isSelected)
-                                    val latestIsSelected = rememberUpdatedState(isSelected)
-                                    val isElevated by remember {
-                                        derivedStateOf { latestIsSelected.value || selectionProgressState.value > 0.005f }
-                                    }
-                                    var isSleevePressed by remember { mutableStateOf(false) }
-                                    val sleeveCol = if (isSleeveFolio) idx % folioColumnCount else 0
-                                    val onPressCb: ((Boolean) -> Unit)? = if (isSleeveFolio) {
-                                        remember { { pressed -> isSleevePressed = pressed } }
-                                    } else null
-                                    Box(
-                                        modifier = Modifier
-                                            .zIndex(if (isElevated) 20f else if (isSleevePressed) 15f else 0f)
-                                            .animateItem(
-                                                fadeInSpec = null,
-                                                fadeOutSpec = null,
-                                                placementSpec = itemPlacementSpec
-                                            )
-                                    ) {
-                                        renderFolioItem(folder, true, isSelected, selectionProgressState, sleeveCol, onPressCb)
+                                if (isSleeveFolio) {
+                                    renderSleeveScatterSection(keyedPinnedFolders, true, "sleeve_pinned_row")
+                                } else {
+                                    itemsIndexed(keyedPinnedFolders, key = { _, pair -> pair.second }, contentType = { _, _ -> itemContentType }) { _, (folder, _) ->
+                                        val isSelected = if (selectedFolderBucketIds.isEmpty()) false else folder.bucketId in selectedFolderBucketIds
+                                        val selectionProgressState = rememberFolderSelectionProgress(isSelected)
+                                        val latestIsSelected = rememberUpdatedState(isSelected)
+                                        val isElevated by remember {
+                                            derivedStateOf { latestIsSelected.value || selectionProgressState.value > 0.005f }
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .zIndex(if (isElevated) 20f else 0f)
+                                                .animateItem(
+                                                    fadeInSpec = null,
+                                                    fadeOutSpec = null,
+                                                    placementSpec = itemPlacementSpec
+                                                )
+                                        ) {
+                                            renderFolioItem(folder, true, isSelected, selectionProgressState, 0, null, false, 0f)
+                                        }
                                     }
                                 }
                             }
@@ -4536,33 +4626,32 @@ internal fun OnyxHomeTabContent(
                                 ) {
                                     OnyxSectionOverlineHeader(
                                         title = "DEVICE FOLDERS",
-                                        horizontalPadding = 0.dp,
-                                        topPadding = if (isSleeveFolio) 16.dp else 4.dp,
-                                        bottomPadding = if (isSleeveFolio) 12.dp else 2.dp
+                                        horizontalPadding = if (isSleeveFolio) 16.dp else 0.dp,
+                                        topPadding = if (isSleeveFolio) 18.dp else 4.dp,
+                                        bottomPadding = if (isSleeveFolio) 14.dp else 2.dp
                                     )
                                 }
-                                itemsIndexed(keyedUnpinnedFolders, key = { _, pair -> pair.second }, contentType = { _, _ -> itemContentType }) { idx, (folder, _) ->
-                                    val isSelected = if (selectedFolderBucketIds.isEmpty()) false else folder.bucketId in selectedFolderBucketIds
-                                    val selectionProgressState = rememberFolderSelectionProgress(isSelected)
-                                    val latestIsSelected = rememberUpdatedState(isSelected)
-                                    val isElevated by remember {
-                                        derivedStateOf { latestIsSelected.value || selectionProgressState.value > 0.005f }
-                                    }
-                                    var isSleevePressed by remember { mutableStateOf(false) }
-                                    val sleeveCol = if (isSleeveFolio) idx % folioColumnCount else 0
-                                    val onPressCb: ((Boolean) -> Unit)? = if (isSleeveFolio) {
-                                        remember { { pressed -> isSleevePressed = pressed } }
-                                    } else null
-                                    Box(
-                                        modifier = Modifier
-                                            .zIndex(if (isElevated) 20f else if (isSleevePressed) 15f else 0f)
-                                            .animateItem(
-                                                fadeInSpec = null,
-                                                fadeOutSpec = null,
-                                                placementSpec = itemPlacementSpec
-                                            )
-                                    ) {
-                                        renderFolioItem(folder, false, isSelected, selectionProgressState, sleeveCol, onPressCb)
+                                if (isSleeveFolio) {
+                                    renderSleeveScatterSection(keyedUnpinnedFolders, false, "sleeve_row")
+                                } else {
+                                    itemsIndexed(keyedUnpinnedFolders, key = { _, pair -> pair.second }, contentType = { _, _ -> itemContentType }) { _, (folder, _) ->
+                                        val isSelected = if (selectedFolderBucketIds.isEmpty()) false else folder.bucketId in selectedFolderBucketIds
+                                        val selectionProgressState = rememberFolderSelectionProgress(isSelected)
+                                        val latestIsSelected = rememberUpdatedState(isSelected)
+                                        val isElevated by remember {
+                                            derivedStateOf { latestIsSelected.value || selectionProgressState.value > 0.005f }
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .zIndex(if (isElevated) 20f else 0f)
+                                                .animateItem(
+                                                    fadeInSpec = null,
+                                                    fadeOutSpec = null,
+                                                    placementSpec = itemPlacementSpec
+                                                )
+                                        ) {
+                                            renderFolioItem(folder, false, isSelected, selectionProgressState, 0, null, false, 0f)
+                                        }
                                     }
                                 }
                             }

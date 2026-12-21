@@ -124,7 +124,9 @@ internal data class WholeFolderPose(
     val rotationDeg: Float,
     val offsetYDp: Float,
     val offsetXDp: Float,
-    val scale: Float
+    val scale: Float,
+    val widthFraction: Float,
+    val heightFactor: Float
 )
 
 @Immutable
@@ -135,7 +137,13 @@ internal data class FolioSleeveCardPose(
     val widthFraction: Float,
     val pressLiftDp: Float,
     val pressDriftXDp: Float,
-    val pressTiltDeltaDeg: Float
+    val pressTiltDeltaDeg: Float,
+    val openLiftDp: Float,
+    val openDriftXDp: Float,
+    val openTiltDeltaDeg: Float,
+    val openScaleDelta: Float,
+    val singleOpenLiftDp: Float = -12f,
+    val singleOpenTiltDeltaDeg: Float = 1.5f
 )
 
 @Immutable
@@ -163,7 +171,7 @@ internal fun hashFolioSleeveSeed(folderPath: String, bucketId: String): Long {
     return splitMix64(h xor key.length.toLong())
 }
 
-private class SplitMix64Random(seed: Long) {
+internal class SplitMix64Random(seed: Long) {
     private var state = seed
 
     fun nextUnitFloat(): Float {
@@ -188,12 +196,16 @@ internal fun computeFolioSleevePoses(
         rotationDeg = wholeSign * rng.nextRange(0.7f, 3.6f),
         offsetYDp = rng.nextRange(-6.0f, 14.0f),
         offsetXDp = rng.nextRange(-5.0f, 5.0f),
-        scale = rng.nextRange(0.96f, 1.0f)
+        scale = rng.nextRange(0.96f, 1.0f),
+        widthFraction = rng.nextRange(0.44f, 0.525f),
+        heightFactor = rng.nextRange(0.93f, 1.07f)
     )
 
     fun sampleCard(
         minPeekDp: Float,
         maxPeekDp: Float,
+        minOpenLiftDp: Float,
+        maxOpenLiftDp: Float,
         minPressLiftDp: Float,
         maxPressLiftDp: Float
     ): FolioSleeveCardPose {
@@ -209,8 +221,20 @@ internal fun computeFolioSleevePoses(
             rng.nextUnitFloat() >= 0.5f -> 1f
             else -> -1f
         }
+        val rawDriftSign = when {
+            offsetXDp > 0.6f -> 1f
+            offsetXDp < -0.6f -> -1f
+            else -> rawLeanSign
+        }
         val pressDriftXDp = (rotationDeg * 0.45f + rng.nextRange(-2.4f, 2.4f)).coerceIn(-5.0f, 5.0f)
         val pressTiltDeltaDeg = rawLeanSign * rng.nextRange(0.6f, 2.0f)
+        // Confident natural-direction bloom on multiselect/press (never stiff symmetry)
+        val openLiftDp = rng.nextRange(minOpenLiftDp, maxOpenLiftDp)
+        val openDriftXDp = rawDriftSign * rng.nextRange(3.0f, 6.0f)
+        val openTiltDeltaDeg = rawLeanSign * rng.nextRange(1.8f, 3.2f)
+        val openScaleDelta = rng.nextRange(0.02f, 0.04f)
+        val singleOpenLiftDp = rng.nextRange(-14f, -10f)
+        val singleOpenTiltDeltaDeg = rawLeanSign * rng.nextRange(1.2f, 1.8f)
         return FolioSleeveCardPose(
             rotationDeg = rotationDeg,
             offsetXDp = offsetXDp,
@@ -218,16 +242,44 @@ internal fun computeFolioSleevePoses(
             widthFraction = widthFraction,
             pressLiftDp = pressLiftDp,
             pressDriftXDp = pressDriftXDp,
-            pressTiltDeltaDeg = pressTiltDeltaDeg
+            pressTiltDeltaDeg = pressTiltDeltaDeg,
+            openLiftDp = openLiftDp,
+            openDriftXDp = openDriftXDp,
+            openTiltDeltaDeg = openTiltDeltaDeg,
+            openScaleDelta = openScaleDelta,
+            singleOpenLiftDp = singleOpenLiftDp,
+            singleOpenTiltDeltaDeg = singleOpenTiltDeltaDeg
         )
     }
 
-    // Sample all three slots independently (no forced alternating sign or rigid staircase)
+    // Sample all three slots independently (no forced alternating sign or rigid staircase).
+    // Resting top peeks are lifted ~4–5.dp higher than before so stacks look confident even at rest.
     return FolioSleevePoseSet(
         whole = wholePose,
-        back = sampleCard(minPeekDp = 7f, maxPeekDp = 22f, minPressLiftDp = -16f, maxPressLiftDp = -10f),
-        middle = sampleCard(minPeekDp = 10f, maxPeekDp = 26f, minPressLiftDp = -13f, maxPressLiftDp = -8f),
-        front = sampleCard(minPeekDp = 14f, maxPeekDp = 30f, minPressLiftDp = -10f, maxPressLiftDp = -6f)
+        back = sampleCard(
+            minPeekDp = 3f,
+            maxPeekDp = 17f,
+            minOpenLiftDp = -23f,
+            maxOpenLiftDp = -18f,
+            minPressLiftDp = -18f,
+            maxPressLiftDp = -13f
+        ),
+        middle = sampleCard(
+            minPeekDp = 6f,
+            maxPeekDp = 21f,
+            minOpenLiftDp = -17f,
+            maxOpenLiftDp = -13f,
+            minPressLiftDp = -14f,
+            maxPressLiftDp = -10f
+        ),
+        front = sampleCard(
+            minPeekDp = 10f,
+            maxPeekDp = 25f,
+            minOpenLiftDp = -11f,
+            maxOpenLiftDp = -8f,
+            minPressLiftDp = -10f,
+            maxPressLiftDp = -7f
+        )
     )
 }
 
@@ -1158,7 +1210,9 @@ internal fun OnyxFolioFolderCard(
     onLongClick: (() -> Unit)?,
     selectionProgressState: State<Float> = rememberFolderSelectionProgress(isSelected),
     sleeveColumnIndex: Int = 0,
-    onSleevePressChange: ((Boolean) -> Unit)? = null
+    onSleevePressChange: ((Boolean) -> Unit)? = null,
+    sleeveUsesScatterRow: Boolean = false,
+    sleeveBaseZIndex: Float = 0f
 ) {
     if (style == FolioFolderStyle.SLEEVE) {
         OnyxFolioSleeveCard(
@@ -1170,7 +1224,9 @@ internal fun OnyxFolioFolderCard(
             onLongClick = onLongClick,
             selectionProgressState = selectionProgressState,
             columnIndex = sleeveColumnIndex,
-            onPressChange = onSleevePressChange
+            onPressChange = onSleevePressChange,
+            usesScatterRow = sleeveUsesScatterRow,
+            baseZIndex = sleeveBaseZIndex
         )
         return
     }
@@ -1645,7 +1701,9 @@ private fun OnyxFolioSleeveCard(
     onLongClick: (() -> Unit)?,
     selectionProgressState: State<Float>,
     columnIndex: Int,
-    onPressChange: ((Boolean) -> Unit)?
+    onPressChange: ((Boolean) -> Unit)?,
+    usesScatterRow: Boolean,
+    baseZIndex: Float
 ) {
     val onyxTheme = LocalOnyxThemeState.current
     val haptic = LocalHapticFeedback.current
@@ -1661,7 +1719,10 @@ private fun OnyxFolioSleeveCard(
             bucketId = data.bucketId
         )
     }
-    val columnStaggerDp = if (columnIndex == 1) FOLIO_SLEEVE_RIGHT_COLUMN_STAGGER_DP else 0f
+    val columnStaggerDp = if (!usesScatterRow && columnIndex == 1) FOLIO_SLEEVE_RIGHT_COLUMN_STAGGER_DP else 0f
+    val isSingleVideoFolder = data.secondVideo == null && data.thirdVideo == null
+    val isCompactSleeve = poses.whole.widthFraction < 0.47f
+    val zShadowBoostDp = if (baseZIndex > 0.5f) (if (isLight) 3.5f else 4.5f) else 0f
 
     val dimAlphaState = rememberUnselectedDimAlpha(isMultiSelectMode, isSelected)
     val interactionSource = remember { MutableInteractionSource() }
@@ -1805,23 +1866,33 @@ private fun OnyxFolioSleeveCard(
 
     Box(
         modifier = Modifier
-            .fillMaxWidth()
-            .aspectRatio(1.16f)
+            .then(
+                if (usesScatterRow) {
+                    Modifier.fillMaxSize()
+                } else {
+                    Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(1.16f)
+                }
+            )
             .graphicsLayer {
                 compositingStrategy = CompositingStrategy.ModulateAlpha
                 clip = false
                 val press = pressAnim.value
                 val sel = selectionProgressState.value
-                // Whole-folder resting desk pose + "pick up off the desk" spring lift & straighten
-                val restingYDp = poses.whole.offsetYDp + columnStaggerDp
-                val liftYDp = -4f * press - 2f * sel
-                translationX = poses.whole.offsetXDp.dp.toPx()
+                // In scatter-row mode, real (x, y) lives in Layout.placeRelativeWithLayer so hit-testing
+                // matches visual pixels across overlapped corners. Only dynamic lift runs in graphicsLayer.
+                val restingX = if (usesScatterRow) 0f else poses.whole.offsetXDp.dp.toPx()
+                val restingYDp = if (usesScatterRow) 0f else poses.whole.offsetYDp + columnStaggerDp
+                val liftYDp = -4f * press - 2.5f * sel
+                translationX = restingX
                 translationY = (restingYDp + liftYDp).dp.toPx()
-                val pressScale = poses.whole.scale + (1.03f - poses.whole.scale) * press
+                val baseScale = if (usesScatterRow) 1f else poses.whole.scale
+                val pressScale = baseScale + (1.03f - baseScale) * press
                 val s = pressScale * (1f + (OnyxMotion.SelectedFolderLiftScale - 1f) * sel)
                 scaleX = s
                 scaleY = s
-                val straightenFactor = (0.65f * press + 0.30f * sel).coerceIn(0f, 0.85f)
+                val straightenFactor = (0.65f * press + 0.25f * sel).coerceIn(0f, 0.85f)
                 rotationZ = poses.whole.rotationDeg * (1f - straightenFactor)
                 alpha = dimAlphaState.value
             }
@@ -1844,6 +1915,7 @@ private fun OnyxFolioSleeveCard(
         // Subtle tabless back-sleeve cradle seated behind the tucked cards
         Box(
             modifier = Modifier
+                .zIndex(0f)
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .fillMaxHeight(0.66f)
@@ -1851,24 +1923,26 @@ private fun OnyxFolioSleeveCard(
                     shape = FolioSleeveBackShape
                     clip = true
                     val press = pressAnim.value
-                    val baseShadow = if (isLight) 2f else 3f
-                    shadowElevation = (baseShadow + 4f * press).dp.toPx()
-                    ambientShadowColor = Color.Black.copy(alpha = if (isLight) 0.14f else 0.48f)
-                    spotShadowColor = Color.Black.copy(alpha = if (isLight) 0.18f else 0.56f)
+                    val sel = selectionProgressState.value
+                    val baseShadow = (if (isLight) 2f else 3.5f) + zShadowBoostDp
+                    shadowElevation = (baseShadow + 4.5f * press + 4f * sel).dp.toPx()
+                    ambientShadowColor = Color.Black.copy(alpha = if (isLight) 0.16f else 0.52f)
+                    spotShadowColor = Color.Black.copy(alpha = if (isLight) 0.22f else 0.62f)
                 }
                 .background(backPocketBrush)
                 .border(0.75.dp, backCradleBorderColor, FolioSleeveBackShape)
         )
 
-        // Tucked video frames (genuine anti-pattern poses, clipped cleanly only at sleeve bottom)
+        // Tucked video frames: unclipped upper & side headroom (bottom tucked behind front sleeve pocket)
         Box(
             modifier = Modifier
+                .zIndex(2f)
                 .matchParentSize()
                 .drawWithContent {
                     clipRect(
-                        left = -140f,
-                        top = -140f,
-                        right = size.width + 140f,
+                        left = -500f,
+                        top = -500f,
+                        right = size.width + 500f,
                         bottom = size.height
                     ) {
                         this@drawWithContent.drawContent()
@@ -1880,15 +1954,15 @@ private fun OnyxFolioSleeveCard(
                 FolioSleeveTuckedCard(
                     video = data.thirdVideo,
                     pose = poses.back,
+                    isSingleVideoFolder = false,
                     fallbackFill = placeholderBg,
                     edgeStrokeColor = cardEdgeColor,
                     dimAlpha = 0.22f,
-                    shadowElevationDp = 3f,
+                    shadowElevationDp = 3.5f,
                     targetWidthPx = 240,
                     targetHeightPx = 160,
                     pressAnim = pressAnim,
                     selectionProgressState = selectionProgressState,
-                    selectionExtraLiftDp = -10f,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .padding(top = poses.back.topPeekDp.dp)
@@ -1900,15 +1974,15 @@ private fun OnyxFolioSleeveCard(
                 FolioSleeveTuckedCard(
                     video = data.secondVideo,
                     pose = poses.middle,
+                    isSingleVideoFolder = false,
                     fallbackFill = placeholderBg,
                     edgeStrokeColor = cardEdgeColor,
                     dimAlpha = 0.11f,
-                    shadowElevationDp = 4.5f,
+                    shadowElevationDp = 5f,
                     targetWidthPx = 240,
                     targetHeightPx = 160,
                     pressAnim = pressAnim,
                     selectionProgressState = selectionProgressState,
-                    selectionExtraLiftDp = -8f,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .padding(top = poses.middle.topPeekDp.dp)
@@ -1919,15 +1993,15 @@ private fun OnyxFolioSleeveCard(
             FolioSleeveTuckedCard(
                 video = data.frontVideo,
                 pose = poses.front,
+                isSingleVideoFolder = isSingleVideoFolder,
                 fallbackFill = placeholderBg,
                 edgeStrokeColor = frontEdgeColor,
                 dimAlpha = 0f,
-                shadowElevationDp = 6f,
+                shadowElevationDp = 6.5f,
                 targetWidthPx = 360,
                 targetHeightPx = 240,
                 pressAnim = pressAnim,
                 selectionProgressState = selectionProgressState,
-                selectionExtraLiftDp = -6f,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .padding(top = poses.front.topPeekDp.dp)
@@ -1937,6 +2011,7 @@ private fun OnyxFolioSleeveCard(
         // Soft cast shadow just above the front sleeve lip separating pocket from tucked cards
         Box(
             modifier = Modifier
+                .zIndex(4f)
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .fillMaxHeight(0.54f)
@@ -1955,6 +2030,7 @@ private fun OnyxFolioSleeveCard(
         // Sleek lower-cut tabless opaque/frosted front sleeve pocket
         Box(
             modifier = Modifier
+                .zIndex(5f)
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .fillMaxHeight(0.54f)
@@ -1962,10 +2038,11 @@ private fun OnyxFolioSleeveCard(
                     shape = FolioSleeveFrontShape
                     clip = true
                     val press = pressAnim.value
-                    val baseShadow = if (isLight) 3.5f else 5.5f
-                    shadowElevation = (baseShadow + 6f * press).dp.toPx()
-                    ambientShadowColor = Color.Black.copy(alpha = if (isLight) 0.14f else 0.45f)
-                    spotShadowColor = Color.Black.copy(alpha = if (isLight) 0.20f else 0.58f)
+                    val sel = selectionProgressState.value
+                    val baseShadow = (if (isLight) 4f else 6f) + zShadowBoostDp
+                    shadowElevation = (baseShadow + 6.5f * press + 5f * sel).dp.toPx()
+                    ambientShadowColor = Color.Black.copy(alpha = if (isLight) 0.17f else 0.50f)
+                    spotShadowColor = Color.Black.copy(alpha = if (isLight) 0.24f else 0.65f)
                 }
                 .background(frontSleeveBrush)
                 .drawWithCache {
@@ -2001,7 +2078,8 @@ private fun OnyxFolioSleeveCard(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .fillMaxWidth()
-                    .padding(horizontal = 13.dp, vertical = 12.dp)
+                    // Keep >= 12.5.dp horizontal inset so <= 11.dp side overlap never touches title text
+                    .padding(horizontal = 13.dp, vertical = if (isCompactSleeve) 10.5.dp else 12.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -2011,7 +2089,7 @@ private fun OnyxFolioSleeveCard(
                         text = data.name,
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 14.5.sp,
+                        fontSize = if (isCompactSleeve) 13.5.sp else 14.5.sp,
                         color = titleColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -2023,7 +2101,7 @@ private fun OnyxFolioSleeveCard(
                             imageVector = OnyxPinTopIcon,
                             contentDescription = "Pinned",
                             tint = subtitleColor.copy(alpha = 0.85f),
-                            modifier = Modifier.size(12.dp)
+                            modifier = Modifier.size(if (isCompactSleeve) 11.dp else 12.dp)
                         )
                     }
                 }
@@ -2032,7 +2110,7 @@ private fun OnyxFolioSleeveCard(
                     Text(
                         text = data.subtitleText,
                         fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 11.sp,
+                        fontSize = if (isCompactSleeve) 10.2.sp else 11.sp,
                         color = subtitleColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -2042,12 +2120,12 @@ private fun OnyxFolioSleeveCard(
             }
         }
 
-        // Top-right status badges kept crisp and clear of tucked card corners
+        // Top-right status badges always stay layered cleanly above blooming tucked cards
         if (data.showNew || data.showLast) {
             FolioCompactStatusPills(
                 showNew = data.showNew,
                 showLast = data.showLast,
-                compact = false,
+                compact = isCompactSleeve,
                 modifier = Modifier
                     .zIndex(10f)
                     .align(Alignment.TopEnd)
@@ -2060,7 +2138,7 @@ private fun OnyxFolioSleeveCard(
             isSelected = isSelected,
             contentDescription = "Select Folder",
             accentColor = accentColor,
-            compact = false,
+            compact = isCompactSleeve,
             modifier = Modifier
                 .zIndex(12f)
                 .align(Alignment.TopStart)
@@ -2073,6 +2151,7 @@ private fun OnyxFolioSleeveCard(
 private fun FolioSleeveTuckedCard(
     video: VideoItem?,
     pose: FolioSleeveCardPose,
+    isSingleVideoFolder: Boolean,
     fallbackFill: Color,
     edgeStrokeColor: Color,
     dimAlpha: Float,
@@ -2081,7 +2160,6 @@ private fun FolioSleeveTuckedCard(
     targetHeightPx: Int,
     pressAnim: Animatable<Float, *>,
     selectionProgressState: State<Float>,
-    selectionExtraLiftDp: Float,
     modifier: Modifier = Modifier
 ) {
     FolioSheetCard(
@@ -2099,22 +2177,29 @@ private fun FolioSleeveTuckedCard(
                 clip = false
                 shape = FolioSleeveCardShape
                 shadowElevation = shadowElevationDp.dp.toPx()
-                val press = pressAnim.value
-                val sel = selectionProgressState.value
-                val active = (press + sel * 0.85f).coerceIn(0f, 1.4f)
+                val press = pressAnim.value.coerceIn(0f, 1.15f)
+                val sel = selectionProgressState.value.coerceIn(0f, 1.15f)
+                // Continuous 120–144Hz openProgress: 0f rest -> 1f selected -> 1.15f selected+pressed
+                // (unselected press opens expressively to 0.78f for tactile feedback)
+                val pressBoost = 0.78f + (0.15f - 0.78f) * sel.coerceIn(0f, 1f)
+                val openProgress = (sel + pressBoost * press).coerceIn(0f, 1.22f)
 
-                val scaleBoost = 1f + 0.025f * press + 0.03f * sel
+                val scaleDelta = if (isSingleVideoFolder) 0.03f else pose.openScaleDelta
+                val scaleBoost = 1f + scaleDelta * openProgress
                 scaleX = scaleBoost
                 scaleY = scaleBoost
 
-                // Keep horizontal drift cleanly inside padded cell bounds + slight gutter allowance
+                // Natural-direction splay & drift (zero symmetrical snapping)
+                val liftDp = if (isSingleVideoFolder) pose.singleOpenLiftDp else pose.openLiftDp
+                val tiltDeltaDeg = if (isSingleVideoFolder) pose.singleOpenTiltDeltaDeg else pose.openTiltDeltaDeg
+
                 val parentWidthPx = size.width / pose.widthFraction.coerceAtLeast(0.5f)
-                val maxShiftPx = (((parentWidthPx - size.width) * 0.5f) + 3.dp.toPx()).coerceAtLeast(0f)
-                val desiredShiftPx = (pose.offsetXDp + pose.pressDriftXDp * active).dp.toPx()
+                val maxShiftPx = (((parentWidthPx - size.width) * 0.5f) + 12.dp.toPx()).coerceAtLeast(0f)
+                val desiredShiftPx = (pose.offsetXDp + pose.openDriftXDp * openProgress).dp.toPx()
                 translationX = desiredShiftPx.coerceIn(-maxShiftPx, maxShiftPx)
 
-                translationY = (pose.pressLiftDp * press + selectionExtraLiftDp * sel).dp.toPx()
-                rotationZ = pose.rotationDeg + pose.pressTiltDeltaDeg * active
+                translationY = (liftDp * openProgress).dp.toPx()
+                rotationZ = pose.rotationDeg + tiltDeltaDeg * openProgress
             }
     )
 }
