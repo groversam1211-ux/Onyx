@@ -949,8 +949,24 @@ fun NocturnePlayerScreen(
 
     val screenDensity = LocalDensity.current
     val twoDpPx = with(screenDensity) { 2.dp.toPx() }
-    val seekBarToleranceFraction: Double? = remember(sliderWidthPx, twoDpPx) {
-        if (sliderWidthPx > 0) {
+    val safeDurationMsForTolerance = maxOf(durationMs, timelineClock.durationMs)
+    val seekBarToleranceFraction: Double? = remember(
+        sliderWidthPx,
+        twoDpPx,
+        globalSettings.fastKeyframeScrubbing,
+        safeDurationMsForTolerance
+    ) {
+        if (!globalSettings.fastKeyframeScrubbing) {
+            null
+        } else if (safeDurationMsForTolerance > 0L) {
+            val existingThumbTolerance = if (sliderWidthPx > 0) {
+                (twoDpPx.toDouble() / sliderWidthPx.toDouble()).coerceIn(0.0, 1.0)
+            } else {
+                0.0
+            }
+            val gopWindowTolerance = 10_000.0 / safeDurationMsForTolerance.toDouble()
+            maxOf(existingThumbTolerance, gopWindowTolerance).coerceIn(0.001, 0.035)
+        } else if (sliderWidthPx > 0) {
             (twoDpPx.toDouble() / sliderWidthPx.toDouble()).coerceIn(0.0, 1.0)
         } else {
             null
@@ -1057,7 +1073,8 @@ fun NocturnePlayerScreen(
         isSeekBarScrubbing = false
         isTouchingSeekbar = false
         if (wasScrubbing) {
-            val safeMax = maxOf(durationMs, timelineClock.durationMs, 1L)
+            val rawSafeMax = maxOf(durationMs, timelineClock.durationMs, 1L)
+            val safeMax = if (rawSafeMax > 1_000L) (rawSafeMax - 250L).coerceAtLeast(0L) else rawSafeMax
             val commitMs = playerEngine.resolveEffectiveSeekTargetMs(finalMs.coerceIn(0L, safeMax))
             if (!canceled) {
                 lockTimelineSeek(commitMs)

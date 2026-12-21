@@ -8,6 +8,8 @@ import com.example.model.FolioFolderStyle
 import com.example.model.FolderViewMode
 import com.example.model.GlassPocketsFolderStyle
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -46,7 +48,7 @@ class GlassPocketsMigrationTest {
             listOf(
                 FolioFolderStyle.CLASSIC to "Classic",
                 FolioFolderStyle.MINI to "Mini",
-                FolioFolderStyle.CRYSTAL to "Crystal"
+                FolioFolderStyle.SLEEVE to "Sleeve"
             ),
             FolioFolderStyle.entries.map { it to it.label }
         )
@@ -65,7 +67,8 @@ class GlassPocketsMigrationTest {
         assertEquals(FolioFolderStyle.CLASSIC, FolioFolderStyle.fromPersistedName("CLASSIC"))
         assertEquals(FolioFolderStyle.MINI, FolioFolderStyle.fromPersistedName("MINI"))
         assertEquals(FolioFolderStyle.MINI, FolioFolderStyle.fromPersistedName("THREE_COLUMN"))
-        assertEquals(FolioFolderStyle.CRYSTAL, FolioFolderStyle.fromPersistedName("CRYSTAL"))
+        assertEquals(FolioFolderStyle.SLEEVE, FolioFolderStyle.fromPersistedName("SLEEVE"))
+        assertEquals(FolioFolderStyle.SLEEVE, FolioFolderStyle.fromPersistedName("CRYSTAL"))
         assertEquals(FolioFolderStyle.CLASSIC, FolioFolderStyle.fromPersistedName("UNKNOWN"))
         assertEquals(FolioFolderStyle.CLASSIC, FolioFolderStyle.fromPersistedName(null))
     }
@@ -130,6 +133,16 @@ class GlassPocketsMigrationTest {
         assertEquals(FolioFolderStyle.MINI, prefs.folioFolderStyle)
         assertEquals(GlassPocketsFolderStyle.FANNED, prefs.glassPocketsFolderStyle)
 
+        // Legacy Folio Crystal -> Folio Sleeve
+        rawPrefs.edit()
+            .clear()
+            .putString("folder_view_mode", "FOLIO")
+            .putString("folder_style_folio", "CRYSTAL")
+            .commit()
+        assertEquals(FolderViewMode.FOLIO, prefs.folderViewMode)
+        assertEquals(FolioFolderStyle.SLEEVE, prefs.folioFolderStyle)
+        assertEquals("SLEEVE", rawPrefs.getString("folder_style_folio", null))
+
         // Unknown values fall back cleanly without crashing
         rawPrefs.edit()
             .clear()
@@ -142,5 +155,43 @@ class GlassPocketsMigrationTest {
         assertEquals(CleanListFolderStyle.BALANCED, prefs.cleanListFolderStyle)
         assertEquals(GlassPocketsFolderStyle.FANNED, prefs.glassPocketsFolderStyle)
         assertEquals(FolioFolderStyle.CLASSIC, prefs.folioFolderStyle)
+    }
+
+    @Test
+    fun folioSleevePosesAreDeterministicBoundedAndAntiPattern() {
+        val sampleA1 = computeFolioSleevePoses("/storage/emulated/0/Movies/SciFi", "b1")
+        val sampleA2 = computeFolioSleevePoses("/storage/emulated/0/Movies/SciFi", "b1")
+        assertEquals(sampleA1, sampleA2)
+
+        val sampleB = computeFolioSleevePoses("/storage/emulated/0/Movies/SciFi2", "b2")
+        assertNotEquals(sampleA1, sampleB)
+
+        var sameLeanBackMidCount = 0
+        var nonStaircaseCount = 0
+        var negativeFrontCount = 0
+        var positiveFrontCount = 0
+
+        for (i in 0 until 40) {
+            val poses = computeFolioSleevePoses("/storage/emulated/0/Movies/Folder_$i", "bucket_$i")
+            listOf(poses.back, poses.middle, poses.front).forEach { pose ->
+                assertTrue("rotationDeg out of range: ${pose.rotationDeg}", pose.rotationDeg in -6.5f..6.5f)
+                assertTrue("offsetXDp out of range: ${pose.offsetXDp}", pose.offsetXDp in -9.0f..9.0f)
+                assertTrue("widthFraction out of range: ${pose.widthFraction}", pose.widthFraction in 0.84f..0.94f)
+                assertTrue("topPeekDp unsafe: ${pose.topPeekDp}", pose.topPeekDp in 7f..30f)
+                assertTrue("pressLiftDp should lift upward: ${pose.pressLiftDp}", pose.pressLiftDp < 0f)
+            }
+            if ((poses.back.rotationDeg >= 0f) == (poses.middle.rotationDeg >= 0f)) {
+                sameLeanBackMidCount++
+            }
+            if (poses.front.topPeekDp < poses.middle.topPeekDp || poses.middle.topPeekDp < poses.back.topPeekDp) {
+                nonStaircaseCount++
+            }
+            if (poses.front.rotationDeg < 0f) negativeFrontCount++ else positiveFrontCount++
+        }
+
+        // Verify true anti-pattern variety: not forced alternating and not rigid staircase
+        assertTrue("Expected some folders with same-direction back/middle lean, got $sameLeanBackMidCount", sameLeanBackMidCount > 4)
+        assertTrue("Expected non-staircase peek heights across folders, got $nonStaircaseCount", nonStaircaseCount > 4)
+        assertTrue("Expected both negative and positive front tilts", negativeFrontCount > 5 && positiveFrontCount > 5)
     }
 }

@@ -717,24 +717,26 @@ fun SubtitleRightDrawer(
         val externalSubtitleMime = remember(externalSubtitleName) {
             OnyxAssSupport.resolveSubtitleMimeFromFileName(externalSubtitleName)
         }
-        val externalFormatLabel = remember(externalSubtitleName, externalSubtitleMime) {
+        val cleanFormatSubline: (String) -> String = remember {
+            { raw ->
+                raw
+                    .replace(" · Image", "")
+                    .replace("ASS / SSA", "ASS")
+                    .trim()
+            }
+        }
+        val externalFormatSubline = remember(externalSubtitleName, externalSubtitleMime) {
             if (externalSubtitleName != null) {
-                OnyxAssSupport.formatSubtitleFormatLabel(
-                    mimeType = externalSubtitleMime,
-                    isExternal = true,
-                    fileName = externalSubtitleName
+                cleanFormatSubline(
+                    OnyxAssSupport.formatSubtitleFormatLabel(
+                        mimeType = externalSubtitleMime,
+                        isExternal = true,
+                        fileName = externalSubtitleName
+                    )
                 )
             } else {
                 "External"
             }
-        }
-        val groupedSubtitleTracks = remember(keyedSubtitleTracks) {
-            keyedSubtitleTracks.groupBy { (track, _) ->
-                OnyxAssSupport.formatSubtitleFormatLabel(
-                    mimeType = track.mimeType,
-                    fallbackCodecInfo = track.codecInfo
-                )
-            }.entries.toList()
         }
         val hasBitmapSubtitleTracks = remember(subtitleTracks) {
             subtitleTracks.any { track ->
@@ -765,19 +767,6 @@ fun SubtitleRightDrawer(
                 .weight(1f)
         ) {
             if (hasPrimaryExternalSection) {
-                item(key = "subtitle_group_header_external") {
-                    Text(
-                        text = externalFormatLabel.uppercase(Locale.ROOT),
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 10.5.sp,
-                        letterSpacing = 1.1.sp,
-                        color = Color.White.copy(alpha = 0.44f),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 4.dp, bottom = 2.dp)
-                    )
-                }
                 item(key = "primary_subtitle_row") {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -788,59 +777,64 @@ fun SubtitleRightDrawer(
                             .clickable { onToggleSubtitles(true) }
                             .padding(vertical = 10.dp)
                     ) {
-                        Text(
-                            text = externalSubtitleName ?: "English",
-                            fontFamily = SpaceGroteskFontFamily,
-                            fontWeight = if (subtitlesEnabled) FontWeight.Bold else FontWeight.Medium,
-                            fontSize = 15.sp,
-                            lineHeight = 19.sp,
-                            color = Color.White,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
+                        Column(
                             modifier = Modifier
                                 .weight(1f)
                                 .padding(end = 12.dp)
-                        )
+                        ) {
+                            Text(
+                                text = externalSubtitleName ?: "English",
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = if (subtitlesEnabled) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 15.sp,
+                                lineHeight = 19.sp,
+                                color = Color.White,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = externalFormatSubline,
+                                fontSize = 11.sp,
+                                lineHeight = 14.sp,
+                                color = Color.White.copy(alpha = 0.55f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                         MinimalRadioIndicator(selected = subtitlesEnabled)
                     }
                 }
             }
 
-            groupedSubtitleTracks.forEachIndexed { groupIndex, (groupLabel, groupItems) ->
-                val isFirstSection = !hasPrimaryExternalSection && groupIndex == 0
-                item(key = "subtitle_group_header_${groupIndex}_$groupLabel") {
-                    Text(
-                        text = groupLabel.uppercase(Locale.ROOT),
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 10.5.sp,
-                        letterSpacing = 1.1.sp,
-                        color = Color.White.copy(alpha = 0.44f),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(
-                                top = if (isFirstSection) 4.dp else 14.dp,
-                                bottom = 2.dp
-                            )
+            items(
+                items = keyedSubtitleTracks,
+                key = { it.second }
+            ) { (track, _) ->
+                val isTrackActive = track.isSelected && subtitlesEnabled
+                val formatSubline = remember(track.mimeType, track.codecInfo) {
+                    cleanFormatSubline(
+                        OnyxAssSupport.formatSubtitleFormatLabel(
+                            mimeType = track.mimeType,
+                            fallbackCodecInfo = track.codecInfo
+                        )
                     )
                 }
-
-                items(
-                    items = groupItems,
-                    key = { it.second }
-                ) { (track, _) ->
-                    val isTrackActive = track.isSelected && subtitlesEnabled
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clickable {
+                            onToggleSubtitles(true)
+                            onSelectTrack(track)
+                        }
+                        .padding(vertical = 10.dp)
+                ) {
+                    Column(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .clickable {
-                                onToggleSubtitles(true)
-                                onSelectTrack(track)
-                            }
-                            .padding(vertical = 10.dp)
+                            .weight(1f)
+                            .padding(end = 12.dp)
                     ) {
                         Text(
                             text = track.label,
@@ -850,13 +844,18 @@ fun SubtitleRightDrawer(
                             lineHeight = 19.sp,
                             color = Color.White,
                             maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(end = 12.dp)
+                            overflow = TextOverflow.Ellipsis
                         )
-                        MinimalRadioIndicator(selected = isTrackActive)
+                        Text(
+                            text = formatSubline,
+                            fontSize = 11.sp,
+                            lineHeight = 14.sp,
+                            color = Color.White.copy(alpha = 0.55f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
+                    MinimalRadioIndicator(selected = isTrackActive)
                 }
             }
 

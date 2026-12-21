@@ -4425,6 +4425,8 @@ internal fun OnyxHomeTabContent(
                                 }
                                 val cardProps = remember(
                                     bucketId,
+                                    folder.normalizedPath,
+                                    folder.path,
                                     folder.name,
                                     folder.videoCount,
                                     folder.totalSizeBytes,
@@ -4454,6 +4456,7 @@ internal fun OnyxHomeTabContent(
                                     }
                                     FolioCardData(
                                         bucketId = bucketId,
+                                        folderPath = folder.normalizedPath.ifBlank { folder.path },
                                         name = folder.name,
                                         subtitleText = subtitleText,
                                         frontVideo = previews.firstOrNull(),

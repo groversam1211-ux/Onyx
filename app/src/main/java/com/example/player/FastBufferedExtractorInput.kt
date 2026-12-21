@@ -98,7 +98,7 @@ internal class FastBufferedExtractorInput(
         while ((bufEnd - bufPeekPos) < minBytesFromPeekPos) {
             val space = buf.size - bufEnd
             val read = delegate.read(buf, bufEnd, space)
-            if (read == C.RESULT_END_OF_INPUT) {
+            if (read == C.RESULT_END_OF_INPUT || read == 0) {
                 if (allowEndOfInput) {
                     return false
                 }
@@ -112,7 +112,7 @@ internal class FastBufferedExtractorInput(
     }
 
     override fun read(target: ByteArray, offset: Int, length: Int): Int {
-        if (length == 0) {
+        if (length <= 0) {
             bufPeekPos = bufReadPos
             return 0
         }
@@ -149,7 +149,7 @@ internal class FastBufferedExtractorInput(
         length: Int,
         allowEndOfInput: Boolean
     ): Boolean {
-        if (length == 0) {
+        if (length <= 0) {
             bufPeekPos = bufReadPos
             return true
         }
@@ -175,7 +175,7 @@ internal class FastBufferedExtractorInput(
                     bufPeekPos = 0
                     bufEnd = 0
                     val got = delegate.read(target, offset + totalRead, remaining)
-                    if (got == C.RESULT_END_OF_INPUT) {
+                    if (got == C.RESULT_END_OF_INPUT || got == 0) {
                         if (totalRead == 0 && allowEndOfInput) {
                             return false
                         }
@@ -187,7 +187,7 @@ internal class FastBufferedExtractorInput(
                     }
                 } else {
                     val filled = fillBufferForRead()
-                    if (filled == C.RESULT_END_OF_INPUT) {
+                    if (filled == C.RESULT_END_OF_INPUT || filled == 0) {
                         if (totalRead == 0 && allowEndOfInput) {
                             return false
                         }
@@ -204,7 +204,7 @@ internal class FastBufferedExtractorInput(
     }
 
     override fun skip(length: Int): Int {
-        if (length == 0) {
+        if (length <= 0) {
             bufPeekPos = bufReadPos
             return 0
         }
@@ -234,7 +234,7 @@ internal class FastBufferedExtractorInput(
     }
 
     override fun skipFully(length: Int, allowEndOfInput: Boolean): Boolean {
-        if (length == 0) {
+        if (length <= 0) {
             bufPeekPos = bufReadPos
             return true
         }
@@ -252,7 +252,10 @@ internal class FastBufferedExtractorInput(
         val allowEof = (totalSkipped == 0) && allowEndOfInput
         val ok = delegate.skipFully(remaining, allowEof)
         if (!ok) {
-            return false
+            if (allowEof) {
+                return false
+            }
+            throw EOFException()
         }
         position += remaining.toLong()
         return true
@@ -263,7 +266,7 @@ internal class FastBufferedExtractorInput(
     }
 
     override fun peek(target: ByteArray, offset: Int, length: Int): Int {
-        if (length == 0) {
+        if (length <= 0) {
             return 0
         }
         val avail = bufEnd - bufPeekPos
@@ -295,7 +298,7 @@ internal class FastBufferedExtractorInput(
         length: Int,
         allowEndOfInput: Boolean
     ): Boolean {
-        if (length == 0) {
+        if (length <= 0) {
             return true
         }
         if (!fillBufferForPeek(length, allowEndOfInput)) {
@@ -311,7 +314,7 @@ internal class FastBufferedExtractorInput(
     }
 
     override fun advancePeekPosition(length: Int, allowEndOfInput: Boolean): Boolean {
-        if (length == 0) {
+        if (length <= 0) {
             return true
         }
         if (!fillBufferForPeek(length, allowEndOfInput)) {
@@ -339,6 +342,7 @@ internal class FastBufferedExtractorInput(
         bufReadPos = 0
         bufPeekPos = 0
         bufEnd = 0
+        this.position = position
         delegate.setRetryPosition(position, e)
     }
 

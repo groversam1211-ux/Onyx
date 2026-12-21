@@ -4756,7 +4756,7 @@ class PlayerEngineManager(
         val playerDur = _exoPlayerFlow.value?.duration?.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L
         val dur = if (playerDur > 0L) playerDur else _durationMs.value.takeIf { it > 0L } ?: 0L
         val bounded = if (dur > 0L) {
-            val safeMaxMs = (dur - 500L).coerceAtLeast(0L)
+            val safeMaxMs = if (dur > 1_000L) (dur - 250L).coerceAtLeast(0L) else dur.coerceAtLeast(0L)
             positionMs.coerceIn(0L, safeMaxMs)
         } else {
             positionMs.coerceAtLeast(0L)
@@ -4793,7 +4793,7 @@ class PlayerEngineManager(
             )
             .setFractionalSeekTolerance(sanitized, sanitized)
             .setShouldIncreaseCodecOperatingRate(true)
-            .setAllowSkippingMediaCodecFlush(false)
+            .setAllowSkippingMediaCodecFlush(true)
             .build()
     }
 
@@ -4871,7 +4871,8 @@ class PlayerEngineManager(
         val dur = player?.duration?.takeIf { it != C.TIME_UNSET && it > 0L }
             ?: _durationMs.value.takeIf { it > 0L }
             ?: 0L
-        val bounded = if (dur > 0L) positionMs.coerceIn(0L, dur) else positionMs.coerceAtLeast(0L)
+        val safeMaxMs = if (dur > 1_000L) (dur - 250L).coerceAtLeast(0L) else dur.coerceAtLeast(0L)
+        val bounded = if (dur > 0L) positionMs.coerceIn(0L, safeMaxMs) else positionMs.coerceAtLeast(0L)
         val abActive = isAbLoopBoundsActive()
         val finalPos = resolveEffectiveSeekTargetMs(bounded)
         val restorePos = if (prePos >= 0L) resolveEffectiveSeekTargetMs(prePos) else -1L

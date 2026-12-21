@@ -370,4 +370,100 @@ class FastBufferedExtractorInputTest {
         retried.readFully(retryRead, 0, 8)
         assertArrayEquals(data.copyOfRange(4, 12), retryRead)
     }
+
+    @Test
+    fun exactEofContractsForReadFullyPeekFullyAdvancePeekAndSkipFully() {
+        val emptyDelegate = ByteArrayExtractorInput(ByteArray(0))
+        val empty = FastBufferedExtractorInput(emptyDelegate)
+
+        // Empty-buffer read() and skip() return C.RESULT_END_OF_INPUT cleanly
+        assertEquals(C.RESULT_END_OF_INPUT, empty.read(ByteArray(16), 0, 16))
+        assertEquals(C.RESULT_END_OF_INPUT, empty.read(ByteArray(70_000), 0, 70_000))
+        assertEquals(C.RESULT_END_OF_INPUT, empty.skip(16))
+        assertEquals(C.RESULT_END_OF_INPUT, empty.skip(70_000))
+        assertEquals(C.RESULT_END_OF_INPUT, empty.peek(ByteArray(16), 0, 16))
+
+        // Non-positive lengths are safe no-ops
+        assertEquals(0, empty.read(ByteArray(4), 0, 0))
+        assertEquals(0, empty.read(ByteArray(4), 0, -5))
+        assertTrue(empty.readFully(ByteArray(4), 0, 0, allowEndOfInput = false))
+        assertEquals(0, empty.skip(0))
+        assertEquals(0, empty.skip(-3))
+        assertTrue(empty.skipFully(0, allowEndOfInput = false))
+        assertTrue(empty.peekFully(ByteArray(4), 0, 0, allowEndOfInput = false))
+        assertTrue(empty.advancePeekPosition(0, allowEndOfInput = false))
+
+        // allowEndOfInput = true returns false cleanly at exact EOF
+        assertFalse(empty.readFully(ByteArray(8), 0, 8, allowEndOfInput = true))
+        assertFalse(empty.readFully(ByteArray(70_000), 0, 70_000, allowEndOfInput = true))
+        assertFalse(empty.peekFully(ByteArray(8), 0, 8, allowEndOfInput = true))
+        assertFalse(empty.advancePeekPosition(8, allowEndOfInput = true))
+        assertFalse(empty.skipFully(8, allowEndOfInput = true))
+        assertEquals(0L, empty.position)
+        assertEquals(0L, empty.peekPosition)
+
+        // allowEndOfInput = false throws EOFException at exact EOF
+        try {
+            empty.readFully(ByteArray(8), 0, 8, allowEndOfInput = false)
+            fail("Expected EOFException from readFully")
+        } catch (_: EOFException) {
+            // Expected
+        }
+        try {
+            empty.peekFully(ByteArray(8), 0, 8, allowEndOfInput = false)
+            fail("Expected EOFException from peekFully")
+        } catch (_: EOFException) {
+            // Expected
+        }
+        try {
+            empty.advancePeekPosition(8, allowEndOfInput = false)
+            fail("Expected EOFException from advancePeekPosition")
+        } catch (_: EOFException) {
+            // Expected
+        }
+        try {
+            empty.skipFully(8, allowEndOfInput = false)
+            fail("Expected EOFException from skipFully")
+        } catch (_: EOFException) {
+            // Expected
+        }
+    }
+
+    @Test
+    fun exactBufferDrainFollowedByEofAndZeroByteDelegateGuard() {
+        val size = FastBufferedExtractorInput.DEFAULT_BUFFER_SIZE_BYTES
+        val data = patternBytes(size)
+        val buffered = FastBufferedExtractorInput(ByteArrayExtractorInput(data))
+        val out = ByteArray(size)
+
+        // Consume exact 64 KB buffer
+        assertTrue(buffered.readFully(out, 0, size, allowEndOfInput = true))
+        assertArrayEquals(data, out)
+        assertEquals(size.toLong(), buffered.position)
+
+        // Immediately at exact EOF with empty buffer
+        assertEquals(C.RESULT_END_OF_INPUT, buffered.read(ByteArray(1), 0, 1))
+        assertFalse(buffered.readFully(ByteArray(1), 0, 1, allowEndOfInput = true))
+        assertFalse(buffered.peekFully(ByteArray(1), 0, 1, allowEndOfInput = true))
+        assertFalse(buffered.skipFully(1, allowEndOfInput = true))
+
+        // Zero-byte delegate read never spins infinitely
+        val zeroDelegate = object : ExtractorInput by ByteArrayExtractorInput(ByteArray(0)) {
+            private var calls = 0
+            override fun read(target: ByteArray, offset: Int, length: Int): Int {
+                calls++
+                check(calls <= 10) { "Infinite loop detected on zero-byte delegate read" }
+                return 0
+            }
+        }
+        val zeroBuffered = FastBufferedExtractorInput(zeroDelegate)
+        assertFalse(zeroBuffered.readFully(ByteArray(4), 0, 4, allowEndOfInput = true))
+        assertFalse(zeroBuffered.peekFully(ByteArray(4), 0, 4, allowEndOfInput = true))
+        try {
+            zeroBuffered.readFully(ByteArray(4), 0, 4, allowEndOfInput = false)
+            fail("Expected EOFException on zero-byte delegate read")
+        } catch (_: EOFException) {
+            // Expected
+        }
+    }
 }

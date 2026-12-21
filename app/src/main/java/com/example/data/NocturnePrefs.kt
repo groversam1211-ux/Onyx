@@ -215,6 +215,12 @@ class NocturnePrefs(context: Context) {
             }
         }
 
+        // Legacy Folio Crystal -> Folio Sleeve
+        if (!folioHandled && rawFolioStyle == "CRYSTAL") {
+            ensureEditor().putString(KEY_FOLIO_FOLDER_STYLE, FolioFolderStyle.SLEEVE.name)
+            folioHandled = true
+        }
+
         // Safe defaults for unknown persisted values
         if (!viewModeHandled && rawViewMode != null && FolderViewMode.entries.none { it.name == rawViewMode }) {
             ensureEditor().putString(KEY_FOLDER_VIEW_MODE, FolderViewMode.CLEAN_LIST.name)

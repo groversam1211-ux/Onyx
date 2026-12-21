@@ -6,6 +6,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
+import java.io.EOFException
 
 /**
  * Lightweight 64 KB RAM read-ahead [DataSource] for local `file://` and `content://` playback.
@@ -54,14 +55,26 @@ class BufferedLocalDataSource(
         upstreamEof = false
         val scheme = dataSpec.uri.scheme?.lowercase()
         useLocalBuffer = scheme == null || scheme == "file" || scheme == "content"
-        return delegate.open(dataSpec)
+        if (!useLocalBuffer) {
+            return delegate.open(dataSpec)
+        }
+        return try {
+            val bytesRemaining = delegate.open(dataSpec)
+            if (bytesRemaining == 0L) {
+                upstreamEof = true
+            }
+            bytesRemaining
+        } catch (_: EOFException) {
+            upstreamEof = true
+            0L
+        }
     }
 
     override fun read(target: ByteArray, offset: Int, length: Int): Int {
         if (!useLocalBuffer) {
             return delegate.read(target, offset, length)
         }
-        if (length == 0) {
+        if (length <= 0) {
             return 0
         }
 
@@ -84,7 +97,12 @@ class BufferedLocalDataSource(
 
         // 2. Large Read Fast Path (avoid double copy into RAM buffer)
         if (length >= buffer.size) {
-            val bytesRead = delegate.read(target, offset, length)
+            val bytesRead = try {
+                delegate.read(target, offset, length)
+            } catch (_: EOFException) {
+                upstreamEof = true
+                return C.RESULT_END_OF_INPUT
+            }
             if (bytesRead == C.RESULT_END_OF_INPUT) {
                 upstreamEof = true
                 return C.RESULT_END_OF_INPUT
@@ -93,7 +111,12 @@ class BufferedLocalDataSource(
         }
 
         // 3. Small Read Refill (1–8 byte EBML reads satisfied from one 64 KB upstream read)
-        val filled = delegate.read(buffer, 0, buffer.size)
+        val filled = try {
+            delegate.read(buffer, 0, buffer.size)
+        } catch (_: EOFException) {
+            upstreamEof = true
+            return C.RESULT_END_OF_INPUT
+        }
         if (filled == C.RESULT_END_OF_INPUT) {
             upstreamEof = true
             return C.RESULT_END_OF_INPUT

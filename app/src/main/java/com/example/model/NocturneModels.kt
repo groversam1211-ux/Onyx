@@ -84,13 +84,13 @@ enum class GlassPocketsFolderStyle(val label: String) {
 enum class FolioFolderStyle(val label: String) {
     CLASSIC("Classic"),
     MINI("Mini"),
-    CRYSTAL("Crystal");
+    SLEEVE("Sleeve");
 
     companion object {
         fun fromPersistedName(raw: String?): FolioFolderStyle = when (raw) {
             CLASSIC.name -> CLASSIC
             MINI.name, "THREE_COLUMN" -> MINI
-            CRYSTAL.name -> CRYSTAL
+            SLEEVE.name, "CRYSTAL" -> SLEEVE
             else -> CLASSIC
         }
     }
