@@ -1322,6 +1322,14 @@ class PlayerEngineManager(
     private var activeSessionAudioPref: SavedVideoAudioPreference? = null
     private var isRebuildAudioRestore: Boolean = false
     private var pendingRestorePreviousSyncAfterReady: Boolean = false
+    private var currentLaunchId: Long = 0L
+    private var pendingInitialKeyframeResumeMs: Long = C.TIME_UNSET
+    private var pendingInitialKeyframeResumeLaunchId: Long = -1L
+
+    private fun clearPendingInitialKeyframeResume() {
+        pendingInitialKeyframeResumeMs = C.TIME_UNSET
+        pendingInitialKeyframeResumeLaunchId = -1L
+    }
     private var hasAttemptedCodecReclamationRecovery: Boolean = false
     private var hasAutoFallenBackToSoftwareVideo: Boolean = false
     private var sessionAutoSwFallbackActive: Boolean = false
@@ -1659,6 +1667,7 @@ class PlayerEngineManager(
             val player = _exoPlayerFlow.value ?: return
             updateEffectivePlayingState(player)
             if (playbackState == Player.STATE_READY) {
+                clearPendingInitialKeyframeResume()
                 if (pendingRestorePreviousSyncAfterReady) {
                     pendingRestorePreviousSyncAfterReady = false
                     player.setSeekParameters(preferredNonScrubSeekParameters())
@@ -1742,6 +1751,7 @@ class PlayerEngineManager(
 
         override fun onRenderedFirstFrame() {
             cancelFirstFrameSurfaceWatchdog()
+            clearPendingInitialKeyframeResume()
             if (pendingRestorePreviousSyncAfterReady) {
                 pendingRestorePreviousSyncAfterReady = false
                 _exoPlayerFlow.value?.setSeekParameters(preferredNonScrubSeekParameters())
@@ -1756,10 +1766,23 @@ class PlayerEngineManager(
 
         override fun onTracksChanged(tracks: Tracks) {
             if (isUserScrubbing) return
+            val player = _exoPlayerFlow.value
+            val snapPosMs = pendingInitialKeyframeResumeMs
+            if (player != null &&
+                snapPosMs != C.TIME_UNSET &&
+                pendingInitialKeyframeResumeLaunchId == currentLaunchId &&
+                !_hasRenderedFirstFrame.value &&
+                player.playbackState == Player.STATE_BUFFERING &&
+                !tracks.isEmpty
+            ) {
+                clearPendingInitialKeyframeResume()
+                player.setSeekParameters(SeekParameters.PREVIOUS_SYNC)
+                player.seekTo(snapPosMs)
+            }
             _hasVideoTrack.value = tracks.containsType(C.TRACK_TYPE_VIDEO)
             parseTracks(tracks)
             refreshActiveAssTrackFlag(tracks)
-            updateCurrentVideoHdrState(_exoPlayerFlow.value)
+            updateCurrentVideoHdrState(player)
             extractChaptersFromTracks(tracks, _durationMs.value)
             maybeRestoreSavedSubtitleTrack(tracks)
             maybeRestoreSavedAudioTrack(tracks)
@@ -3059,6 +3082,8 @@ class PlayerEngineManager(
         isNewPlayerSession: Boolean = false
     ) {
         PlaybackPerfProbe.onLoadStart()
+        currentLaunchId++
+        clearPendingInitialKeyframeResume()
         stagedVideoLaunch = null
         if (warmLoadedVideoUri != null || (_exoPlayerFlow.value?.mediaItemCount ?: 0) > 0) {
             saveCurrentProgressSnapshot()
@@ -3447,8 +3472,15 @@ class PlayerEngineManager(
         if (startPosMs > 0L) {
             pendingRestorePreviousSyncAfterReady = true
             player.setSeekParameters(SeekParameters.PREVIOUS_SYNC)
+            if (startPosMs > 2_000L && fastKeyframeScrubbingEnabled) {
+                pendingInitialKeyframeResumeMs = startPosMs
+                pendingInitialKeyframeResumeLaunchId = currentLaunchId
+            } else {
+                clearPendingInitialKeyframeResume()
+            }
         } else {
             pendingRestorePreviousSyncAfterReady = false
+            clearPendingInitialKeyframeResume()
             player.setSeekParameters(preferredNonScrubSeekParameters())
         }
         _playWhenReady.value = true
@@ -4030,6 +4062,7 @@ class PlayerEngineManager(
     }
 
     fun stopAndClearCurrentVideo() {
+        clearPendingInitialKeyframeResume()
         stagedVideoLaunch = null
         stopPositionPolling()
         stopExternalAudioFallback()
@@ -4491,6 +4524,7 @@ class PlayerEngineManager(
     }
 
     fun stopAndClearAfterExit() {
+        clearPendingInitialKeyframeResume()
         if (warmLoadedVideoUri != null || (_exoPlayerFlow.value?.mediaItemCount ?: 0) > 0) {
             saveCurrentProgressSnapshot()
         }
@@ -4646,8 +4680,8 @@ class PlayerEngineManager(
                 )
             )
             .setFractionalSeekTolerance(sanitized, sanitized)
-            .setShouldIncreaseCodecOperatingRate(false)
-            .setAllowSkippingMediaCodecFlush(true)
+            .setShouldIncreaseCodecOperatingRate(true)
+            .setAllowSkippingMediaCodecFlush(false)
             .build()
     }
 
@@ -4664,6 +4698,7 @@ class PlayerEngineManager(
         val player = _exoPlayerFlow.value ?: return
         val isInitialScrubStart = !isUserScrubbing
         if (isInitialScrubStart) {
+            clearPendingInitialKeyframeResume()
             preScrubPositionMs = player.currentPosition.coerceAtLeast(0L)
             playWhenReadyBeforeScrub = player.playWhenReady
             isUserScrubbing = true
@@ -4720,7 +4755,6 @@ class PlayerEngineManager(
         val player = _exoPlayerFlow.value
         val wasLiveScrubbing = isLiveScrubbingModeActive || (player?.isScrubbingModeEnabled == true)
         val prePos = preScrubPositionMs
-        val prevDispatchedScrubMs = lastDispatchedScrubMs
         val wasPlayingBefore = playWhenReadyBeforeScrub ?: player?.playWhenReady ?: _playWhenReady.value
         resetScrubTrackingFields()
 
@@ -4738,22 +4772,13 @@ class PlayerEngineManager(
                     if (abActive) {
                         lastAbLoopJumpRealtimeMs = android.os.SystemClock.elapsedRealtime()
                     }
-                    if (exactFinalSeek) {
-                        // Horizontal swipe: exit scrubbing mode FIRST so final seek uses full-precision seeking
-                        if (player.isScrubbingModeEnabled) {
-                            player.setScrubbingModeEnabled(false)
-                        }
-                        player.seekTo(finalPos)
-                    } else {
-                        // Seek bar drag & fast horizontal swipe: skip duplicate flush if target frame is already decoded;
-                        // otherwise seek to final position FIRST, then exit scrubbing mode to prevent frame jump.
-                        if (finalPos != prevDispatchedScrubMs) {
-                            player.seekTo(finalPos)
-                        }
-                        if (player.isScrubbingModeEnabled) {
-                            player.setScrubbingModeEnabled(false)
-                        }
+                    // Exit scrubbing mode FIRST with non-scrub seek parameters so AUDIO/TEXT re-attach
+                    // cleanly, then issue one keyframe-aligned seekTo to flush V/A/S together in sync.
+                    player.setSeekParameters(preferredNonScrubSeekParameters())
+                    if (player.isScrubbingModeEnabled) {
+                        player.setScrubbingModeEnabled(false)
                     }
+                    player.seekTo(finalPos)
                 } else {
                     if (player.isScrubbingModeEnabled) {
                         player.setScrubbingModeEnabled(false)
@@ -4829,6 +4854,7 @@ class PlayerEngineManager(
     }
 
     fun seekTo(positionMs: Long, preferPreviousSync: Boolean = false) {
+        clearPendingInitialKeyframeResume()
         val dur = _durationMs.value
         val bounded = if (dur > 0L) positionMs.coerceIn(0L, dur) else positionMs.coerceAtLeast(0L)
         val abActive = isAbLoopBoundsActive()
@@ -4868,6 +4894,7 @@ class PlayerEngineManager(
      * Never toggles ScrubbingMode or tears down the audio renderer.
      */
     fun seekQuickSwipe(positionMs: Long, preferPreviousSync: Boolean = false) {
+        clearPendingInitialKeyframeResume()
         val dur = _durationMs.value
         val bounded = if (dur > 0L) positionMs.coerceIn(0L, dur) else positionMs.coerceAtLeast(0L)
         val abActive = isAbLoopBoundsActive()
@@ -7572,6 +7599,7 @@ class PlayerEngineManager(
     }
 
     private fun releasePlayerInternal() {
+        clearPendingInitialKeyframeResume()
         cancelFirstFrameSurfaceWatchdog()
         stopPositionPolling()
         clearPartialMkvTrackingState()
