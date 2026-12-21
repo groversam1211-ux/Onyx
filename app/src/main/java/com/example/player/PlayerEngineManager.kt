@@ -43,7 +43,9 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.ForwardingRenderer
 import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.RendererCapabilities
 import androidx.media3.exoplayer.ScrubbingModeParameters
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.analytics.AnalyticsListener
@@ -72,6 +74,7 @@ import androidx.media3.extractor.mkv.MatroskaExtractor
 import androidx.media3.extractor.mp4.Mp4Extractor
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import androidx.media3.extractor.ts.TsExtractor
+import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.FfmpegLibrary
 import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.FfmpegMediaSourceFactory
 import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory
 import io.github.anilbeesetti.nextlib.media3ext.renderer.NextTextRenderer
@@ -1532,6 +1535,12 @@ class PlayerEngineManager(
             _liveTelemetry.value = _liveTelemetry.value.copy(
                 videoCodecName = "$decoderName ($hwSwTag)"
             )
+            if (isSoftwareAv1Active() &&
+                !pendingRestorePreviousSyncAfterReady &&
+                pendingInitialKeyframeResumeMs == C.TIME_UNSET
+            ) {
+                _exoPlayerFlow.value?.setSeekParameters(preferredNonScrubSeekParameters())
+            }
             refreshPlayerStatsSnapshotNow()
         }
 
@@ -2110,8 +2119,20 @@ class PlayerEngineManager(
                 out
             )
             if (!forceSoftwareVideo) {
-                out.removeAll { renderer ->
-                    renderer.javaClass.name.contains("FfmpegVideoRenderer", ignoreCase = true)
+                val useNextLibAv1 = shouldUseNextLibAv1Renderer()
+                if (!useNextLibAv1) {
+                    out.removeAll { renderer ->
+                        renderer.javaClass.name.contains("FfmpegVideoRenderer", ignoreCase = true)
+                    }
+                } else {
+                    // Wrap FfmpegVideoRenderer strictly for AV1 (bundled libdav1d) so H.264/HEVC/VP9/DV
+                    // can NEVER be hijacked onto CPU FFmpeg.
+                    for (i in out.indices) {
+                        val candidate = out[i]
+                        if (candidate.javaClass.name.contains("FfmpegVideoRenderer", ignoreCase = true)) {
+                            out[i] = Av1OnlyFfmpegVideoRenderer(candidate)
+                        }
+                    }
                 }
             }
         }
@@ -2210,6 +2231,112 @@ class PlayerEngineManager(
         }
     }
 
+    /**
+     * Restricts NextLib's FfmpegVideoRenderer (bundled libdav1d in 0.19.0) strictly to AV1
+     * when a device has neither hardware AV1 nor a system c2.android.av1-dav1d.decoder.
+     * Every other video MIME type (H.264, HEVC, VP9, Dolby Vision, etc.) reports unsupported.
+     */
+    private class Av1OnlyFfmpegVideoRenderer(
+        delegate: Renderer
+    ) : ForwardingRenderer(delegate) {
+        private val delegateCaps = delegate.capabilities
+        private val av1OnlyCaps = object : RendererCapabilities {
+            override fun getName(): String = delegateCaps.name
+            override fun getTrackType(): Int = delegateCaps.trackType
+            override fun supportsFormat(format: Format): Int {
+                return if (format.sampleMimeType == MimeTypes.VIDEO_AV1) {
+                    delegateCaps.supportsFormat(format)
+                } else {
+                    RendererCapabilities.create(C.FORMAT_UNSUPPORTED_SUBTYPE)
+                }
+            }
+            override fun supportsMixedMimeTypeAdaptation(): Int =
+                delegateCaps.supportsMixedMimeTypeAdaptation()
+            override fun setListener(listener: RendererCapabilities.Listener) =
+                delegateCaps.setListener(listener)
+            override fun clearListener() = delegateCaps.clearListener()
+        }
+
+        override fun getCapabilities(): RendererCapabilities = av1OnlyCaps
+    }
+
+    private fun isSoftwareVideoCodecName(name: String): Boolean {
+        val lower = name.lowercase(Locale.ROOT)
+        return lower.startsWith("c2.android.") ||
+            lower.startsWith("omx.google.") ||
+            lower.contains(".sw.")
+    }
+
+    private fun filterHardwareVideoDecoders(
+        decoders: List<androidx.media3.exoplayer.mediacodec.MediaCodecInfo>
+    ): List<androidx.media3.exoplayer.mediacodec.MediaCodecInfo> {
+        val nonSw = decoders.filter { !it.softwareOnly }
+        val vendorHw = nonSw.filter { !isSoftwareVideoCodecName(it.name) }
+        val chosen = if (vendorHw.isNotEmpty()) vendorHw else nonSw
+        return chosen.sortedBy { info ->
+            if (info.hardwareAccelerated) 0 else 1
+        }
+    }
+
+    private fun prioritizeDav1dDecoders(
+        decoders: List<androidx.media3.exoplayer.mediacodec.MediaCodecInfo>
+    ): List<androidx.media3.exoplayer.mediacodec.MediaCodecInfo> {
+        return decoders.sortedBy { info ->
+            when {
+                !info.softwareOnly && !isSoftwareVideoCodecName(info.name) -> 0 // Hardware AV1
+                info.name.contains("dav1d", ignoreCase = true) -> 1             // System dav1d
+                else -> 2                                                       // libgav1 / other SW
+            }
+        }
+    }
+
+    private data class Av1DeviceCapabilities(
+        val hasHardwareAv1: Boolean,
+        val hasSystemDav1d: Boolean,
+        val nextLibSupportsAv1: Boolean
+    ) {
+        val useNextLibAv1: Boolean
+            get() = !hasHardwareAv1 && !hasSystemDav1d && nextLibSupportsAv1
+    }
+
+    @Volatile
+    private var cachedAv1Capabilities: Av1DeviceCapabilities? = null
+
+    private fun getAv1DeviceCapabilities(): Av1DeviceCapabilities {
+        cachedAv1Capabilities?.let { return it }
+        val av1Decoders = runCatching {
+            MediaCodecSelector.DEFAULT.getDecoderInfos(MimeTypes.VIDEO_AV1, false, false)
+        }.getOrDefault(emptyList())
+        val hasHw = filterHardwareVideoDecoders(av1Decoders).isNotEmpty()
+        val hasSysDav1d = av1Decoders.any { it.name.contains("dav1d", ignoreCase = true) }
+        val nextLibAv1 = if (!hasHw && !hasSysDav1d) {
+            runCatching { FfmpegLibrary.supportsFormat(MimeTypes.VIDEO_AV1) }.getOrDefault(false)
+        } else {
+            false
+        }
+        return Av1DeviceCapabilities(hasHw, hasSysDav1d, nextLibAv1).also {
+            cachedAv1Capabilities = it
+        }
+    }
+
+    private fun shouldUseNextLibAv1Renderer(): Boolean = getAv1DeviceCapabilities().useNextLibAv1
+
+    private fun isSoftwareAv1Active(): Boolean {
+        val player = _exoPlayerFlow.value ?: return false
+        val mime = try {
+            player.videoFormat?.sampleMimeType
+        } catch (_: Throwable) {
+            null
+        } ?: return false
+        if (mime != MimeTypes.VIDEO_AV1) return false
+        if (lastVideoUsedSwDecoder || lastVideoUsedCpuFfmpegSurface) return true
+        val decName = activeVideoDecoderName
+        if (decName.isNullOrBlank()) {
+            return currentPlayerForceSoftwareVideo || !getAv1DeviceCapabilities().hasHardwareAv1
+        }
+        return classifyVideoDecoderHwSwTag(decName) == "SW"
+    }
+
     private fun buildOnyxMediaCodecSelector(forceSoftwareVideo: Boolean): MediaCodecSelector {
         val strictHardwareVideoMimes = setOf(
             MimeTypes.VIDEO_H265,
@@ -2218,24 +2345,6 @@ class PlayerEngineManager(
             MimeTypes.VIDEO_AV1,
             MimeTypes.VIDEO_DOLBY_VISION
         )
-
-        fun isSoftwareCodecName(name: String): Boolean {
-            val lower = name.lowercase(Locale.ROOT)
-            return lower.startsWith("c2.android.") ||
-                lower.startsWith("omx.google.") ||
-                lower.contains(".sw.")
-        }
-
-        fun filterHardwareDecoders(
-            decoders: List<androidx.media3.exoplayer.mediacodec.MediaCodecInfo>
-        ): List<androidx.media3.exoplayer.mediacodec.MediaCodecInfo> {
-            val nonSw = decoders.filter { !it.softwareOnly }
-            val vendorHw = nonSw.filter { !isSoftwareCodecName(it.name) }
-            val chosen = if (vendorHw.isNotEmpty()) vendorHw else nonSw
-            return chosen.sortedBy { info ->
-                if (info.hardwareAccelerated) 0 else 1
-            }
-        }
 
         return MediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
             val allDecoders = MediaCodecSelector.DEFAULT.getDecoderInfos(
@@ -2246,11 +2355,15 @@ class PlayerEngineManager(
             // Leave audio MIME types completely untouched so Media3 + NextLib FfmpegAudioRenderer
             // keep full hardware & FFmpeg audio compatibility.
             if (forceSoftwareVideo || mimeType.startsWith("audio/")) {
-                allDecoders
+                if (mimeType == MimeTypes.VIDEO_AV1) {
+                    prioritizeDav1dDecoders(allDecoders)
+                } else {
+                    allDecoders
+                }
             } else if (mimeType in strictHardwareVideoMimes) {
-                val hwDecoders = filterHardwareDecoders(allDecoders)
+                val hwDecoders = filterHardwareVideoDecoders(allDecoders)
                 if (mimeType == MimeTypes.VIDEO_DOLBY_VISION) {
-                    val hevcHwDecoders = filterHardwareDecoders(
+                    val hevcHwDecoders = filterHardwareVideoDecoders(
                         MediaCodecSelector.DEFAULT.getDecoderInfos(
                             MimeTypes.VIDEO_H265,
                             requiresSecureDecoder,
@@ -2273,6 +2386,18 @@ class PlayerEngineManager(
                     // CRITICAL: Return ONLY hardware decoders so MediaCodecVideoRenderer never skips
                     // the hardware chip on Level 5.2 / High Tier tags to pick c2.android.hevc.decoder.
                     hwDecoders
+                } else if (mimeType == MimeTypes.VIDEO_AV1) {
+                    // No hardware AV1 decoder on device:
+                    // 1) System c2.android.av1-dav1d.decoder strictly ahead of libgav1
+                    // 2) NextLib bundled libdav1d (Av1OnlyFfmpegVideoRenderer) if no system dav1d exists
+                    // 3) Safe fallback to libgav1 (c2.android.av1.decoder)
+                    val sorted = prioritizeDav1dDecoders(allDecoders)
+                    val hasSystemDav1d = sorted.any { it.name.contains("dav1d", ignoreCase = true) }
+                    if (!hasSystemDav1d && !requiresSecureDecoder && shouldUseNextLibAv1Renderer()) {
+                        emptyList()
+                    } else {
+                        sorted
+                    }
                 } else {
                     allDecoders
                 }
@@ -4567,6 +4692,13 @@ class PlayerEngineManager(
     }
 
     private fun preferredNonScrubSeekParameters(): SeekParameters {
+        if (isSoftwareAv1Active()) {
+            return if (fastKeyframeScrubbingEnabled) {
+                SeekParameters.CLOSEST_SYNC
+            } else {
+                SeekParameters.PREVIOUS_SYNC
+            }
+        }
         return if (fastKeyframeScrubbingEnabled) {
             SeekParameters.CLOSEST_SYNC
         } else {
@@ -4878,6 +5010,11 @@ class PlayerEngineManager(
                 }
             } else {
                 val seekParams = when {
+                    isSoftwareAv1Active() -> if (preferPreviousSync || !fastKeyframeScrubbingEnabled) {
+                        SeekParameters.PREVIOUS_SYNC
+                    } else {
+                        SeekParameters.CLOSEST_SYNC
+                    }
                     !fastKeyframeScrubbingEnabled -> SeekParameters.EXACT
                     preferPreviousSync -> SeekParameters.PREVIOUS_SYNC
                     else -> SeekParameters.CLOSEST_SYNC
