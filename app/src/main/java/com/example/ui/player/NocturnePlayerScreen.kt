@@ -33,9 +33,11 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -1283,6 +1285,8 @@ fun NocturnePlayerScreen(
         displaySettings.showQuickShortcutsRibbon
     ) { mutableFloatStateOf(0f) }
     var bottomHudColumnCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var portraitSliderTrackCenterFromBottomPx by remember { mutableFloatStateOf(0f) }
+    var landscapeSliderTrackCenterFromBottomPx by remember { mutableFloatStateOf(0f) }
     var sliderTrackCenterFromBottomPx by remember { mutableFloatStateOf(0f) }
 
     val updateCachedRibbonDiscBottom: () -> Unit = {
@@ -2863,26 +2867,33 @@ fun NocturnePlayerScreen(
             (containerH * 0.65f - minBottomMarginDp).coerceAtLeast(0.dp).toPx()
         }
         val fallbackSliderTrackCenterFromBottomPx = with(layoutDensity) { 92.dp.toPx() }
-        val effectiveSliderTrackCenterFromBottomPx = if (sliderTrackCenterFromBottomPx > 0f) {
-            sliderTrackCenterFromBottomPx
+        val cachedOrientationSliderCenterPx = if (isLandscape) {
+            landscapeSliderTrackCenterFromBottomPx
         } else {
-            fallbackSliderTrackCenterFromBottomPx
+            portraitSliderTrackCenterFromBottomPx
+        }
+        val effectiveSliderTrackCenterFromBottomPx = when {
+            cachedOrientationSliderCenterPx > 0f -> cachedOrientationSliderCenterPx
+            sliderTrackCenterFromBottomPx > 0f -> sliderTrackCenterFromBottomPx
+            else -> fallbackSliderTrackCenterFromBottomPx
         }
         val hudAboveSliderBottomPx = effectiveSliderTrackCenterFromBottomPx + with(layoutDensity) { 14.dp.toPx() }
 
         val userSubtitlePosFraction = subtitleCustomization.subtitleVerticalPosition.coerceIn(0f, 1.0f)
         val userSubtitleBottomOffsetPx = minBottomMarginPx + (maxVerticalLiftPx * userSubtitlePosFraction)
-        val targetSubtitleBottomPx = if (showFullHud) {
-            maxOf(userSubtitleBottomOffsetPx, hudAboveSliderBottomPx)
-        } else {
-            userSubtitleBottomOffsetPx
-        }
-        val targetSubtitleShiftY = -(targetSubtitleBottomPx - userSubtitleBottomOffsetPx)
-        val animatedSubtitleShiftY by animateFloatAsState(
-            targetValue = targetSubtitleShiftY,
-            animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
-            label = "subtitleHudLift"
-        )
+        val hudLiftDeltaPx = (maxOf(userSubtitleBottomOffsetPx, hudAboveSliderBottomPx) - userSubtitleBottomOffsetPx)
+            .coerceAtLeast(0f)
+        val hudTransition = updateTransition(targetState = showFullHud, label = "controlsHudTransition")
+        val subtitleLiftProgressState = hudTransition.animateFloat(
+            transitionSpec = {
+                if (targetState) {
+                    tween(durationMillis = 220, easing = FastOutSlowInEasing)
+                } else {
+                    tween(durationMillis = 180, easing = FastOutSlowInEasing)
+                }
+            },
+            label = "subtitleHudLiftProgress"
+        ) { isVisible -> if (isVisible) 1f else 0f }
 
         val hudBottomClearanceFraction = if (viewportHeightPx > 0) {
             (1f - (hudAboveSliderBottomPx / viewportHeightPx.toFloat())).coerceIn(0.58f, 0.72f)
@@ -2927,7 +2938,7 @@ fun NocturnePlayerScreen(
                     )
                     .graphicsLayer {
                         val pos = subtitleCustomization.subtitleVerticalPosition.coerceIn(0f, 1.0f)
-                        translationY = -(maxVerticalLiftPx * pos) + animatedSubtitleShiftY
+                        translationY = -(maxVerticalLiftPx * pos) - (hudLiftDeltaPx * subtitleLiftProgressState.value)
                     }
             )
         }
@@ -4276,10 +4287,10 @@ fun NocturnePlayerScreen(
         // Section 6: Placed inside the exact same full-bleed root Box(modifier = Modifier.fillMaxSize())
         // with symmetric padding(horizontal = 24.dp, vertical = 18.dp) and ZERO asymmetric horizontal cutout padding
         // so the bottom Play button (60.dp) and Center Play/Pause Feedback Circle (76.dp) share the exact same X = screenWidth / 2f
-        AnimatedVisibility(
-            visible = showFullHud,
-            enter = fadeIn(animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)),
-            exit = fadeOut(animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing)),
+        hudTransition.AnimatedVisibility(
+            visible = { it },
+            enter = fadeIn(animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)),
+            exit = fadeOut(animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
@@ -4332,9 +4343,6 @@ fun NocturnePlayerScreen(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .onGloballyPositioned { colCoords ->
-                        bottomHudColumnCoords = colCoords
-                    }
                     .drawBehind {
                         if (scrubHudFadeAlpha > 0.005f) {
                             drawRect(brush = bottomScrimBrush, alpha = scrubHudFadeAlpha)
@@ -4366,13 +4374,18 @@ fun NocturnePlayerScreen(
                         .animateEnterExit(
                             enter = slideInVertically(
                                 initialOffsetY = { it / 3 },
-                                animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing)
+                                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
                             ),
                             exit = slideOutVertically(
                                 targetOffsetY = { it / 3 },
-                                animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing)
+                                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
                             )
                         )
+                        // Attached INSIDE animateEnterExit so colCoords shares the exact same slide
+                        // transform as IsolatedBottomTimelineBar; relative offset stays invariant at t = 0..220ms.
+                        .onGloballyPositioned { colCoords ->
+                            bottomHudColumnCoords = colCoords
+                        }
                 ) {
                 // Point 1A: Standalone leaf composable IsolatedBottomTimelineBar so ONLY the bottom slider bar
                 // reads timelineClock.positionMs and recomposes during playback!
@@ -4430,20 +4443,29 @@ fun NocturnePlayerScreen(
                         }
                         .onGloballyPositioned { coords ->
                             val colCoords = bottomHudColumnCoords?.takeIf { it.isAttached }
-                            val measuredCenterFromBottom = if (colCoords != null && coords.size.height > 0) {
-                                val colBottomInRoot = colCoords.positionInRoot().y + colCoords.size.height.toFloat()
-                                val sliderCenterInRoot = coords.positionInRoot().y + coords.size.height / 2f
-                                (colBottomInRoot - sliderCenterInRoot).coerceAtLeast(0f)
+                            val bottomPadPx = with(layoutDensity) { bottomControlsPaddingDp.toPx() }
+                            val measuredCenterFromBottom = if (colCoords != null && coords.size.height > 0 && colCoords.size.height > 0) {
+                                // Measure strictly in the sliding Column's own local space + static bottom padding
+                                // so slideInVertically / slideOutVertically NEVER shrinks or delays the target height.
+                                val sliderTopInCol = colCoords.localPositionOf(coords, Offset.Zero).y
+                                val sliderCenterInCol = sliderTopInCol + coords.size.height / 2f
+                                ((colCoords.size.height.toFloat() - sliderCenterInCol) + bottomPadPx).coerceAtLeast(0f)
                             } else {
-                                val centerY = coords.boundsInRoot().center.y
-                                if (rootHeightPx > 0 && centerY > 0f) {
-                                    (rootHeightPx - centerY).coerceAtLeast(0f)
-                                } else {
-                                    0f
-                                }
+                                0f
                             }
                             if (measuredCenterFromBottom > 0f) {
-                                sliderTrackCenterFromBottomPx = measuredCenterFromBottom
+                                if (kotlin.math.abs(measuredCenterFromBottom - sliderTrackCenterFromBottomPx) > 0.5f) {
+                                    sliderTrackCenterFromBottomPx = measuredCenterFromBottom
+                                }
+                                if (isLandscape) {
+                                    if (kotlin.math.abs(measuredCenterFromBottom - landscapeSliderTrackCenterFromBottomPx) > 0.5f) {
+                                        landscapeSliderTrackCenterFromBottomPx = measuredCenterFromBottom
+                                    }
+                                } else {
+                                    if (kotlin.math.abs(measuredCenterFromBottom - portraitSliderTrackCenterFromBottomPx) > 0.5f) {
+                                        portraitSliderTrackCenterFromBottomPx = measuredCenterFromBottom
+                                    }
+                                }
                             }
                         },
                     onSliderWidthChanged = { widthPx ->
