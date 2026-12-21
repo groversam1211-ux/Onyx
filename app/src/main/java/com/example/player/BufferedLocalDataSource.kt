@@ -64,7 +64,6 @@ class BufferedLocalDataSource(
         if (length == 0) {
             return 0
         }
-        PlaybackPerfProbe.onExtractorReadCall()
 
         // 1. RAM Hit Fast Path (0 syscalls)
         val available = bufLimit - bufPos
@@ -90,9 +89,6 @@ class BufferedLocalDataSource(
                 upstreamEof = true
                 return C.RESULT_END_OF_INPUT
             }
-            if (bytesRead > 0) {
-                PlaybackPerfProbe.onUpstreamRead(bytesRead)
-            }
             return bytesRead
         }
 
@@ -105,7 +101,6 @@ class BufferedLocalDataSource(
         if (filled <= 0) {
             return filled
         }
-        PlaybackPerfProbe.onUpstreamRead(filled)
         bufPos = 0
         bufLimit = filled
 

@@ -1378,10 +1378,8 @@ class PlayerEngineManager(
             val sv = boundSurfaceViewRef?.get()
             if (sv != null && sv.holder.surface?.isValid == true) {
                 runCatching {
-                    PlaybackPerfProbe.onClearVideoSurfaceView()
                     livePlayer.clearVideoSurfaceView(sv)
                     livePlayer.setVideoSurfaceView(sv)
-                    PlaybackPerfProbe.onSurfaceBound()
                 }
             }
             val vs = livePlayer.videoSize
@@ -1405,7 +1403,6 @@ class PlayerEngineManager(
         if (player == null) return
         val sv = boundSurfaceViewRef?.get()
         if (sv != null) {
-            PlaybackPerfProbe.onClearVideoSurfaceView()
             runCatching { player.clearVideoSurfaceView(sv) }
         }
         runCatching { player.clearVideoSurface() }
@@ -2648,7 +2645,6 @@ class PlayerEngineManager(
         assHandler?.init(player)
         player.addListener(playerListener)
         player.addAnalyticsListener(analyticsListener)
-        player.addAnalyticsListener(PlaybackPerfProbe.createAnalyticsListener { _exoPlayerFlow.value })
         applyNativeSubtitleTimingToPlayer(player)
         lastAppliedPauseOnAudioFocusLoss = initialGlobalSettings.pauseOnAudioFocusLoss
         lastAppliedPreferredAudioLang = initialGlobalSettings.preferredAudioLanguage
@@ -3206,7 +3202,6 @@ class PlayerEngineManager(
         streamQuality: StreamQualityOption? = null,
         isNewPlayerSession: Boolean = false
     ) {
-        PlaybackPerfProbe.onLoadStart()
         currentLaunchId++
         clearPendingInitialKeyframeResume()
         stagedVideoLaunch = null
@@ -3362,11 +3357,9 @@ class PlayerEngineManager(
             val sv = boundSurfaceViewRef?.get()
             if (sv != null && sv.holder.surface?.isValid == true) {
                 if (hadPreviousMedia || needsSurfaceRebind) {
-                    PlaybackPerfProbe.onClearVideoSurfaceView()
                     runCatching { player.clearVideoSurfaceView(sv) }
                 }
                 runCatching { player.setVideoSurfaceView(sv) }
-                PlaybackPerfProbe.onSurfaceBound()
             }
         }
 
@@ -3569,13 +3562,10 @@ class PlayerEngineManager(
         clearPartialMkvTrackingState()
         val effectiveMimeType = resolveEffectiveLocalMimeType(video, detectedMimeType)
         val mediaSource = buildMediaSourceForVideo(video, streamQuality, effectiveMimeType)
-        val probePlaybackScheme: String
         if (mediaSource != null) {
-            probePlaybackScheme = video.uri.scheme.orEmpty()
             player.setMediaSource(mediaSource, startPosMs)
         } else {
             val playbackUri = resolveFastLocalPlaybackUri(video)
-            probePlaybackScheme = playbackUri.scheme.orEmpty()
             val mediaItem = MediaItem.Builder()
                 .setUri(playbackUri)
                 .setMediaId(video.uri.toString())
@@ -3610,7 +3600,6 @@ class PlayerEngineManager(
         }
         _playWhenReady.value = true
         player.playWhenReady = true
-        PlaybackPerfProbe.onPrepareCalled(probePlaybackScheme, activeAssHandler != null && activeAssSubtitleParserFactory != null, startPosMs)
         player.prepare()
         _isEffectivelyPlaying.value = true
 
@@ -4054,14 +4043,11 @@ class PlayerEngineManager(
             )
             if (surfaceView != null && surfaceView.holder.surface?.isValid == true) {
                 _exoPlayerFlow.value?.setVideoSurfaceView(surfaceView)
-                PlaybackPerfProbe.onSurfaceBound()
             }
         } else {
             if (surfaceView != null && surfaceView.holder.surface?.isValid == true) {
-                PlaybackPerfProbe.onClearVideoSurfaceView()
                 player.clearVideoSurfaceView(surfaceView)
                 player.setVideoSurfaceView(surfaceView)
-                PlaybackPerfProbe.onSurfaceBound()
             }
             if (!player.isPlaying && !player.playWhenReady && player.playbackState == Player.STATE_READY) {
                 val targetPos = player.currentPosition.takeIf { it > 0L } ?: savedExactPosMs.coerceAtLeast(0L)
@@ -4084,10 +4070,8 @@ class PlayerEngineManager(
         }
         val player = _exoPlayerFlow.value ?: return
         if (surfaceView != null && surfaceView.holder.surface?.isValid == true) {
-            PlaybackPerfProbe.onClearVideoSurfaceView()
             player.clearVideoSurfaceView(surfaceView)
             player.setVideoSurfaceView(surfaceView)
-            PlaybackPerfProbe.onSurfaceBound()
         }
     }
 
@@ -4099,7 +4083,6 @@ class PlayerEngineManager(
         registerBoundSurfaceView(surfaceView)
         val player = _exoPlayerFlow.value ?: return
         player.setVideoSurfaceView(surfaceView)
-        PlaybackPerfProbe.onSurfaceBound()
         if (!player.isPlaying &&
             !player.playWhenReady &&
             player.mediaItemCount > 0 &&
@@ -4132,10 +4115,8 @@ class PlayerEngineManager(
             player.playbackState == Player.STATE_READY
         if (isPausedReady) {
             runCatching {
-                PlaybackPerfProbe.onClearVideoSurfaceView()
                 player.clearVideoSurfaceView(surfaceView)
                 player.setVideoSurfaceView(surfaceView)
-                PlaybackPerfProbe.onSurfaceBound()
             }
             val pos = player.currentPosition.coerceAtLeast(0L)
             if (player.isScrubbingModeEnabled) {
@@ -4464,7 +4445,6 @@ class PlayerEngineManager(
             val sv = boundSurfaceViewRef?.get()
             if (sv != null && sv.holder.surface?.isValid == true) {
                 runCatching { player.setVideoSurfaceView(sv) }
-                PlaybackPerfProbe.onSurfaceBound()
             }
         }
         clearScrubbingStateAndTolerance(player)
@@ -4848,7 +4828,6 @@ class PlayerEngineManager(
             if (liveSupported && !player.isScrubbingModeEnabled) {
                 player.setScrubbingModeEnabled(true)
             }
-            PlaybackPerfProbe.onSwipeStart(player)
         }
         if (isLiveScrubbingModeActive) {
             val resolved = resolveEffectiveSeekTargetMs(clampLiveScrubPosition(positionMs))
@@ -4874,7 +4853,6 @@ class PlayerEngineManager(
         val resolved = resolveEffectiveSeekTargetMs(clampLiveScrubPosition(positionMs))
         if (resolved == lastDispatchedScrubMs) return
         lastDispatchedScrubMs = resolved
-        PlaybackPerfProbe.onSwipeDispatchedSeek(player)
         player.seekTo(resolved)
     }
 
@@ -4935,7 +4913,6 @@ class PlayerEngineManager(
             }
             refreshPlayerStatsSnapshotNow()
         }
-        PlaybackPerfProbe.onSwipeStop(player)
 
         // Reset cached tolerance without mutating player.scrubbingModeParameters mid-resync;
         // startScrubbing() always reapplies fractionalTolerance fresh before enabling scrub mode.

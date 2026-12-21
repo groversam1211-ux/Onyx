@@ -251,7 +251,6 @@ import com.example.model.SubtitleCustomization
 import com.example.model.VideoChapter
 import com.example.model.VideoDisplaySettings
 import com.example.model.formatDuration
-import com.example.player.PlaybackPerfProbe
 import com.example.player.PlayerEngineManager
 import com.example.player.resolveLanguageName
 import kotlin.math.PI
@@ -1104,8 +1103,6 @@ fun NocturnePlayerScreen(
     }
     val handleHorizontalSwipeScrubEnd: (Long, Boolean) -> Unit = { finalPos, canceled ->
         val wasSwiping = isHorizontalSwipeSeeking
-        val swipeDurationMs = (android.os.SystemClock.elapsedRealtime() - swipePacingRef.swipeStartRealtimeMs)
-            .coerceAtLeast(0L)
         swipePacingRef.isLiveScrubbingActivated = false
         val engineScrubbing = playerEngine.exoPlayerFlow.value?.isScrubbingModeEnabled == true
         isHorizontalSwipeSeeking = false
@@ -1118,7 +1115,6 @@ fun NocturnePlayerScreen(
                     positionMs = resolvedFinal,
                     preferPreviousSync = resolvedFinal < dragStartPosMs
                 )
-                PlaybackPerfProbe.onQuickFlickSeek(playerEngine.exoPlayerFlow.value, swipeDurationMs)
             } else {
                 timelineClock.pendingSeekTargetMs = -1L
                 timelineClock.seekLockUntilRealtimeMs = 0L
@@ -4236,18 +4232,6 @@ fun NocturnePlayerScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .zIndex(9f)
-        )
-
-        // TEMPORARY read-only PlaybackPerfProbe overlay (delete after diagnosis)
-        PlaybackPerfProbeOverlay(
-            playerEngine = playerEngine,
-            visible = !isSystemPipMode && !isInAppPipActive,
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .statusBarsPadding()
-                .padding(start = 8.dp, top = 8.dp)
-                .wrapContentSize()
-                .zIndex(100f)
         )
 
         // 7. BOTTOM TIMELINE & TRANSPORT CONTROL BAR
@@ -9356,99 +9340,5 @@ private fun ThemedPlayerHudPill(
             .padding(horizontal = horizontalPadding, vertical = verticalPadding),
         content = { content(tokens) }
     )
-}
-
-/**
- * TEMPORARY read-only diagnostic overlay for on-device resume startup & horizontal swipe telemetry.
- * Delete this composable and PlaybackPerfProbe.kt once diagnosis is complete.
- */
-@Composable
-private fun PlaybackPerfProbeOverlay(
-    playerEngine: PlayerEngineManager,
-    visible: Boolean,
-    modifier: Modifier = Modifier
-) {
-    var showPerfProbe by remember { mutableStateOf(true) }
-    if (!visible || !showPerfProbe) return
-
-    val context = LocalContext.current
-    val snap by PlaybackPerfProbe.snapshot.collectAsStateWithLifecycle()
-
-    LaunchedEffect(snap.swipeActive, snap.swipeDurationMs, snap.liftToNextFrameMs) {
-        while (snap.swipeDurationMs >= 0L && !snap.swipeActive && snap.liftToNextFrameMs < 0L) {
-            PlaybackPerfProbe.samplePostLiftFramesIfNeeded(playerEngine.exoPlayerFlow.value)
-            delay(40L)
-        }
-    }
-
-    Column(
-        modifier = modifier
-            .background(Color.Black.copy(alpha = 0.72f), RoundedCornerShape(8.dp))
-            .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(8.dp))
-            .padding(horizontal = 8.dp, vertical = 4.dp)
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                text = "PERF PROBE",
-                color = Color(0xFF7CF0FF),
-                fontFamily = FontFamily.Monospace,
-                fontSize = 9.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.6.sp
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .clickable {
-                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        cm?.setPrimaryClip(ClipData.newPlainText("Onyx Perf Probe", snap.formatReport()))
-                        Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
-                    }
-                    .testTag("perf_probe_copy_button")
-            ) {
-                Text(
-                    text = "Copy",
-                    color = Color.White,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 9.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .background(Color.White.copy(alpha = 0.16f), RoundedCornerShape(4.dp))
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                )
-            }
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .clickable { showPerfProbe = false }
-                    .testTag("perf_probe_close_button")
-            ) {
-                Text(
-                    text = "×",
-                    color = Color.White.copy(alpha = 0.85f),
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier
-                        .background(Color.White.copy(alpha = 0.12f), RoundedCornerShape(4.dp))
-                        .padding(horizontal = 6.dp, vertical = 1.dp)
-                )
-            }
-        }
-        Text(
-            text = snap.formatCompactHud(),
-            color = Color.White.copy(alpha = 0.94f),
-            fontFamily = FontFamily.Monospace,
-            fontSize = 9.sp,
-            lineHeight = 11.5.sp,
-            modifier = Modifier.padding(bottom = 2.dp)
-        )
-    }
 }
 

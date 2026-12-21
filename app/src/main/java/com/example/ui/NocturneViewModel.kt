@@ -43,7 +43,6 @@ import com.example.data.OnyxVideoMetadataCache
 import com.example.data.ParsedOnyxBackup
 import com.example.data.SavedVideoProgress
 import com.example.data.VideoLibraryScanner
-import com.example.player.PlaybackPerfProbe
 import com.example.model.AspectRatioMode
 import com.example.model.BackgroundPipBehavior
 import com.example.model.BottomTab
@@ -3134,10 +3133,6 @@ class NocturneViewModel @JvmOverloads constructor(
         isFileVerified: Boolean = false,
         prepareImmediately: Boolean = false
     ) {
-        val probeSnap = PlaybackPerfProbe.snapshot.value
-        if (probeSnap.t0TapMs == 0L || probeSnap.loadStartDeltaMs >= 0L || !isFileVerified || (SystemClock.elapsedRealtime() - probeSnap.t0TapMs) > 1_500L) {
-            PlaybackPerfProbe.onLaunchTapped(video.lastPositionMs)
-        }
         val rawUriStr = video.uri.toString()
         // Spec 1A: NEVER pass a YouTube, Instagram, or webpage HTML URL directly to MediaItem.fromUri()
         if (streamQuality == null &&
@@ -4170,7 +4165,6 @@ class NocturneViewModel @JvmOverloads constructor(
         if (!_isVaultUnlocked.value && (candidateUriStr in _lockedVaultUris.value || OnyxVaultHeaderLock.isVaultPath(candidateUriStr))) return
 
         if (!isResolvingResume.compareAndSet(false, true)) return
-        PlaybackPerfProbe.onLaunchTapped(primaryTarget.lastPositionMs)
 
         // ULTRA-FAST SYNCHRONOUS PATH (<1ms): When a local file path is already known and readable,
         // start playback immediately with zero Dispatchers.IO hop or ContentResolver IPC.

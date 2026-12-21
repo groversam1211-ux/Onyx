@@ -135,19 +135,10 @@ internal class SeekableMkvFallbackExtractor(
     @Volatile
     private var activePartialSeekMap: PartialMkvSeekMap? = null
 
-    @Volatile
-    private var reportedFirstRead: Boolean = false
-
     private var lastRawInput: ExtractorInput? = null
     private var bufferedInput: FastBufferedExtractorInput? = null
 
-    override fun sniff(input: ExtractorInput): Boolean {
-        val matched = delegate.sniff(input)
-        if (matched) {
-            PlaybackPerfProbe.onSniffDone()
-        }
-        return matched
-    }
+    override fun sniff(input: ExtractorInput): Boolean = delegate.sniff(input)
 
     override fun getSniffFailureDetails(): List<SniffFailure> = delegate.sniffFailureDetails
 
@@ -163,7 +154,6 @@ internal class SeekableMkvFallbackExtractor(
             override fun endTracks() = output.endTracks()
 
             override fun seekMap(seekMap: SeekMap) {
-                PlaybackPerfProbe.onSeekMapEmitted(seekMap.isSeekable, seekMap.durationUs)
                 if (seekMap.isSeekable) {
                     if (activePartialSeekMap != null) {
                         clearActivePartialSeekMap(notifyListener = true)
@@ -200,10 +190,6 @@ internal class SeekableMkvFallbackExtractor(
     }
 
     override fun read(input: ExtractorInput, seekPosition: PositionHolder): Int {
-        if (!reportedFirstRead) {
-            reportedFirstRead = true
-            PlaybackPerfProbe.onFirstRead()
-        }
         val activeInput = if (input === lastRawInput && bufferedInput != null) {
             bufferedInput!!
         } else {
