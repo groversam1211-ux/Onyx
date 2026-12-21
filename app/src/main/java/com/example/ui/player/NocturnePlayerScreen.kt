@@ -605,6 +605,11 @@ private class PlayerViewLayoutSignatureRef {
     }
 }
 
+private class SwipeSeekPacingRef(
+    var lastHwSeekRealtimeMs: Long = 0L,
+    var lastHwTargetMs: Long = 0L
+)
+
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun NocturnePlayerScreen(
@@ -1050,6 +1055,7 @@ fun NocturnePlayerScreen(
     }
 
     // 2. Horizontal Screen Swipe Pipeline: Full-Screen Native Media3 Live Scrubbing
+    val swipePacingRef = remember { SwipeSeekPacingRef() }
     val handleHorizontalSwipeScrubStart: (Long, Float) -> Unit = { initialPos, _ ->
         val resolvedInitialPos = playerEngine.resolveEffectiveSeekTargetMs(initialPos.coerceAtLeast(0L))
         dragStartPosMs = resolvedInitialPos
@@ -1058,13 +1064,11 @@ fun NocturnePlayerScreen(
         isSeekBarScrubbing = false
         isHorizontalSwipeSeeking = true
         scrubPreviewPositionMsState.longValue = resolvedInitialPos
-        val horizontalSwipeToleranceFraction: Double? = if (globalSettings.fastKeyframeScrubbing) {
-            val safeDurMs = maxOf(durationMs, timelineClock.durationMs, 0L)
-            if (safeDurMs > 0L) {
-                (1_500.0 / safeDurMs.toDouble()).coerceIn(0.0005, 0.015)
-            } else {
-                seekBarToleranceFraction
-            }
+        swipePacingRef.lastHwSeekRealtimeMs = android.os.SystemClock.elapsedRealtime()
+        swipePacingRef.lastHwTargetMs = resolvedInitialPos
+        val safeDurationMs = maxOf(durationMs, timelineClock.durationMs, 0L)
+        val horizontalSwipeToleranceFraction: Double? = if (globalSettings.fastKeyframeScrubbing && safeDurationMs > 0L) {
+            (2_500.0 / safeDurationMs.toDouble()).coerceIn(0.001, 0.02)
         } else {
             null
         }
@@ -1073,13 +1077,21 @@ fun NocturnePlayerScreen(
             fractionalTolerance = horizontalSwipeToleranceFraction
         )
     }
-    val handleHorizontalSwipeScrubMove: (Long, Boolean) -> Unit = { targetPos, shouldHardwareSeek ->
+    val handleHorizontalSwipeScrubMove: (Long, Boolean) -> Unit = { targetPos, _ ->
         val resolvedTargetPos = playerEngine.resolveEffectiveSeekTargetMs(targetPos)
         if (!isHorizontalSwipeSeeking) {
             isHorizontalSwipeSeeking = true
         }
         scrubPreviewPositionMsState.longValue = resolvedTargetPos
-        if (shouldHardwareSeek) {
+        val safeDurationMs = maxOf(durationMs, timelineClock.durationMs, 1L)
+        val nowMs = android.os.SystemClock.elapsedRealtime()
+        val elapsedMs = nowMs - swipePacingRef.lastHwSeekRealtimeMs
+        val isDecoderBusy = playerEngine.exoPlayerFlow.value?.playbackState == androidx.media3.common.Player.STATE_BUFFERING
+        val minIntervalMs = if (isDecoderBusy) 180L else 85L
+        val minDeltaMs = (safeDurationMs / 400L).coerceIn(250L, 1_200L)
+        if (elapsedMs >= minIntervalMs && kotlin.math.abs(resolvedTargetPos - swipePacingRef.lastHwTargetMs) >= minDeltaMs) {
+            swipePacingRef.lastHwSeekRealtimeMs = nowMs
+            swipePacingRef.lastHwTargetMs = resolvedTargetPos
             playerEngine.updateScrubbing(resolvedTargetPos)
         }
     }
@@ -6009,8 +6021,6 @@ private fun LiveScrubTimestampPill(
     val anchorAboveSeekBar = if (visible) isSeekBarScrubbing else lastWasSeekBarScrubbing
 
     val safeDur = durationMs.coerceAtLeast(1L)
-    val livePosMs = scrubPreviewPositionMsState.longValue.coerceIn(0L, safeDur)
-    val deltaMs = livePosMs - dragStartPosMs
 
     val capsuleShape = remember { RoundedCornerShape(50) }
     var pillSizePx by remember { mutableStateOf(IntSize.Zero) }
@@ -6080,34 +6090,62 @@ private fun LiveScrubTimestampPill(
                         }
                     }
                 }
-                .shadow(
-                    elevation = 8.dp,
-                    shape = capsuleShape,
-                    clip = false
-                )
                 .clip(capsuleShape)
-                .background(Color.Black.copy(alpha = 0.80f))
+                .background(Color.Black.copy(alpha = 0.84f))
                 .border(1.dp, Color.White.copy(alpha = 0.14f), capsuleShape)
                 .padding(horizontal = 12.dp, vertical = 4.dp)
         ) {
-            Text(
-                text = formatDuration(livePosMs),
-                fontFamily = JetBrainsMonoFontFamily,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 13.sp,
-                color = Color.White,
-                maxLines = 1
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = formatSignedSeekDelta(deltaMs),
-                fontFamily = JetBrainsMonoFontFamily,
-                fontWeight = FontWeight.Medium,
-                fontSize = 12.sp,
-                color = accentColor,
-                maxLines = 1
+            LiveScrubTimestampTextLeaf(
+                scrubPreviewPositionMsState = scrubPreviewPositionMsState,
+                dragStartPosMs = dragStartPosMs,
+                safeDur = safeDur,
+                accentColor = accentColor
             )
         }
+    }
+}
+
+@Composable
+private fun LiveScrubTimestampTextLeaf(
+    scrubPreviewPositionMsState: androidx.compose.runtime.LongState,
+    dragStartPosMs: Long,
+    safeDur: Long,
+    accentColor: Color
+) {
+    val targetSec by remember(safeDur) {
+        androidx.compose.runtime.derivedStateOf {
+            scrubPreviewPositionMsState.longValue.coerceIn(0L, safeDur) / 1000L
+        }
+    }
+    val deltaSec by remember(safeDur, dragStartPosMs) {
+        androidx.compose.runtime.derivedStateOf {
+            (scrubPreviewPositionMsState.longValue.coerceIn(0L, safeDur) - dragStartPosMs) / 1000L
+        }
+    }
+    val formattedTime = remember(targetSec) { formatDuration(targetSec * 1000L) }
+    val formattedDelta = remember(deltaSec) { formatSignedSeekDelta(deltaSec * 1000L) }
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        Text(
+            text = formattedTime,
+            fontFamily = JetBrainsMonoFontFamily,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 13.sp,
+            color = Color.White,
+            maxLines = 1
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = formattedDelta,
+            fontFamily = JetBrainsMonoFontFamily,
+            fontWeight = FontWeight.Medium,
+            fontSize = 12.sp,
+            color = accentColor,
+            maxLines = 1
+        )
     }
 }
 

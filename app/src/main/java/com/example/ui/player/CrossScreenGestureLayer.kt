@@ -46,6 +46,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.LongState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -119,6 +121,93 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
+
+@Composable
+private fun HorizontalSeekOverlayPill(
+    targetPosMsState: LongState,
+    deltaMsState: LongState,
+    durationMs: Long
+) {
+    val safeDur = durationMs.coerceAtLeast(1L)
+    val pillShape = remember { RoundedCornerShape(22.dp) }
+    val violetColor = NocturneViolet
+    val cyanColor = NocturneCyan
+    val progressBrush = remember(violetColor, cyanColor) { Brush.horizontalGradient(listOf(violetColor, cyanColor)) }
+    val trackColor = remember { Color.White.copy(alpha = 0.16f) }
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .width(210.dp)
+            .clip(pillShape)
+            .background(NocturneGlassStrong)
+            .border(1.dp, NocturneBorderHighlight, pillShape)
+            .padding(horizontal = 18.dp, vertical = 12.dp)
+    ) {
+        HorizontalSeekOverlayTextLeaf(
+            targetPosMsState = targetPosMsState,
+            deltaMsState = deltaMsState
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(4.dp)
+                .drawBehind {
+                    val corner = CornerRadius(size.height * 0.5f, size.height * 0.5f)
+                    drawRoundRect(
+                        color = trackColor,
+                        cornerRadius = corner
+                    )
+                    val fraction = (targetPosMsState.longValue.toFloat() / safeDur.toFloat()).coerceIn(0f, 1f)
+                    if (fraction > 0f) {
+                        drawRoundRect(
+                            brush = progressBrush,
+                            size = Size(width = size.width * fraction, height = size.height),
+                            cornerRadius = corner
+                        )
+                    }
+                }
+        )
+    }
+}
+
+@Composable
+private fun HorizontalSeekOverlayTextLeaf(
+    targetPosMsState: LongState,
+    deltaMsState: LongState
+) {
+    val targetSec by remember {
+        derivedStateOf { targetPosMsState.longValue.coerceAtLeast(0L) / 1000L }
+    }
+    val deltaSec by remember {
+        derivedStateOf { deltaMsState.longValue / 1000L }
+    }
+    val formattedTarget = remember(targetSec) { formatDuration(targetSec * 1000L) }
+    val formattedDelta = remember(deltaSec) { formatDeltaMs(deltaSec * 1000L) }
+    val deltaColor = if (deltaSec >= 0L) NocturneCyan else NocturneCoral
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        Text(
+            text = formattedTarget,
+            fontFamily = JetBrainsMonoFontFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 20.sp,
+            color = TextPrimary
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = formattedDelta,
+            fontFamily = JetBrainsMonoFontFamily,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 13.sp,
+            color = deltaColor
+        )
+    }
+}
 
 @Composable
 fun CrossScreenGestureLayer(
@@ -210,9 +299,9 @@ fun CrossScreenGestureLayer(
     val resolveSeekTargetMsState by rememberUpdatedState(resolveSeekTargetMs)
 
     var activeGesture by remember { mutableStateOf(GestureState.IDLE) }
-    var seekStartPosMs by remember { mutableLongStateOf(0L) }
-    var seekTargetPosMs by remember { mutableLongStateOf(0L) }
-    var seekDeltaMs by remember { mutableLongStateOf(0L) }
+    val seekStartPosMsState = remember { mutableLongStateOf(0L) }
+    val seekTargetPosMsState = remember { mutableLongStateOf(0L) }
+    val seekDeltaMsState = remember { mutableLongStateOf(0L) }
     // Point 6: Continuous unquantized 144Hz volume & brightness floats driven directly by drag deltas
     var continuousVolumeFloat by remember { mutableFloatStateOf(virtualVolume) }
     var continuousBrightnessFloat by remember { mutableFloatStateOf(virtualBrightness.coerceIn(0f, 1.0f)) }
@@ -371,8 +460,6 @@ fun CrossScreenGestureLayer(
                     var totalDx = 0f
                     var totalDy = 0f
                     var scrubPositionFloat = currentPosProviderState().toFloat()
-                    var lastPreviewSeekRealtimeMs = 0L
-                    var lastHardwareSeekTargetMs = 0L
                     var localVirtualVol = virtualVolState
                     var localVirtualBright = virtualBrightState
                     var preDragBrightness = virtualBrightState
@@ -571,12 +658,10 @@ fun CrossScreenGestureLayer(
                                         singleTapJob?.cancel()
                                         activeGesture = GestureState.HORIZONTAL_SEEK
                                         val initialPos = resolveSeekTargetMsState(currentPosProviderState())
-                                        seekStartPosMs = initialPos
-                                        seekTargetPosMs = initialPos
+                                        seekStartPosMsState.longValue = initialPos
+                                        seekTargetPosMsState.longValue = initialPos
                                         scrubPositionFloat = initialPos.toFloat()
-                                        seekDeltaMs = 0L
-                                        lastPreviewSeekRealtimeMs = android.os.SystemClock.elapsedRealtime()
-                                        lastHardwareSeekTargetMs = initialPos
+                                        seekDeltaMsState.longValue = 0L
                                         onScrubStartState(initialPos, screenW)
                                         totalDx = 0f
                                     } else if (abs(totalDy) > abs(totalDx) * 1.2f && isInsideVerticalSwipeSafeZone) {
@@ -630,17 +715,9 @@ fun CrossScreenGestureLayer(
                                     scrubPositionFloat = (scrubPositionFloat + delta.x * msPerPixel).coerceIn(0f, safeDur.toFloat())
                                     val clampedTarget = scrubPositionFloat.toLong().coerceIn(0L, safeDur)
                                     val resolvedTarget = resolveSeekTargetMsState(clampedTarget)
-                                    seekTargetPosMs = resolvedTarget
-                                    seekDeltaMs = resolvedTarget - seekStartPosMs
-                                    val nowMs = android.os.SystemClock.elapsedRealtime()
-                                    val shouldHardwareSeek =
-                                        (nowMs - lastPreviewSeekRealtimeMs) >= 55L &&
-                                            kotlin.math.abs(resolvedTarget - lastHardwareSeekTargetMs) >= 150L
-                                    if (shouldHardwareSeek) {
-                                        lastPreviewSeekRealtimeMs = nowMs
-                                        lastHardwareSeekTargetMs = resolvedTarget
-                                    }
-                                    onScrubMoveState(resolvedTarget, shouldHardwareSeek)
+                                    seekTargetPosMsState.longValue = resolvedTarget
+                                    seekDeltaMsState.longValue = resolvedTarget - seekStartPosMsState.longValue
+                                    onScrubMoveState(resolvedTarget, true)
                                 }
 
                                 GestureState.VERTICAL_VOLUME -> {
@@ -703,7 +780,7 @@ fun CrossScreenGestureLayer(
                             activeGesture = GestureState.IDLE
                         }
                         if (state == GestureState.HORIZONTAL_SEEK) {
-                            onScrubEndState(seekTargetPosMs, !horizontalSeekEndedNormally)
+                            onScrubEndState(seekTargetPosMsState.longValue, !horizontalSeekEndedNormally)
                             activeGesture = GestureState.IDLE
                         }
                         if (gestureWasDragOrPinch || state != GestureState.IDLE) {
@@ -1020,54 +1097,11 @@ fun CrossScreenGestureLayer(
                 .align(Alignment.TopCenter)
                 .padding(top = 64.dp)
         ) {
-            val safeDur = durationMs.coerceAtLeast(1L)
-            val seekFraction = (seekTargetPosMs.toFloat() / safeDur.toFloat()).coerceIn(0f, 1f)
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .width(210.dp)
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(NocturneGlassStrong)
-                    .border(1.dp, NocturneBorderHighlight, RoundedCornerShape(22.dp))
-                    .padding(horizontal = 18.dp, vertical = 12.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    Text(
-                        text = formatDuration(seekTargetPosMs),
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 20.sp,
-                        color = TextPrimary
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = formatDeltaMs(seekDeltaMs),
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.sp,
-                        color = if (seekDeltaMs >= 0L) NocturneCyan else NocturneCoral
-                    )
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(4.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.16f))
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .fillMaxWidth(seekFraction)
-                            .clip(CircleShape)
-                            .background(Brush.horizontalGradient(listOf(NocturneViolet, NocturneCyan)))
-                    )
-                }
-            }
+            HorizontalSeekOverlayPill(
+                targetPosMsState = seekTargetPosMsState,
+                deltaMsState = seekDeltaMsState,
+                durationMs = durationMs
+            )
         }
 
         // 5. TOP-CENTER PINCH-TO-ZOOM PILL (Only visible during pinch-to-zoom and 800ms after)
