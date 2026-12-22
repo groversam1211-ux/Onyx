@@ -442,6 +442,13 @@ object OnyxCustomFontManager {
                         if (isBold) R.font.jetbrains_mono_bold else R.font.jetbrains_mono
                     )
                 }.getOrNull() ?: Typeface.MONOSPACE
+            AppFontPreset.INTER ->
+                runCatching {
+                    ResourcesCompat.getFont(
+                        appContext,
+                        if (isBold) R.font.inter_bold else R.font.inter
+                    )
+                }.getOrNull() ?: loadDefaultRobotoTypeface(appContext, isBold)
             AppFontPreset.CUSTOM -> {
                 val customTf = loadCachedCustomTypeface(appContext, customFileName)
                 if (customTf != null) {

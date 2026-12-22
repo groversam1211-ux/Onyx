@@ -124,7 +124,7 @@ class UiThemesScrollCrashTest {
                 .performScrollToNode(hasTestTag("slider_glass_border_glow"))
             composeRule.waitForIdle()
 
-            // Select every single one of the 7 Glass Surface Styles
+            // Select every single one of the 8 Glass Surface Styles
             HudGlassStyle.entries.forEach { style ->
                 val chipTag = "glass_style_${style.name.lowercase()}"
                 composeRule.onNodeWithTag("visual_styling_sub_screen")
@@ -134,12 +134,13 @@ class UiThemesScrollCrashTest {
                 assertEquals(style, viewModel.globalSettings.value.hudGlassStyle)
             }
 
-            // Exercise 0%, 50%, and 100% glow across AMOLED, DARK, and LIGHT with all 4 backdrop glass styles
+            // Exercise 0%, 50%, and 100% glow across AMOLED, DARK, and LIGHT with all 5 backdrop glass styles
             listOf(
                 HudGlassStyle.SIMPLE_LIQUID_GLASS,
                 HudGlassStyle.SUSPENDED_LIQUID_GLASS,
                 HudGlassStyle.CRYSTAL_CLEAR_GLASS,
-                HudGlassStyle.OBSIDIAN_ACRYLIC
+                HudGlassStyle.OBSIDIAN_ACRYLIC,
+                HudGlassStyle.PURE_GLASS
             ).forEach { style ->
                 AppBaseThemeMode.entries.forEach { mode ->
                     listOf(0f, 0.5f, 1f).forEach { glow ->

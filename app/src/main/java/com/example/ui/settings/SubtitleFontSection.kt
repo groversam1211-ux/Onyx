@@ -196,7 +196,7 @@ internal fun SubtitleFontSettingsSubScreen(
             }
         }
 
-        // 2. Compact 2-column name-only built-in font grid (+ Import Font companion tile)
+        // 2. Compact 4×2 name-only built-in font grid + full-width Import Font pill
         item(key = "subtitle_font_builtin_grid") {
             val builtInRows = remember { AppFontPreset.BUILT_IN_PRESETS.chunked(2) }
             Column(
@@ -229,34 +229,16 @@ internal fun SubtitleFontSettingsSubScreen(
                                     .testTag("subtitle_font_preset_${preset.name.lowercase()}")
                             )
                         }
-                        if (rowPresets.size == 1) {
-                            OnyxFontImportTile(
-                                isImporting = isImporting,
-                                accentColor = accentColor,
-                                onClick = launchFontPicker,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("subtitle_font_import_button")
-                            )
-                        }
                     }
                 }
-                if (AppFontPreset.BUILT_IN_PRESETS.size % 2 == 0) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(9.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        OnyxFontImportTile(
-                            isImporting = isImporting,
-                            accentColor = accentColor,
-                            onClick = launchFontPicker,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("subtitle_font_import_button")
-                        )
-                        Spacer(modifier = Modifier.weight(1f))
-                    }
-                }
+                OnyxFontImportTile(
+                    isImporting = isImporting,
+                    accentColor = accentColor,
+                    onClick = launchFontPicker,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("subtitle_font_import_button")
+                )
                 if (!importError.isNullOrBlank()) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,

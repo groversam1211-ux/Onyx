@@ -1717,9 +1717,34 @@ private fun AppUiThemePreviewCard(
     val selectedBorderColor = if (onyxTheme.isLightTheme) onyxTheme.accentColor else Color.White
     val previewBoxBorderColor = when {
         isPreviewLight && previewPalette.isWireframe -> Color(0x55111318)
+        isPreviewLight && previewPalette.isGlassTheme -> Color(0x381B2433)
         isPreviewLight -> previewPalette.surfaceBorder
         previewPalette.isWireframe -> Color(0x45FFFFFF)
+        previewPalette.isGlassTheme -> Color.White.copy(alpha = 0.24f)
         else -> Color.White.copy(alpha = 0.12f)
+    }
+    val previewGlassRimBrush = remember(previewPalette, isPreviewLight, baseThemeMode) {
+        if (!previewPalette.isGlassTheme) {
+            null
+        } else if (isPreviewLight) {
+            Brush.linearGradient(
+                0.00f to Color.White.copy(alpha = 0.94f),
+                0.50f to Color(0xFF1B2433).copy(alpha = 0.16f),
+                1.00f to Color(0xFF1B2433).copy(alpha = 0.24f)
+            )
+        } else if (baseThemeMode == AppBaseThemeMode.AMOLED) {
+            Brush.linearGradient(
+                0.00f to Color.White.copy(alpha = 0.34f),
+                0.50f to Color.White.copy(alpha = 0.06f),
+                1.00f to Color.White.copy(alpha = 0.16f)
+            )
+        } else {
+            Brush.linearGradient(
+                0.00f to Color.White.copy(alpha = 0.38f),
+                0.50f to Color.White.copy(alpha = 0.08f),
+                1.00f to Color.White.copy(alpha = 0.18f)
+            )
+        }
     }
 
     Column(
@@ -1742,10 +1767,12 @@ private fun AppUiThemePreviewCard(
                 .height(66.dp)
                 .clip(RoundedCornerShape(10.dp))
                 .background(previewBrush)
-                .border(
-                    width = 0.7.dp,
-                    color = previewBoxBorderColor,
-                    shape = RoundedCornerShape(10.dp)
+                .then(
+                    if (previewGlassRimBrush != null) {
+                        Modifier.border(0.85.dp, previewGlassRimBrush, RoundedCornerShape(10.dp))
+                    } else {
+                        Modifier.border(0.7.dp, previewBoxBorderColor, RoundedCornerShape(10.dp))
+                    }
                 )
                 .padding(horizontal = 7.dp, vertical = 6.dp)
         ) {
@@ -1768,10 +1795,20 @@ private fun AppUiThemePreviewCard(
                         .height(7.dp)
                         .clip(CircleShape)
                         .background(previewPalette.surfaceElevated)
-                        .border(
-                            width = (previewPalette.dockBorderWidthDp * 0.65f).dp,
-                            color = previewPalette.dockBorderColor,
-                            shape = CircleShape
+                        .then(
+                            if (previewGlassRimBrush != null) {
+                                Modifier.border(
+                                    width = 0.7.dp,
+                                    brush = previewGlassRimBrush,
+                                    shape = CircleShape
+                                )
+                            } else {
+                                Modifier.border(
+                                    width = (previewPalette.dockBorderWidthDp * 0.65f).dp,
+                                    color = previewPalette.dockBorderColor,
+                                    shape = CircleShape
+                                )
+                            }
                         )
                 )
             }
@@ -1786,10 +1823,20 @@ private fun AppUiThemePreviewCard(
                             .height(12.dp)
                             .clip(RoundedCornerShape(4.dp))
                             .background(previewPalette.surfaceCard)
-                            .border(
-                                width = (previewPalette.borderWidthDp * 0.65f).dp,
-                                color = previewPalette.surfaceBorder,
-                                shape = RoundedCornerShape(4.dp)
+                            .then(
+                                if (previewGlassRimBrush != null) {
+                                    Modifier.border(
+                                        width = 0.7.dp,
+                                        brush = previewGlassRimBrush,
+                                        shape = RoundedCornerShape(4.dp)
+                                    )
+                                } else {
+                                    Modifier.border(
+                                        width = (previewPalette.borderWidthDp * 0.65f).dp,
+                                        color = previewPalette.surfaceBorder,
+                                        shape = RoundedCornerShape(4.dp)
+                                    )
+                                }
                             )
                             .padding(horizontal = 3.5.dp)
                     ) {
@@ -1831,10 +1878,20 @@ private fun AppUiThemePreviewCard(
                     .align(Alignment.CenterHorizontally)
                     .clip(CircleShape)
                     .background(previewPalette.surfaceElevated)
-                    .border(
-                        width = (previewPalette.dockBorderWidthDp * 0.65f).dp,
-                        color = previewPalette.dockBorderColor,
-                        shape = CircleShape
+                    .then(
+                        if (previewGlassRimBrush != null) {
+                            Modifier.border(
+                                width = 0.7.dp,
+                                brush = previewGlassRimBrush,
+                                shape = CircleShape
+                            )
+                        } else {
+                            Modifier.border(
+                                width = (previewPalette.dockBorderWidthDp * 0.65f).dp,
+                                color = previewPalette.dockBorderColor,
+                                shape = CircleShape
+                            )
+                        }
                     )
                     .padding(horizontal = 3.dp)
             ) {
@@ -2122,6 +2179,49 @@ private fun PlayerControlsThemePreviewCard(
                                 cornerRadius = CornerRadius(3.dp.toPx())
                             )
                         }
+                        PlayerControlsTheme.PURE_GLASS -> {
+                            val glassRim = Brush.linearGradient(
+                                0.00f to Color.White.copy(alpha = 0.94f),
+                                0.50f to Color(0xFF1B2433).copy(alpha = 0.16f),
+                                1.00f to Color(0xFF1B2433).copy(alpha = 0.28f)
+                            )
+                            val discFill = Brush.linearGradient(
+                                0.00f to Color.White.copy(alpha = 0.80f),
+                                1.00f to Color(0xFFDCE3EE).copy(alpha = 0.55f)
+                            )
+                            listOf(cx - 24.dp.toPx() to 8.dp.toPx(), cx to 12.dp.toPx(), cx + 24.dp.toPx() to 8.dp.toPx()).forEach { (x, r) ->
+                                drawCircle(brush = discFill, radius = r, center = Offset(x, cy))
+                                drawCircle(brush = glassRim, radius = r, center = Offset(x, cy), style = Stroke(width = 1.1.dp.toPx()))
+                            }
+                            drawArc(
+                                color = Color.White.copy(alpha = 0.85f),
+                                startAngle = 212f,
+                                sweepAngle = 116f,
+                                useCenter = false,
+                                topLeft = Offset(cx - 9.8.dp.toPx(), cy - 9.8.dp.toPx()),
+                                size = Size(19.6.dp.toPx(), 19.6.dp.toPx()),
+                                style = Stroke(width = 1.dp.toPx(), cap = StrokeCap.Round)
+                            )
+                            drawRoundRect(
+                                color = Color.White.copy(alpha = 0.62f),
+                                topLeft = Offset(meterX - 3.dp.toPx(), cy - 11.dp.toPx()),
+                                size = Size(6.dp.toPx(), 22.dp.toPx()),
+                                cornerRadius = CornerRadius(3.dp.toPx())
+                            )
+                            drawRoundRect(
+                                brush = glassRim,
+                                topLeft = Offset(meterX - 3.dp.toPx(), cy - 11.dp.toPx()),
+                                size = Size(6.dp.toPx(), 22.dp.toPx()),
+                                cornerRadius = CornerRadius(3.dp.toPx()),
+                                style = Stroke(width = 0.8.dp.toPx())
+                            )
+                            drawRoundRect(
+                                color = obsidian.copy(alpha = 0.82f),
+                                topLeft = Offset(meterX - 3.dp.toPx(), cy - 1.dp.toPx()),
+                                size = Size(6.dp.toPx(), 12.dp.toPx()),
+                                cornerRadius = CornerRadius(3.dp.toPx())
+                            )
+                        }
                     }
                 } else {
                     when (style) {
@@ -2285,6 +2385,50 @@ private fun PlayerControlsThemePreviewCard(
                                 color = previewAccent,
                                 topLeft = Offset(meterX - 3.dp.toPx(), cy - 2.dp.toPx()),
                                 size = Size(6.dp.toPx(), 13.dp.toPx()),
+                                cornerRadius = CornerRadius(3.dp.toPx())
+                            )
+                        }
+                        PlayerControlsTheme.PURE_GLASS -> {
+                            val glassRim = Brush.linearGradient(
+                                0.00f to Color.White.copy(alpha = 0.60f),
+                                0.50f to Color.White.copy(alpha = 0.12f),
+                                1.00f to Color.White.copy(alpha = 0.32f)
+                            )
+                            val discFill = Brush.linearGradient(
+                                0.00f to Color.White.copy(alpha = 0.22f),
+                                0.55f to Color.White.copy(alpha = 0.06f),
+                                1.00f to Color.Black.copy(alpha = 0.24f)
+                            )
+                            listOf(cx - 24.dp.toPx() to 8.dp.toPx(), cx to 12.dp.toPx(), cx + 24.dp.toPx() to 8.dp.toPx()).forEach { (x, r) ->
+                                drawCircle(brush = discFill, radius = r, center = Offset(x, cy))
+                                drawCircle(brush = glassRim, radius = r, center = Offset(x, cy), style = Stroke(width = 1.1.dp.toPx()))
+                            }
+                            drawArc(
+                                color = Color.White.copy(alpha = 0.38f),
+                                startAngle = 212f,
+                                sweepAngle = 116f,
+                                useCenter = false,
+                                topLeft = Offset(cx - 9.8.dp.toPx(), cy - 9.8.dp.toPx()),
+                                size = Size(19.6.dp.toPx(), 19.6.dp.toPx()),
+                                style = Stroke(width = 0.95.dp.toPx(), cap = StrokeCap.Round)
+                            )
+                            drawRoundRect(
+                                color = Color.White.copy(alpha = 0.14f),
+                                topLeft = Offset(meterX - 3.dp.toPx(), cy - 11.dp.toPx()),
+                                size = Size(6.dp.toPx(), 22.dp.toPx()),
+                                cornerRadius = CornerRadius(3.dp.toPx())
+                            )
+                            drawRoundRect(
+                                brush = glassRim,
+                                topLeft = Offset(meterX - 3.dp.toPx(), cy - 11.dp.toPx()),
+                                size = Size(6.dp.toPx(), 22.dp.toPx()),
+                                cornerRadius = CornerRadius(3.dp.toPx()),
+                                style = Stroke(width = 0.8.dp.toPx())
+                            )
+                            drawRoundRect(
+                                color = Color.White.copy(alpha = 0.88f),
+                                topLeft = Offset(meterX - 3.dp.toPx(), cy - 1.dp.toPx()),
+                                size = Size(6.dp.toPx(), 12.dp.toPx()),
                                 cornerRadius = CornerRadius(3.dp.toPx())
                             )
                         }
@@ -2575,6 +2719,53 @@ private fun PlayerSliderThemePreviewCard(
                             topLeft = Offset(thumbX - gw / 2f, centerY - gh / 2f),
                             size = Size(gw, gh),
                             cornerRadius = CornerRadius(gh / 2f)
+                        )
+                    }
+
+                    PlayerSliderTheme.LIQUID_CAPSULE -> {
+                        val barH = 9.dp.toPx()
+                        val topY = centerY - barH / 2f
+                        val r = CornerRadius(barH / 2f, barH / 2f)
+                        // Frosted smoked-glass track
+                        drawRoundRect(
+                            color = if (isLight) Color(0x2E1B2433) else Color.White.copy(alpha = 0.18f),
+                            topLeft = Offset(0f, topY),
+                            size = Size(size.width, barH),
+                            cornerRadius = r
+                        )
+                        // Luminous liquid-glass active fill
+                        val fillW = thumbX.coerceAtLeast(barH)
+                        drawRoundRect(
+                            brush = Brush.verticalGradient(
+                                0.00f to if (isLight) lightPreviewFg.copy(alpha = 0.86f) else Color.White.copy(alpha = 0.96f),
+                                0.45f to if (isLight) lightPreviewFg else Color.White.copy(alpha = 0.88f),
+                                1.00f to if (isLight) lightPreviewFg.copy(alpha = 0.78f) else Color.White.copy(alpha = 0.76f),
+                                startY = topY,
+                                endY = topY + barH
+                            ),
+                            topLeft = Offset(0f, topY),
+                            size = Size(fillW, barH),
+                            cornerRadius = r
+                        )
+                        // Top specular liquid reflection strip
+                        drawRoundRect(
+                            color = Color.White.copy(alpha = if (isLight) 0.42f else 0.72f),
+                            topLeft = Offset(barH * 0.35f, topY + 1.1.dp.toPx()),
+                            size = Size((fillW - barH * 0.7f).coerceAtLeast(0f), 1.8.dp.toPx()),
+                            cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
+                        )
+                        // Specular outer glass rim
+                        drawRoundRect(
+                            brush = Brush.verticalGradient(
+                                0.00f to Color.White.copy(alpha = if (isLight) 0.80f else 0.48f),
+                                1.00f to (if (isLight) Color(0xFF1B2433) else Color.White).copy(alpha = 0.16f),
+                                startY = topY,
+                                endY = topY + barH
+                            ),
+                            topLeft = Offset(0f, topY),
+                            size = Size(size.width, barH),
+                            cornerRadius = r,
+                            style = Stroke(width = 0.8.dp.toPx())
                         )
                     }
                 }

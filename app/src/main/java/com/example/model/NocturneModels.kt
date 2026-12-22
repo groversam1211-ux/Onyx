@@ -715,12 +715,14 @@ enum class HudGlassStyle(val label: String, val alpha: Float) {
     SIMPLE_LIQUID_GLASS("Simple Liquid Glass", 0.94f),
     SUSPENDED_LIQUID_GLASS("Suspended Liquid Glass", 0.46f),
     CRYSTAL_CLEAR_GLASS("Crystal Clear Glass", 0.32f),
-    OBSIDIAN_ACRYLIC("Obsidian Acrylic", 0.67f);
+    OBSIDIAN_ACRYLIC("Obsidian Acrylic", 0.67f),
+    PURE_GLASS("Pure Glass", 0.38f);
 
     val isBackdropGlass: Boolean
         get() = this == SUSPENDED_LIQUID_GLASS ||
             this == CRYSTAL_CLEAR_GLASS ||
-            this == OBSIDIAN_ACRYLIC
+            this == OBSIDIAN_ACRYLIC ||
+            this == PURE_GLASS
 
     val hasFloatingGlassBottomBar: Boolean
         get() = this == SIMPLE_LIQUID_GLASS || isBackdropGlass
@@ -787,6 +789,10 @@ enum class PlayerControlsTheme(
     DYNAMIC_ACCENT_GLOW(
         label = "Dynamic Accent Glow",
         subtitle = "Curated Accent Color with soft radial outer glow & tinted glass borders"
+    ),
+    PURE_GLASS(
+        label = "Pure Glass",
+        subtitle = "Translucent curved optical-glass discs with directional specular rims"
     )
 }
 
@@ -821,6 +827,10 @@ enum class PlayerSliderTheme(
     LASER_FILAMENT(
         label = "Laser Filament",
         subtitle = "Ultra-thin 2.5dp filament line with accent halo & 16x6dp glider"
+    ),
+    LIQUID_CAPSULE(
+        label = "Liquid Capsule",
+        subtitle = "Knobless frosted-glass capsule that springs thicker while scrubbing"
     )
 }
 
@@ -896,7 +906,8 @@ enum class AppUiTheme(val label: String, val subtitle: String) {
     CARBON_SLATE("Carbon Slate", "Matte architectural graphite"),
     MIDNIGHT_OBSIDIAN("Midnight Obsidian", "Ultra-dark nocturnal navy haze"),
     TUNGSTEN_NOIR("Tungsten Noir", "Warm dark cinema projection glow"),
-    OBSIDIAN_WIREFRAME("Obsidian Wireframe", "Zero-fill crisp silver outlines")
+    OBSIDIAN_WIREFRAME("Obsidian Wireframe", "Zero-fill crisp silver outlines"),
+    PURE_GLASS("Pure Glass", "Optical translucent glass across all modes")
 }
 
 @Immutable
@@ -977,6 +988,7 @@ enum class AppFontPreset(
     SPACE_GROTESK("Space Grotesk", "Editorial technical sans"),
     SORA("Sora", "Wide architectural geometric"),
     JETBRAINS_MONO("JetBrains Mono", "Precision monospace"),
+    INTER("Inter", "Crisp neutral sans-serif"),
     CUSTOM("Custom Font", "Imported .ttf / .otf font", isBuiltIn = false);
 
     companion object {
@@ -985,7 +997,7 @@ enum class AppFontPreset(
         fun fromStorageName(raw: String?): AppFontPreset {
             if (raw.isNullOrBlank()) return DEFAULT
             // Safe migration for removed/renamed legacy presets
-            if (raw.equals("INTER", ignoreCase = true) || raw.equals("SYSTEM_DEFAULT", ignoreCase = true)) {
+            if (raw.equals("SYSTEM_DEFAULT", ignoreCase = true)) {
                 return DEFAULT
             }
             return entries.find { it.name.equals(raw, ignoreCase = true) } ?: DEFAULT

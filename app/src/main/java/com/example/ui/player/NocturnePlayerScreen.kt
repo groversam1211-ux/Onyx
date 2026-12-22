@@ -64,6 +64,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -3572,6 +3573,42 @@ fun NocturnePlayerScreen(
                         }
                     }
                 }
+
+                PlayerControlsTheme.PURE_GLASS -> {
+                    // 8. Pure Glass: Curved optical-glass lock medallion with directional specular rim,
+                    // top crescent highlight, and tactile press catchlight
+                    val glow = LocalOnyxThemeState.current.borderGlowIntensity.coerceIn(0f, 1f)
+                    val unlockInteraction = remember { MutableInteractionSource() }
+                    val unlockPressed by unlockInteraction.collectIsPressedAsState()
+                    val unlockPressScale by animateFloatAsState(
+                        targetValue = if (unlockPressed) 0.93f else 1f,
+                        animationSpec = spring(dampingRatio = 0.68f, stiffness = 560f),
+                        label = "pureGlassUnlockScale"
+                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(52.dp)
+                            .graphicsLayer {
+                                scaleX = medallionScale.value * unlockPressScale
+                                scaleY = medallionScale.value * unlockPressScale
+                            }
+                            .pureGlassHudDisc(
+                                glowIntensity = glow,
+                                isLit = false,
+                                isPressed = unlockPressed,
+                                isHero = true
+                            )
+                            .clickable(
+                                interactionSource = unlockInteraction,
+                                indication = null,
+                                onClick = handleUnlockClick
+                            )
+                            .testTag("unlock_padlock_button")
+                    ) {
+                        padlockContent()
+                    }
+                }
             }
         }
 
@@ -3752,16 +3789,43 @@ fun NocturnePlayerScreen(
                         )
                 ) {
                     // Permanently locked Back button (NO (-) badge in Customize Mode)
+                    val isPureGlassControls = globalSettings.playerControlsTheme == PlayerControlsTheme.PURE_GLASS
+                    val topBarGlow = onyxTheme.borderGlowIntensity.coerceIn(0f, 1f)
+                    val backInteraction = remember { MutableInteractionSource() }
+                    val backPressed by backInteraction.collectIsPressedAsState()
+                    val backScale by animateFloatAsState(
+                        targetValue = if (isPureGlassControls && backPressed) 0.93f else 1f,
+                        animationSpec = spring(dampingRatio = 0.68f, stiffness = 560f),
+                        label = "pureGlassBackScale"
+                    )
                     IconButton(
                         onClick = handleExitPlayer,
+                        interactionSource = backInteraction,
                         modifier = Modifier
                             .size(40.dp)
+                            .then(
+                                if (isPureGlassControls) {
+                                    Modifier
+                                        .graphicsLayer {
+                                            scaleX = backScale
+                                            scaleY = backScale
+                                        }
+                                        .pureGlassHudDisc(
+                                            glowIntensity = topBarGlow,
+                                            isLit = false,
+                                            isPressed = backPressed,
+                                            isHero = false
+                                        )
+                                } else {
+                                    Modifier
+                                }
+                            )
                             .testTag("player_back_button")
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Back",
-                            tint = TextPrimary,
+                            tint = if (isPureGlassControls) Color.White else TextPrimary,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -3855,6 +3919,13 @@ fun NocturnePlayerScreen(
                     }
 
                     // Permanently locked 3-Dots (⋮) Power Grid Popover Trigger
+                    val moreInteraction = remember { MutableInteractionSource() }
+                    val morePressed by moreInteraction.collectIsPressedAsState()
+                    val moreScale by animateFloatAsState(
+                        targetValue = if (isPureGlassControls && morePressed) 0.93f else 1f,
+                        animationSpec = spring(dampingRatio = 0.68f, stiffness = 560f),
+                        label = "pureGlassMoreScale"
+                    )
                     IconButton(
                         onClick = {
                             activeRightDrawer = if (activeRightDrawer == ActiveRightDrawer.MORE_POWER_GRID) {
@@ -3863,14 +3934,40 @@ fun NocturnePlayerScreen(
                                 ActiveRightDrawer.MORE_POWER_GRID
                             }
                         },
+                        interactionSource = moreInteraction,
                         modifier = Modifier
                             .size(38.dp)
+                            .then(
+                                if (isPureGlassControls) {
+                                    Modifier
+                                        .graphicsLayer {
+                                            scaleX = moreScale
+                                            scaleY = moreScale
+                                        }
+                                        .pureGlassHudDisc(
+                                            glowIntensity = topBarGlow,
+                                            isLit = activeRightDrawer == ActiveRightDrawer.MORE_POWER_GRID,
+                                            isPressed = morePressed,
+                                            isHero = false
+                                        )
+                                } else {
+                                    Modifier
+                                }
+                            )
                             .testTag("player_more_button")
                     ) {
                         Icon(
                             imageVector = Icons.Default.MoreVert,
                             contentDescription = "More Controls",
-                            tint = if (activeRightDrawer == ActiveRightDrawer.MORE_POWER_GRID) Color.White else Color(0xFFD0D0D6),
+                            tint = if (isPureGlassControls && activeRightDrawer == ActiveRightDrawer.MORE_POWER_GRID) {
+                                Color(0xFF0A0C10)
+                            } else if (activeRightDrawer == ActiveRightDrawer.MORE_POWER_GRID) {
+                                Color.White
+                            } else if (isPureGlassControls) {
+                                Color.White
+                            } else {
+                                Color(0xFFD0D0D6)
+                            },
                             modifier = Modifier.size(19.dp)
                         )
                     }
@@ -4147,6 +4244,13 @@ fun NocturnePlayerScreen(
                             // so Arrangement.spacedBy(8.dp) never adds an extra 8dp gap when expanding/collapsing
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    val expandInteraction = remember { MutableInteractionSource() }
+                                    val expandPressed by expandInteraction.collectIsPressedAsState()
+                                    val expandPressScale by animateFloatAsState(
+                                        targetValue = if (activeControlsTheme == PlayerControlsTheme.PURE_GLASS && expandPressed) 0.93f else 1f,
+                                        animationSpec = spring(dampingRatio = 0.68f, stiffness = 560f),
+                                        label = "pureGlassExpandScale"
+                                    )
                                     Box(
                                         contentAlignment = Alignment.Center,
                                         modifier = Modifier
@@ -4154,6 +4258,8 @@ fun NocturnePlayerScreen(
                                             .height(expandBtnSpec.height)
                                             .graphicsLayer {
                                                 alpha = expandArrowAlpha
+                                                scaleX = expandPressScale
+                                                scaleY = expandPressScale
                                             }
                                             .drawThemedRibbonButtonSurface(
                                                 controlsTheme = activeControlsTheme,
@@ -4164,10 +4270,12 @@ fun NocturnePlayerScreen(
                                                 rimWidthDp = expandBtnSpec.rimWidth,
                                                 coreInsetDp = expandBtnSpec.coreInset,
                                                 isLit = false,
-                                                userAccentColor = onyxTheme.cinemaSafeAccent
+                                                userAccentColor = onyxTheme.cinemaSafeAccent,
+                                                glowIntensity = onyxTheme.borderGlowIntensity.coerceIn(0f, 1f),
+                                                isPressed = expandPressed
                                             )
                                             .clickable(
-                                                interactionSource = remember { MutableInteractionSource() },
+                                                interactionSource = expandInteraction,
                                                 indication = null,
                                                 enabled = expandArrowAlpha > 0.15f
                                             ) {
@@ -6754,6 +6862,125 @@ private fun ThemedTransportCluster(
                 }
             }
         }
+
+        PlayerControlsTheme.PURE_GLASS -> {
+            // 8. Pure Glass: Curved optical-glass circular discs with directional specular rim,
+            // subtle inner top crescent highlight & 120Hz–144Hz tactile spring press (0.93f)
+            val glow = LocalOnyxThemeState.current.borderGlowIntensity.coerceIn(0f, 1f)
+            val prevInteraction = remember { MutableInteractionSource() }
+            val playInteraction = remember { MutableInteractionSource() }
+            val nextInteraction = remember { MutableInteractionSource() }
+            val prevPressed by prevInteraction.collectIsPressedAsState()
+            val playPressed by playInteraction.collectIsPressedAsState()
+            val nextPressed by nextInteraction.collectIsPressedAsState()
+            val prevScale by animateFloatAsState(
+                targetValue = if (prevPressed) 0.93f else 1f,
+                animationSpec = spring(dampingRatio = 0.68f, stiffness = 560f),
+                label = "pureGlassPrevScale"
+            )
+            val playScale by animateFloatAsState(
+                targetValue = if (playPressed) 0.93f else 1f,
+                animationSpec = spring(dampingRatio = 0.68f, stiffness = 560f),
+                label = "pureGlassPlayScale"
+            )
+            val nextScale by animateFloatAsState(
+                targetValue = if (nextPressed) 0.93f else 1f,
+                animationSpec = spring(dampingRatio = 0.68f, stiffness = 560f),
+                label = "pureGlassNextScale"
+            )
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(spacing),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .graphicsLayer {
+                            scaleX = prevScale
+                            scaleY = prevScale
+                        }
+                        .pureGlassHudDisc(
+                            glowIntensity = glow,
+                            isLit = false,
+                            isPressed = prevPressed,
+                            isHero = false
+                        )
+                        .clickable(
+                            interactionSource = prevInteraction,
+                            indication = null,
+                            onClick = onPrevious
+                        )
+                        .testTag("previous_video_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.SkipPrevious,
+                        contentDescription = "Previous Video",
+                        tint = Color.White,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(centerSize)
+                        .graphicsLayer {
+                            scaleX = playScale
+                            scaleY = playScale
+                        }
+                        .pureGlassHudDisc(
+                            glowIntensity = glow,
+                            isLit = false,
+                            isPressed = playPressed,
+                            isHero = true
+                        )
+                        .clickable(
+                            interactionSource = playInteraction,
+                            indication = null,
+                            onClick = onPlayPause
+                        )
+                        .testTag("play_pause_button")
+                ) {
+                    Icon(
+                        imageVector = playIcon,
+                        contentDescription = playContentDesc,
+                        tint = Color.White,
+                        modifier = Modifier.size(30.dp)
+                    )
+                }
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .graphicsLayer {
+                            scaleX = nextScale
+                            scaleY = nextScale
+                        }
+                        .pureGlassHudDisc(
+                            glowIntensity = glow,
+                            isLit = false,
+                            isPressed = nextPressed,
+                            isHero = false
+                        )
+                        .clickable(
+                            interactionSource = nextInteraction,
+                            indication = null,
+                            onClick = onNext
+                        )
+                        .testTag("next_video_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.SkipNext,
+                        contentDescription = "Next Video",
+                        tint = Color.White,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+        }
     }
     }
 }
@@ -6839,6 +7066,18 @@ private fun OnyxCapsuleTimelineScrubber(
         label = "slimThickness"
     )
 
+    val liquidCapsuleThicknessDp by animateFloatAsState(
+        targetValue = if (isDragging) 14f else 6f,
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = 480f),
+        label = "liquidCapsuleThickness"
+    )
+    var liquidOverDragNorm by remember { mutableFloatStateOf(0f) }
+    val animatedOverDragNorm by animateFloatAsState(
+        targetValue = if (isDragging) liquidOverDragNorm else 0f,
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = 480f),
+        label = "liquidOverDragNorm"
+    )
+
     val reusableWavePath = remember { Path() }
 
     Box(
@@ -6895,7 +7134,13 @@ private fun OnyxCapsuleTimelineScrubber(
                             val durNow = safeDurState
                             val widthPx = size.width.toFloat().coerceAtLeast(1f)
                             val msPerPixel = durNow.toFloat() / widthPx
-                            scrubPositionFloat = (scrubPositionFloat + dragAmount * msPerPixel).coerceIn(0f, durNow.toFloat())
+                            val rawAttemptMs = scrubPositionFloat + dragAmount * msPerPixel
+                            liquidOverDragNorm = when {
+                                rawAttemptMs < 0f -> ((rawAttemptMs / durNow.toFloat()) * 14f).coerceIn(-1f, 0f)
+                                rawAttemptMs > durNow.toFloat() -> (((rawAttemptMs - durNow.toFloat()) / durNow.toFloat()) * 14f).coerceIn(0f, 1f)
+                                else -> 0f
+                            }
+                            scrubPositionFloat = rawAttemptMs.coerceIn(0f, durNow.toFloat())
                             val targetMs = scrubPositionFloat.toLong().coerceIn(0L, durNow)
                             val currentX = change.position.x.coerceIn(0f, widthPx)
                             val shouldDispatchSeek = kotlin.math.abs(currentX - lastScrubDispatchX) >= 3.dp.toPx()
@@ -6905,6 +7150,7 @@ private fun OnyxCapsuleTimelineScrubber(
                             onScrubMoveState(targetMs, shouldDispatchSeek)
                         },
                         onDragEnd = {
+                            liquidOverDragNorm = 0f
                             val finalMs = scrubPositionFloat.toLong().coerceIn(0L, safeDurState)
                             if (isDragging) {
                                 isDragging = false
@@ -6912,6 +7158,7 @@ private fun OnyxCapsuleTimelineScrubber(
                             }
                         },
                         onDragCancel = {
+                            liquidOverDragNorm = 0f
                             val finalMs = scrubPositionFloat.toLong().coerceIn(0L, safeDurState)
                             if (isDragging) {
                                 isDragging = false
@@ -6920,6 +7167,7 @@ private fun OnyxCapsuleTimelineScrubber(
                         }
                     )
                 } finally {
+                    liquidOverDragNorm = 0f
                     if (isDragging) {
                         isDragging = false
                         onSeekbarTouchStateChangedState(false)
@@ -6934,6 +7182,13 @@ private fun OnyxCapsuleTimelineScrubber(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(32.dp)
+                .graphicsLayer {
+                    if (sliderTheme == PlayerSliderTheme.LIQUID_CAPSULE) {
+                        val absOver = kotlin.math.abs(animatedOverDragNorm)
+                        scaleX = 1f + absOver * 0.015f
+                        translationX = animatedOverDragNorm * 2.dp.toPx()
+                    }
+                }
                 .testTag("scrubber_vertical_pill_thumb")
         ) {
             val centerY = size.height / 2f
@@ -7321,6 +7576,105 @@ private fun OnyxCapsuleTimelineScrubber(
                         cornerRadius = CornerRadius(gh / 2f, gh / 2f)
                     )
                 }
+
+                PlayerSliderTheme.LIQUID_CAPSULE -> {
+                    // Knobless frosted-glass capsule that springs smoothly 6.dp <-> 14.dp while scrubbing
+                    val barH = liquidCapsuleThicknessDp.dp.toPx()
+                    val topY = centerY - barH / 2f
+                    val corner = CornerRadius(barH / 2f, barH / 2f)
+                    val scrubFrac = ((liquidCapsuleThicknessDp - 6f) / 8f).coerceIn(0f, 1f)
+
+                    // Subtle dark outer shadow backing for high readability over bright white skies/snow
+                    drawRoundRect(
+                        color = Color.Black.copy(alpha = 0.22f + scrubFrac * 0.14f),
+                        topLeft = Offset(0f, topY + 1.dp.toPx()),
+                        size = Size(totalW, barH + 1.dp.toPx()),
+                        cornerRadius = CornerRadius((barH + 1.dp.toPx()) / 2f)
+                    )
+                    // Inactive smoked frosted-glass track
+                    drawRoundRect(
+                        color = Color.Black.copy(alpha = 0.28f),
+                        topLeft = Offset(0f, topY),
+                        size = Size(totalW, barH),
+                        cornerRadius = corner
+                    )
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = 0.20f),
+                        topLeft = Offset(0f, topY),
+                        size = Size(totalW, barH),
+                        cornerRadius = corner
+                    )
+                    // Buffered segment clipped cleanly inside the capsule
+                    if (bufferedX > thumbX) {
+                        val bufW = bufferedX.coerceAtLeast(barH).coerceAtMost(totalW)
+                        drawRoundRect(
+                            color = Color.White.copy(alpha = 0.32f),
+                            topLeft = Offset(0f, topY),
+                            size = Size(bufW, barH),
+                            cornerRadius = corner
+                        )
+                    }
+                    // Luminous liquid-glass active played fill
+                    if (thumbX > 0f) {
+                        val fillW = thumbX.coerceAtLeast(barH).coerceAtMost(totalW)
+                        drawRoundRect(
+                            brush = Brush.verticalGradient(
+                                0.00f to Color.White.copy(alpha = 0.96f),
+                                0.42f to playedTrackColor.copy(alpha = 0.92f),
+                                1.00f to playedTrackColor.copy(alpha = 0.78f),
+                                startY = topY,
+                                endY = topY + barH
+                            ),
+                            topLeft = Offset(0f, topY),
+                            size = Size(fillW, barH),
+                            cornerRadius = corner
+                        )
+                        // Top specular liquid reflection strip (strengthens as capsule expands)
+                        val sheenH = (1.1f + scrubFrac * 1.3f).dp.toPx()
+                        val sheenInsetX = (barH * 0.35f).coerceAtMost(fillW * 0.3f)
+                        val sheenW = (fillW - sheenInsetX * 2f).coerceAtLeast(0f)
+                        if (sheenW > 2f) {
+                            drawRoundRect(
+                                color = Color.White.copy(alpha = 0.36f + scrubFrac * 0.32f),
+                                topLeft = Offset(sheenInsetX, topY + (barH * 0.14f)),
+                                size = Size(sheenW, sheenH),
+                                cornerRadius = CornerRadius(sheenH / 2f, sheenH / 2f)
+                            )
+                        }
+                        // Soft luminous leading-edge catchlight right at the scrub tip (pinpoint precision, no knob)
+                        if (scrubFrac > 0.05f) {
+                            val tipRadius = (barH * 0.58f)
+                            val tipCenterX = fillW.coerceIn(barH * 0.5f, totalW - barH * 0.5f)
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    0.00f to Color.White.copy(alpha = 0.75f * scrubFrac),
+                                    0.55f to Color.White.copy(alpha = 0.24f * scrubFrac),
+                                    1.00f to Color.Transparent,
+                                    center = Offset(tipCenterX, centerY),
+                                    radius = tipRadius * 1.6f
+                                ),
+                                radius = tipRadius * 1.6f,
+                                center = Offset(tipCenterX, centerY)
+                            )
+                        }
+                    }
+                    // Specular outer glass rim brightening from resting -> active scrub
+                    val rimTopAlpha = 0.26f + scrubFrac * 0.18f
+                    val rimBottomAlpha = 0.10f + scrubFrac * 0.06f
+                    val rimStroke = (0.75f + scrubFrac * 0.2f).dp.toPx()
+                    drawRoundRect(
+                        brush = Brush.verticalGradient(
+                            0.00f to Color.White.copy(alpha = rimTopAlpha),
+                            1.00f to Color.White.copy(alpha = rimBottomAlpha),
+                            startY = topY,
+                            endY = topY + barH
+                        ),
+                        topLeft = Offset(0f, topY),
+                        size = Size(totalW, barH),
+                        cornerRadius = corner,
+                        style = Stroke(width = rimStroke)
+                    )
+                }
             }
 
             // Native MKV/MP4 Chapter Divider Ticks (drawn only when chapters are present, works across all 7 slider styles)
@@ -7408,6 +7762,8 @@ private fun resolveRibbonButtonSpec(
             if (isLit) Color(0xFFEEF1F6) else Color(0xF20B0B0E)
         PlayerControlsTheme.DYNAMIC_ACCENT_GLOW ->
             if (isLit) Color(0xFFF5F7FA) else Color(0xD912141A)
+        PlayerControlsTheme.PURE_GLASS ->
+            if (isLit) Color.White.copy(alpha = 0.86f) else Color.Black.copy(alpha = 0.28f)
     }
 
     val rimColor = when {
@@ -7427,6 +7783,8 @@ private fun resolveRibbonButtonSpec(
                 if (isLit) Color(0x66D0D6E0) else Color(0xFF2B2E3A)
             PlayerControlsTheme.DYNAMIC_ACCENT_GLOW ->
                 if (isLit) userAccentColor else userAccentColor.copy(alpha = 0.78f)
+            PlayerControlsTheme.PURE_GLASS ->
+                if (isLit) Color.White.copy(alpha = 0.78f) else Color.White.copy(alpha = 0.42f)
         }
     }
 
@@ -7437,6 +7795,8 @@ private fun resolveRibbonButtonSpec(
             if (isLit) Color(0xFF0A0C10) else Color.White
         PlayerControlsTheme.TACTILE_MATTE ->
             if (isLit) Color(0xFF0B0B0F) else Color(0xFFF2F5FA)
+        PlayerControlsTheme.PURE_GLASS ->
+            if (isLit) Color(0xFF0A0C10) else Color.White
         else ->
             if (isLit) Color(0xFF0A0C10) else Color(0xFFF2F5FA)
     }
@@ -7451,6 +7811,7 @@ private fun resolveRibbonButtonSpec(
         PlayerControlsTheme.SEGMENTED_PILL -> if (isLit) 1.2.dp else 1.dp
         PlayerControlsTheme.TACTILE_MATTE -> if (isLit) 1.5.dp else 1.3.dp
         PlayerControlsTheme.DYNAMIC_ACCENT_GLOW -> if (isLit) 1.8.dp else 1.3.dp
+        PlayerControlsTheme.PURE_GLASS -> if (isLit) 1.25.dp else 1.05.dp
     }
 
     val coreInset = if (isLit || isAbActiveVisual) rimWidth else 0.5.dp
@@ -7477,7 +7838,9 @@ private fun Modifier.drawThemedRibbonButtonSurface(
     rimWidthDp: Dp,
     coreInsetDp: Dp,
     isLit: Boolean,
-    userAccentColor: Color
+    userAccentColor: Color,
+    glowIntensity: Float = 0.35f,
+    isPressed: Boolean = false
 ): Modifier = this.drawBehind {
     val rimPx = rimWidthDp.toPx()
     val halfRimPx = rimPx * 0.5f
@@ -7568,7 +7931,52 @@ private fun Modifier.drawThemedRibbonButtonSurface(
             )
         }
         // 3. Outer rim / active halo ring drawn strictly inside button bounds
-        if (rimColor.alpha > 0.004f) {
+        if (controlsTheme == PlayerControlsTheme.PURE_GLASS) {
+            val glow = glowIntensity.coerceIn(0f, 1f)
+            val pressLift = if (isPressed) 0.16f else 0f
+            if (!isLit) {
+                val sheenBoost = if (isPressed) 0.10f else 0f
+                val sheenRadius = (outerRadius - coreInsetPx).coerceAtLeast(1f)
+                drawCircle(
+                    brush = Brush.linearGradient(
+                        0.00f to Color.White.copy(alpha = (0.16f + sheenBoost + glow * 0.06f).coerceIn(0f, 0.36f)),
+                        0.50f to Color.White.copy(alpha = (0.04f + sheenBoost * 0.5f).coerceIn(0f, 0.18f)),
+                        1.00f to Color.Transparent,
+                        start = Offset(center.x - sheenRadius, center.y - sheenRadius),
+                        end = Offset(center.x + sheenRadius, center.y + sheenRadius)
+                    ),
+                    radius = sheenRadius,
+                    center = center
+                )
+                val arcInset = 2.dp.toPx()
+                val arcDiameter = (size.minDimension - arcInset * 2f).coerceAtLeast(1f)
+                drawArc(
+                    color = Color.White.copy(alpha = (0.24f + glow * 0.14f + sheenBoost).coerceIn(0f, 0.54f)),
+                    startAngle = 210f,
+                    sweepAngle = 120f,
+                    useCenter = false,
+                    topLeft = Offset(arcInset, arcInset),
+                    size = Size(arcDiameter, arcDiameter),
+                    style = Stroke(width = 0.85.dp.toPx(), cap = StrokeCap.Round)
+                )
+            } else if (isPressed) {
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.10f),
+                    radius = (outerRadius - coreInsetPx).coerceAtLeast(0f),
+                    center = center
+                )
+            }
+            drawCircle(
+                brush = Brush.linearGradient(
+                    0.00f to Color.White.copy(alpha = (0.55f + glow * 0.26f + pressLift).coerceIn(0f, 0.96f)),
+                    0.50f to Color.White.copy(alpha = (0.12f + glow * 0.14f + pressLift * 0.5f).coerceIn(0f, 0.48f)),
+                    1.00f to Color.White.copy(alpha = (0.30f + glow * 0.22f + pressLift * 0.6f).coerceIn(0f, 0.72f))
+                ),
+                radius = (outerRadius - halfRimPx).coerceAtLeast(0f),
+                center = center,
+                style = Stroke(width = rimPx)
+            )
+        } else if (rimColor.alpha > 0.004f) {
             drawCircle(
                 color = rimColor,
                 radius = (outerRadius - halfRimPx).coerceAtLeast(0f),
@@ -7577,6 +7985,64 @@ private fun Modifier.drawThemedRibbonButtonSurface(
             )
         }
     }
+}
+
+private fun Modifier.pureGlassHudDisc(
+    glowIntensity: Float,
+    isLit: Boolean,
+    isPressed: Boolean = false,
+    isHero: Boolean = false
+): Modifier {
+    val glow = glowIntensity.coerceIn(0f, 1f)
+    return this
+        .clip(CircleShape)
+        .drawBehind {
+            val outerR = size.minDimension / 2f
+            val baseFill = if (isLit) {
+                Color.White.copy(alpha = if (isPressed) 0.94f else 0.86f)
+            } else {
+                Color.Black.copy(alpha = if (isPressed) 0.20f else 0.28f)
+            }
+            drawCircle(color = baseFill, radius = outerR, center = center)
+            if (!isLit) {
+                val sheenBoost = if (isPressed) 0.10f else 0f
+                drawCircle(
+                    brush = Brush.linearGradient(
+                        0.00f to Color.White.copy(alpha = (0.16f + sheenBoost + glow * 0.06f).coerceIn(0f, 0.36f)),
+                        0.50f to Color.White.copy(alpha = (0.04f + sheenBoost * 0.5f).coerceIn(0f, 0.18f)),
+                        1.00f to Color.Transparent
+                    ),
+                    radius = outerR,
+                    center = center
+                )
+                // Whisper-soft inner top crescent highlight selling physical optical-glass curvature
+                val arcInset = if (isHero) 2.5.dp.toPx() else 2.dp.toPx()
+                val arcD = (size.minDimension - arcInset * 2f).coerceAtLeast(1f)
+                drawArc(
+                    color = Color.White.copy(
+                        alpha = (if (isHero) 0.34f else 0.24f) + glow * 0.14f + (if (isPressed) 0.10f else 0f)
+                    ),
+                    startAngle = 210f,
+                    sweepAngle = 120f,
+                    useCenter = false,
+                    topLeft = Offset(arcInset, arcInset),
+                    size = Size(arcD, arcD),
+                    style = Stroke(width = (if (isHero) 1.15f else 0.85f).dp.toPx(), cap = StrokeCap.Round)
+                )
+            }
+            val rimPx = (if (isHero) 1.25f else 1.0f).dp.toPx()
+            val pressLift = if (isPressed) 0.16f else 0f
+            drawCircle(
+                brush = Brush.linearGradient(
+                    0.00f to Color.White.copy(alpha = (0.55f + glow * 0.26f + pressLift).coerceIn(0f, 0.96f)),
+                    0.50f to Color.White.copy(alpha = (0.12f + glow * 0.14f + pressLift * 0.5f).coerceIn(0f, 0.48f)),
+                    1.00f to Color.White.copy(alpha = (0.30f + glow * 0.22f + pressLift * 0.6f).coerceIn(0f, 0.72f))
+                ),
+                radius = (outerR - rimPx * 0.5f).coerceAtLeast(0f),
+                center = center,
+                style = Stroke(width = rimPx)
+            )
+        }
 }
 
 @Composable
@@ -7634,12 +8100,22 @@ private fun ContinuousRibbonToolItem(
         label = "ribbonLabel_${item.id}"
     )
 
+    val isPureGlass = controlsTheme == PlayerControlsTheme.PURE_GLASS
+    val ribbonGlow = LocalOnyxThemeState.current.borderGlowIntensity.coerceIn(0f, 1f)
+    val itemInteraction = remember { MutableInteractionSource() }
+    val itemPressed by itemInteraction.collectIsPressedAsState()
+    val itemPressScale by animateFloatAsState(
+        targetValue = if (isPureGlass && itemPressed) 0.93f else 1f,
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = 560f),
+        label = "pureGlassRibbonScale_${item.id}"
+    )
+
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
             .width(48.dp)
             .clickable(
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = itemInteraction,
                 indication = null,
                 onClick = onClick
             )
@@ -7650,6 +8126,10 @@ private fun ContinuousRibbonToolItem(
             modifier = Modifier
                 .width(spec.width)
                 .height(spec.height)
+                .graphicsLayer {
+                    scaleX = itemPressScale
+                    scaleY = itemPressScale
+                }
                 .then(
                     if (onDiscPositioned != null) {
                         Modifier.onGloballyPositioned(onDiscPositioned)
@@ -7666,7 +8146,9 @@ private fun ContinuousRibbonToolItem(
                     rimWidthDp = spec.rimWidth,
                     coreInsetDp = spec.coreInset,
                     isLit = isLit,
-                    userAccentColor = userAccentColor
+                    userAccentColor = userAccentColor,
+                    glowIntensity = ribbonGlow,
+                    isPressed = itemPressed
                 )
         ) {
             when (item) {
@@ -7874,6 +8356,10 @@ private fun CustomizableHudSlotView(
     }
 
     val haptics = LocalHapticFeedback.current
+    val activeControlsTheme = LocalOnyxThemeState.current.playerControlsTheme
+    val activeBorderGlow = LocalOnyxThemeState.current.borderGlowIntensity.coerceIn(0f, 1f)
+    val isPureGlassSlot = !isCustomizeMode && activeControlsTheme == PlayerControlsTheme.PURE_GLASS
+    val slotIsLit = isHighlighted || (assignedItem == QuickActionItem.AB_REPEAT && (abLoopState == 1 || abLoopState == 2))
 
     Box(
         contentAlignment = Alignment.Center,
@@ -7953,13 +8439,39 @@ private fun CustomizableHudSlotView(
                 }
             )
     ) {
+        val slotInteraction = remember { MutableInteractionSource() }
+        val slotPressed by slotInteraction.collectIsPressedAsState()
+        val slotPressScale by animateFloatAsState(
+            targetValue = if (isPureGlassSlot && slotPressed) 0.93f else 1f,
+            animationSpec = spring(dampingRatio = 0.68f, stiffness = 560f),
+            label = "pureGlassSlotScale"
+        )
         if (assignedItem == QuickActionItem.DECODER_BADGE) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(buttonSize)
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable {
+                    .then(
+                        if (isPureGlassSlot) {
+                            Modifier
+                                .graphicsLayer {
+                                    scaleX = slotPressScale
+                                    scaleY = slotPressScale
+                                }
+                                .pureGlassHudDisc(
+                                    glowIntensity = activeBorderGlow,
+                                    isLit = slotIsLit,
+                                    isPressed = slotPressed,
+                                    isHero = false
+                                )
+                        } else {
+                            Modifier.clip(RoundedCornerShape(10.dp))
+                        }
+                    )
+                    .clickable(
+                        interactionSource = slotInteraction,
+                        indication = null
+                    ) {
                         if (isCustomizeMode) onRemoveToRibbon() else onExecuteItem(assignedItem)
                     }
                     .testTag(testTagName)
@@ -7968,8 +8480,8 @@ private fun CustomizableHudSlotView(
                     text = activeDecoderBadge,
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp,
-                    color = Color.White
+                    fontSize = if (isPureGlassSlot) 11.5.sp else 14.sp,
+                    color = if (isPureGlassSlot && slotIsLit) Color(0xFF0A0C10) else Color.White
                 )
             }
         } else if (assignedItem == QuickActionItem.SPEED) {
@@ -7977,8 +8489,27 @@ private fun CustomizableHudSlotView(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(buttonSize)
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable {
+                    .then(
+                        if (isPureGlassSlot) {
+                            Modifier
+                                .graphicsLayer {
+                                    scaleX = slotPressScale
+                                    scaleY = slotPressScale
+                                }
+                                .pureGlassHudDisc(
+                                    glowIntensity = activeBorderGlow,
+                                    isLit = slotIsLit,
+                                    isPressed = slotPressed,
+                                    isHero = false
+                                )
+                        } else {
+                            Modifier.clip(RoundedCornerShape(10.dp))
+                        }
+                    )
+                    .clickable(
+                        interactionSource = slotInteraction,
+                        indication = null
+                    ) {
                         if (isCustomizeMode) onRemoveToRibbon() else onExecuteItem(assignedItem)
                     }
                     .testTag(testTagName)
@@ -7987,8 +8518,8 @@ private fun CustomizableHudSlotView(
                     text = formatSpeedLabel(playbackSpeed),
                     fontFamily = JetBrainsMonoFontFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp,
-                    color = TextPrimary
+                    fontSize = if (isPureGlassSlot) 10.sp else 11.sp,
+                    color = if (isPureGlassSlot && slotIsLit) Color(0xFF0A0C10) else TextPrimary
                 )
             }
         } else {
@@ -7996,8 +8527,26 @@ private fun CustomizableHudSlotView(
                 onClick = {
                     if (isCustomizeMode) onRemoveToRibbon() else onExecuteItem(assignedItem)
                 },
+                interactionSource = slotInteraction,
                 modifier = Modifier
                     .size(buttonSize)
+                    .then(
+                        if (isPureGlassSlot) {
+                            Modifier
+                                .graphicsLayer {
+                                    scaleX = slotPressScale
+                                    scaleY = slotPressScale
+                                }
+                                .pureGlassHudDisc(
+                                    glowIntensity = activeBorderGlow,
+                                    isLit = slotIsLit,
+                                    isPressed = slotPressed,
+                                    isHero = false
+                                )
+                        } else {
+                            Modifier
+                        }
+                    )
                     .testTag(testTagName)
             ) {
                 QuickActionIconGraphic(
@@ -8006,6 +8555,8 @@ private fun CustomizableHudSlotView(
                     isMuted = isMuted,
                     abLoopState = abLoopState,
                     tint = when {
+                        isPureGlassSlot && slotIsLit -> Color(0xFF0A0C10)
+                        isPureGlassSlot -> Color.White
                         assignedItem == QuickActionItem.AB_REPEAT && (abLoopState == 1 || abLoopState == 2) -> Color.White
                         isHighlighted -> Color.White
                         else -> Color(0xFFE0E0E6)
@@ -9128,6 +9679,12 @@ private fun resolvePlayerHudPillTokens(
             speedChevronTint = accentColor,
             textShadow = shadow
         )
+        PlayerControlsTheme.PURE_GLASS -> PlayerHudPillVisualTokens(
+            textColor = Color.White,
+            accentIconTint = Color.White,
+            speedChevronTint = Color.White,
+            textShadow = shadow
+        )
     }
 }
 
@@ -9144,6 +9701,7 @@ private fun resolveHudPillGlassAlpha(
         HudGlassStyle.SUSPENDED_LIQUID_GLASS -> 0.78f
         HudGlassStyle.CRYSTAL_CLEAR_GLASS -> 0.72f
         HudGlassStyle.OBSIDIAN_ACRYLIC -> 0.92f
+        HudGlassStyle.PURE_GLASS -> 0.76f
     }
     return (baseAlpha * factor).coerceIn(minLegibleAlpha, 0.98f)
 }
@@ -9174,6 +9732,11 @@ private fun resolveHudPillGlassSheenBrush(
         0.00f to Color.White.copy(alpha = 0.09f),
         0.42f to Color.Transparent,
         1.00f to Color.Transparent
+    )
+    HudGlassStyle.PURE_GLASS -> Brush.linearGradient(
+        0.00f to Color.White.copy(alpha = 0.24f),
+        0.48f to Color.White.copy(alpha = 0.04f),
+        1.00f to Color.White.copy(alpha = 0.10f)
     )
 }
 
@@ -9442,6 +10005,31 @@ private fun ThemedPlayerHudPill(
                 .border(
                     width = 1.45.dp,
                     color = accentColor.copy(alpha = 0.92f),
+                    shape = CircleShape
+                )
+        }
+
+        PlayerControlsTheme.PURE_GLASS -> {
+            // 8. Pure Glass: Curved optical-glass capsule with smoked translucent tint & directional specular rim
+            val fillAlpha = resolveHudPillGlassAlpha(0.32f, glassStyle, minLegibleAlpha = 0.28f)
+            Modifier
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = fillAlpha))
+                .background(
+                    Brush.linearGradient(
+                        0.00f to Color.White.copy(alpha = 0.16f),
+                        0.50f to Color.White.copy(alpha = 0.04f),
+                        1.00f to Color.Transparent
+                    )
+                )
+                .then(if (glassSheen != null) Modifier.background(glassSheen) else Modifier)
+                .border(
+                    width = 1.1.dp,
+                    brush = Brush.linearGradient(
+                        0.00f to Color.White.copy(alpha = 0.56f),
+                        0.50f to Color.White.copy(alpha = 0.12f),
+                        1.00f to Color.White.copy(alpha = 0.30f)
+                    ),
                     shape = CircleShape
                 )
         }

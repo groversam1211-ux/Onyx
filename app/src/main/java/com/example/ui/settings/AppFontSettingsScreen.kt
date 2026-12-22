@@ -481,7 +481,7 @@ internal fun AppFontSettingsSubScreen(
             }
         }
 
-        // 2. COMPACT 2-COLUMN NAME-ONLY BUILT-IN FONT GRID (+ Import Font companion tile)
+        // 2. COMPACT 4×2 NAME-ONLY BUILT-IN FONT GRID + FULL-WIDTH IMPORT PILL
         item(key = "app_font_builtin_grid") {
             val builtInRows = remember { AppFontPreset.BUILT_IN_PRESETS.chunked(2) }
             Column(
@@ -514,34 +514,16 @@ internal fun AppFontSettingsSubScreen(
                                     .testTag("app_font_preset_${preset.name.lowercase()}")
                             )
                         }
-                        if (rowPresets.size == 1) {
-                            OnyxFontImportTile(
-                                isImporting = isImporting,
-                                accentColor = accentColor,
-                                onClick = launchFontPicker,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("app_font_import_button")
-                            )
-                        }
                     }
                 }
-                if (AppFontPreset.BUILT_IN_PRESETS.size % 2 == 0) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(9.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        OnyxFontImportTile(
-                            isImporting = isImporting,
-                            accentColor = accentColor,
-                            onClick = launchFontPicker,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("app_font_import_button")
-                        )
-                        Spacer(modifier = Modifier.weight(1f))
-                    }
-                }
+                OnyxFontImportTile(
+                    isImporting = isImporting,
+                    accentColor = accentColor,
+                    onClick = launchFontPicker,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("app_font_import_button")
+                )
                 if (!importError.isNullOrBlank()) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -918,7 +900,7 @@ internal fun OnyxFontImportTile(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
         modifier = modifier
-            .height(54.dp)
+            .heightIn(min = 48.dp)
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale
@@ -936,7 +918,7 @@ internal fun OnyxFontImportTile(
                 enabled = !isImporting,
                 onClick = onClick
             )
-            .padding(horizontal = 12.dp)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
     ) {
         if (isImporting) {
             CircularProgressIndicator(

@@ -16,7 +16,7 @@ import com.example.model.AppFontPreset
 /**
  * Immutable bundled FontFamily instances mapped strictly 1:1 to their native static weights:
  * - Roboto: Apache License 2.0 (standard normal-width Android Roboto for Slot #1 Default)
- * - Onyx Dune, Plus Jakarta Sans, Space Grotesk, Sora, JetBrains Mono: SIL OFL 1.1
+ * - Onyx Dune, Plus Jakarta Sans, Space Grotesk, Sora, JetBrains Mono, Inter: SIL OFL 1.1
  * Zero artificial thickening, faux-bolding, or upward weight shifting.
  */
 val RawRobotoFontFamily: FontFamily = FontFamily(
@@ -61,6 +61,13 @@ val RawJetBrainsMonoFontFamily: FontFamily = FontFamily(
     Font(R.font.jetbrains_mono_bold, FontWeight.Bold)
 )
 
+val RawInterFontFamily: FontFamily = FontFamily(
+    Font(R.font.inter, FontWeight.Normal),
+    Font(R.font.inter_medium, FontWeight.Medium),
+    Font(R.font.inter_semibold, FontWeight.SemiBold),
+    Font(R.font.inter_bold, FontWeight.Bold)
+)
+
 fun resolveBuiltInFontFamily(preset: AppFontPreset): FontFamily = when (preset) {
     AppFontPreset.DEFAULT -> RawRobotoFontFamily
     AppFontPreset.DEVICE_FONT -> FontFamily.Default
@@ -69,6 +76,7 @@ fun resolveBuiltInFontFamily(preset: AppFontPreset): FontFamily = when (preset) 
     AppFontPreset.SPACE_GROTESK -> RawSpaceGroteskFontFamily
     AppFontPreset.SORA -> RawSoraFontFamily
     AppFontPreset.JETBRAINS_MONO -> RawJetBrainsMonoFontFamily
+    AppFontPreset.INTER -> RawInterFontFamily
     AppFontPreset.CUSTOM -> RawRobotoFontFamily
 }
 

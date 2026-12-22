@@ -6,7 +6,7 @@ Onyx source code is distributed under the GNU General Public License v3.0
 (GPL-3.0). The bundled typeface assets located in app/src/main/res/font/ are
 separate font software components licensed under the Apache License, Version 2.0
 (Roboto) and the SIL Open Font License, Version 1.1 (Onyx Dune, Plus Jakarta
-Sans, Space Grotesk, Sora, JetBrains Mono). These font assets remain governed
+Sans, Space Grotesk, Sora, JetBrains Mono, Inter). These font assets remain governed
 solely by their respective licenses reproduced/referenced below, and NO
 proprietary or personal-use font files are bundled in the APK.
 
@@ -57,6 +57,11 @@ BUNDLED FONT FAMILIES & COPYRIGHT NOTICES
    jetbrains_mono_semibold.ttf, jetbrains_mono_bold.ttf)
    - Copyright 2020 The JetBrains Mono Project Authors
      (https://github.com/JetBrains/JetBrainsMono)
+   - Licensed under the SIL Open Font License, Version 1.1.
+
+7. Inter (inter.ttf, inter_medium.ttf, inter_semibold.ttf, inter_bold.ttf)
+   - Copyright 2020 The Inter Project Authors
+     (https://github.com/rsms/inter)
    - Licensed under the SIL Open Font License, Version 1.1.
 
 --------------------------------------------------------------------------------

@@ -353,9 +353,15 @@ class ExampleRobolectricTest {
         assertEquals(0.1f, com.example.ui.player.PLAYBACK_SPEED_PRESETS.first())
         assertEquals(5.0f, com.example.ui.player.PLAYBACK_SPEED_PRESETS.last())
 
-        // Verify 7x7 PlayerControlsTheme and PlayerSliderTheme persistence
-        assertEquals(7, com.example.model.PlayerControlsTheme.entries.size)
-        assertEquals(7, com.example.model.PlayerSliderTheme.entries.size)
+        // Verify 8x8 PlayerControlsTheme and PlayerSliderTheme persistence
+        assertEquals(8, com.example.model.PlayerControlsTheme.entries.size)
+        assertEquals(8, com.example.model.PlayerSliderTheme.entries.size)
+        prefs.globalSettings = prefs.globalSettings.copy(
+            playerControlsTheme = com.example.model.PlayerControlsTheme.PURE_GLASS,
+            playerSliderTheme = com.example.model.PlayerSliderTheme.LIQUID_CAPSULE
+        )
+        assertEquals(com.example.model.PlayerControlsTheme.PURE_GLASS, prefs.globalSettings.playerControlsTheme)
+        assertEquals(com.example.model.PlayerSliderTheme.LIQUID_CAPSULE, prefs.globalSettings.playerSliderTheme)
         prefs.globalSettings = prefs.globalSettings.copy(
             playerControlsTheme = com.example.model.PlayerControlsTheme.DYNAMIC_ACCENT_GLOW,
             playerSliderTheme = com.example.model.PlayerSliderTheme.WAVY
@@ -403,14 +409,14 @@ class ExampleRobolectricTest {
 
         // Default theme must be Pure Onyx
         assertEquals(com.example.model.AppUiTheme.PURE_ONYX, prefs.globalSettings.appUiTheme)
-        assertEquals(7, com.example.model.AppUiTheme.entries.size)
+        assertEquals(8, com.example.model.AppUiTheme.entries.size)
 
         // Persist Dynamic Cinema ambient color
         val sampleDarkColor = 0xFF1A222B.toInt()
         prefs.dynamicCinemaLastColor = sampleDarkColor
         assertEquals(sampleDarkColor, prefs.dynamicCinemaLastColor)
 
-        // Verify full 3 Modes x 7 Styles matrix (21 combinations) and cinema player OLED black + white accent lock
+        // Verify full 3 Modes x 8 Styles matrix (24 combinations) and cinema player OLED black + white accent lock
         com.example.model.AppBaseThemeMode.entries.forEach { mode ->
             com.example.model.AppUiTheme.entries.forEach { theme ->
                 prefs.globalSettings = prefs.globalSettings.copy(
@@ -479,6 +485,37 @@ class ExampleRobolectricTest {
         assertTrue(wireframeLight.isWireframe)
         assertEquals(androidx.compose.ui.graphics.Color.Transparent, wireframeLight.surfaceCard)
         assertEquals(androidx.compose.ui.graphics.Color(0x55111318), wireframeLight.surfaceBorder)
+
+        val pureGlassAmoled = com.example.ui.theme.resolveAppThemePalette(
+            com.example.model.AppBaseThemeMode.AMOLED,
+            com.example.model.AppUiTheme.PURE_GLASS
+        )
+        assertTrue(pureGlassAmoled.isGlassTheme)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFF000000), pureGlassAmoled.canvasGradientBottom)
+
+        val pureGlassDark = com.example.ui.theme.resolveAppThemePalette(
+            com.example.model.AppBaseThemeMode.DARK,
+            com.example.model.AppUiTheme.PURE_GLASS
+        )
+        assertTrue(pureGlassDark.isGlassTheme)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFF0A0D14), pureGlassDark.canvasGradientTop)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFF121824), pureGlassDark.canvasGradientBottom)
+
+        val pureGlassLight = com.example.ui.theme.resolveAppThemePalette(
+            com.example.model.AppBaseThemeMode.LIGHT,
+            com.example.model.AppUiTheme.PURE_GLASS
+        )
+        assertTrue(pureGlassLight.isGlassTheme)
+        assertTrue(pureGlassLight.isLightPalette)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFF111318), pureGlassLight.primaryText)
+
+        assertEquals(8, com.example.model.HudGlassStyle.entries.size)
+        assertTrue(com.example.model.HudGlassStyle.PURE_GLASS.isBackdropGlass)
+        assertEquals(8, com.example.model.AppFontPreset.BUILT_IN_PRESETS.size)
+        assertEquals(
+            com.example.model.AppFontPreset.INTER,
+            com.example.model.AppFontPreset.fromStorageName("INTER")
+        )
     }
 
     @Test

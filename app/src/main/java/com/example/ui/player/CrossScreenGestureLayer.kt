@@ -1470,6 +1470,51 @@ private fun ThemedCenterPlayPauseOverlay(
                 }
             }
         }
+
+        PlayerControlsTheme.PURE_GLASS -> {
+            // 8. Pure Glass: Curved optical-glass disc with smoked translucent tint, specular rim & inner top crescent
+            val rimBrush = Brush.linearGradient(
+                0.00f to Color.White.copy(alpha = 0.55f),
+                0.50f to Color.White.copy(alpha = 0.12f),
+                1.00f to Color.White.copy(alpha = 0.30f)
+            )
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(80.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.28f))
+                    .background(
+                        Brush.linearGradient(
+                            0.00f to Color.White.copy(alpha = 0.18f),
+                            0.48f to Color.White.copy(alpha = 0.04f),
+                            1.00f to Color.Transparent
+                        )
+                    )
+                    .drawBehind {
+                        val inset = 2.5.dp.toPx()
+                        val d = (size.minDimension - inset * 2f).coerceAtLeast(1f)
+                        drawArc(
+                            color = Color.White.copy(alpha = 0.28f),
+                            startAngle = 210f,
+                            sweepAngle = 120f,
+                            useCenter = false,
+                            topLeft = Offset(inset, inset),
+                            size = Size(d, d),
+                            style = Stroke(width = 1.1.dp.toPx(), cap = StrokeCap.Round)
+                        )
+                    }
+                    .border(1.15.dp, rimBrush, CircleShape)
+                    .testTag("center_play_pause_feedback_circle")
+            ) {
+                Icon(
+                    imageVector = glyphIcon,
+                    contentDescription = glyphDescription,
+                    tint = Color.White,
+                    modifier = Modifier.size(38.dp)
+                )
+            }
+        }
     }
 }
 
@@ -1486,6 +1531,7 @@ internal fun defaultVerticalMeterHeightDp(theme: PlayerControlsTheme): Dp = when
     PlayerControlsTheme.SEGMENTED_PILL -> 164.dp
     PlayerControlsTheme.TACTILE_MATTE -> 162.dp
     PlayerControlsTheme.DYNAMIC_ACCENT_GLOW -> 158.dp
+    PlayerControlsTheme.PURE_GLASS -> 158.dp
 }
 
 internal fun computeHudFittedMeterGeometry(
@@ -1974,6 +2020,68 @@ private fun ThemedVerticalGestureMeter(
                 )
             }
         }
+
+        PlayerControlsTheme.PURE_GLASS -> {
+            // 8. Pure Glass: Translucent optical-glass pill chamber with specular rim & luminous frosted bar
+            val rimBrush = Brush.linearGradient(
+                0.00f to Color.White.copy(alpha = 0.52f),
+                0.50f to Color.White.copy(alpha = 0.12f),
+                1.00f to Color.White.copy(alpha = 0.28f)
+            )
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .width(40.dp)
+                    .height(meterHeightDp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Color.Black.copy(alpha = 0.28f))
+                    .background(
+                        Brush.linearGradient(
+                            0.00f to Color.White.copy(alpha = 0.16f),
+                            0.46f to Color.White.copy(alpha = 0.04f),
+                            1.00f to Color.Transparent
+                        )
+                    )
+                    .border(1.1.dp, rimBrush, RoundedCornerShape(20.dp))
+                    .padding(vertical = verticalPadDp, horizontal = 3.dp)
+            ) {
+                Text(
+                    text = readoutText,
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = readoutFontSize,
+                    lineHeight = readoutLineHeight,
+                    maxLines = 1,
+                    softWrap = false,
+                    color = Color.White
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .width(7.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.18f))
+                        .border(0.6.dp, Color.White.copy(alpha = 0.24f), CircleShape),
+                    contentAlignment = Alignment.BottomCenter
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .fillMaxHeight(fillFraction)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.90f))
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
     }
 }
 
@@ -2327,6 +2435,60 @@ private fun ThemedDoubleTapSkipBadge(
                         textShadow = legibleTextShadow
                     )
                 }
+            }
+        }
+
+        PlayerControlsTheme.PURE_GLASS -> {
+            // 8. Pure Glass: Curved translucent optical-glass disc with top crescent highlight & specular rim
+            val rimBrush = Brush.linearGradient(
+                0.00f to Color.White.copy(alpha = 0.56f),
+                0.50f to Color.White.copy(alpha = 0.14f),
+                1.00f to Color.White.copy(alpha = 0.30f)
+            )
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(78.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.28f))
+                    .drawBehind {
+                        drawCircle(
+                            brush = Brush.linearGradient(
+                                0.00f to Color.White.copy(alpha = 0.18f),
+                                0.48f to Color.White.copy(alpha = 0.04f),
+                                1.00f to Color.Transparent
+                            ),
+                            radius = size.minDimension / 2f,
+                            center = center
+                        )
+                        val arcInset = 2.5.dp.toPx()
+                        val arcDiameter = (size.minDimension - arcInset * 2f).coerceAtLeast(1f)
+                        drawArc(
+                            color = Color.White.copy(alpha = 0.32f),
+                            startAngle = 212f,
+                            sweepAngle = 116f,
+                            useCenter = false,
+                            topLeft = Offset(arcInset, arcInset),
+                            size = Size(arcDiameter, arcDiameter),
+                            style = Stroke(width = 1.05.dp.toPx(), cap = StrokeCap.Round)
+                        )
+                    }
+                    .border(
+                        width = 1.15.dp,
+                        brush = rimBrush,
+                        shape = CircleShape
+                    )
+                    .testTag(badgeTestTag)
+            ) {
+                DoubleTapSkipBadgeContent(
+                    icon = icon,
+                    label = label,
+                    iconTint = Color.White,
+                    textColor = Color(0xFFF7F9FC),
+                    iconSize = stackedIconSize,
+                    labelFontSize = stackedLabelSize,
+                    textShadow = legibleTextShadow
+                )
             }
         }
     }
