@@ -42,6 +42,8 @@ class OnyxMediaPlaybackService : MediaSessionService() {
         }
     }
 
+    fun hasActiveSession(): Boolean = mediaSession != null
+
     fun attachOrUpdatePlayer(newPlayer: ExoPlayer) {
         if (Looper.myLooper() != Looper.getMainLooper()) {
             mainHandler.post { attachOrUpdatePlayer(newPlayer) }
@@ -73,9 +75,10 @@ class OnyxMediaPlaybackService : MediaSessionService() {
             clearForegroundAndNotificationsInternal()
             return
         }
-        // Always release any prior session before creating a new one with the same SESSION_ID
-        // so Media3 never throws a duplicate session ID IllegalStateException.
+        // Always release any prior service or foreground session before creating a new one with
+        // the same SESSION_ID so Media3 never throws a duplicate session ID IllegalStateException.
         releaseSessionOnlyInternal()
+        OnyxMediaSessionBridge.releaseForegroundSessionSync()
         try {
             val session = MediaSession.Builder(
                 this,

@@ -2783,16 +2783,31 @@ class PlayerEngineManager(
             hasNext = { hasQueueNext() },
             hasPrevious = { hasQueuePrevious() }
         )
-        _exoPlayerFlow.value?.let { player ->
+        val player = _exoPlayerFlow.value
+        if (player != null) {
             OnyxMediaSessionBridge.updateActivePlayer(owner = this, player = player)
         }
-        if (vault) {
-            OnyxMediaSessionBridge.stopSessionService(context, owner = this, clearActivePlayer = false)
-        } else if (connectService &&
+        val shouldUseService = !vault && connectService &&
             (OnyxMediaSessionBridge.shouldKeepSessionAliveInForeground() ||
                 OnyxMediaSessionBridge.isSessionAllowedNow())
-        ) {
+        if (shouldUseService) {
             OnyxMediaSessionBridge.ensureServiceConnected(context)
+        } else {
+            if (vault) {
+                OnyxMediaSessionBridge.stopSessionService(
+                    context = context,
+                    owner = this,
+                    clearActivePlayer = false,
+                    keepForegroundSession = false
+                )
+            }
+            if (player != null) {
+                OnyxMediaSessionBridge.ensureForegroundSession(
+                    context = context,
+                    owner = this,
+                    player = player
+                )
+            }
         }
     }
 
@@ -4005,6 +4020,7 @@ class PlayerEngineManager(
         _currentPositionMs.value = clampedPos
         _isPlaying.value = false
         _isEffectivelyPlaying.value = false
+        syncMediaSessionForVideo(video, connectService = false)
 
         if (restoredExternalSubtitleUri != null) {
             val subUri = restoredExternalSubtitleUri
@@ -4540,7 +4556,12 @@ class PlayerEngineManager(
         _isMusicOnlyMode.value = enabled
         OnyxMediaSessionBridge.setMusicOnlyMode(enabled)
         if (!enabled && !OnyxMediaSessionBridge.shouldKeepSessionAliveInForeground()) {
-            OnyxMediaSessionBridge.stopSessionService(context, owner = this, clearActivePlayer = false)
+            OnyxMediaSessionBridge.stopSessionService(
+                context = context,
+                owner = this,
+                clearActivePlayer = false,
+                keepForegroundSession = hasLoadedMediaItem()
+            )
         }
     }
 
@@ -4628,6 +4649,13 @@ class PlayerEngineManager(
             player.play()
             _playWhenReady.value = true
             updateEffectivePlayingState(player)
+            if (_currentVideo.value != null && !OnyxMediaSessionBridge.isSessionAllowedNow()) {
+                OnyxMediaSessionBridge.ensureForegroundSession(
+                    context = context,
+                    owner = this,
+                    player = player
+                )
+            }
         }
         syncExternalAudioPlayState(play = true)
     }
@@ -4638,6 +4666,7 @@ class PlayerEngineManager(
     ) {
         if (!isBackgroundPlayEnabled && !_isMusicOnlyMode.value && !isInPipMode) {
             pause()
+            OnyxMediaSessionBridge.releaseForegroundSession(owner = this)
         }
     }
 

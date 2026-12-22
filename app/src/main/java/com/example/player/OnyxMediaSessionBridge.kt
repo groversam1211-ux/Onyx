@@ -1,8 +1,10 @@
 package com.example.player
 
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.OptIn
@@ -13,7 +15,10 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaController
+import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionToken
+import com.example.ExternalPlayerActivity
+import com.example.MainActivity
 import com.example.OnyxMediaPlaybackService
 import com.google.common.util.concurrent.ListenableFuture
 import java.lang.ref.WeakReference
@@ -22,9 +27,11 @@ import java.lang.ref.WeakReference
  * Lightweight shared bridge between PlayerEngineManager's direct ExoPlayer instance and
  * OnyxMediaPlaybackService (Media3 MediaSessionService).
  *
- * Keeps NocturnePlayerScreen / ExternalPlayerActivity talking directly to ExoPlayer while
- * exposing live lockscreen controls, Bluetooth/headset media buttons, seamless HW <-> SW
- * decoder swaps, Vault privacy guards, and resilient foreground background playback.
+ * Guarantees a single conflict-free Media3 MediaSession (`SESSION_ID`) is active whenever
+ * video playback is open — either as a lightweight in-process foreground session (no
+ * notification / no ForegroundService) or owned by OnyxMediaPlaybackService when Background
+ * Play / Background Audio / Music-Only / Custom Popup is engaged — and releases cleanly on
+ * exit or pause-on-exit so other media apps regain earbud control immediately.
  */
 @OptIn(UnstableApi::class)
 object OnyxMediaSessionBridge {
@@ -43,6 +50,9 @@ object OnyxMediaSessionBridge {
 
     @Volatile
     private var controllerFutureRef: ListenableFuture<MediaController>? = null
+
+    @Volatile
+    private var foregroundSession: MediaSession? = null
 
     @Volatile
     var isBackgroundPlayEnabled: Boolean = false
@@ -102,8 +112,7 @@ object OnyxMediaSessionBridge {
     /**
      * True ONLY when an explicit foreground-persistent background mode is toggled ON
      * (manual BG Play ribbon toggle, Music-Only mode, or active Custom Resizable Popup).
-     * Plain foreground playback with Auto-Switch = Background Audio Only returns FALSE
-     * so no MediaSession / Control Center card is published until the user actually leaves the app.
+     * Plain foreground playback uses a lightweight in-process MediaSession (no notification).
      */
     fun shouldKeepSessionAliveInForeground(): Boolean {
         return !isVaultPlaybackActive && (
@@ -161,16 +170,159 @@ object OnyxMediaSessionBridge {
 
     fun updateActivePlayer(owner: Any, player: ExoPlayer) {
         val service: OnyxMediaPlaybackService?
+        val hasFgSession: Boolean
         synchronized(lock) {
             activeOwnerRef = WeakReference(owner)
             activePlayerRef = player
             service = attachedServiceRef?.get()
+            hasFgSession = foregroundSession != null
         }
         if (service != null && isSessionAllowedNow()) {
             runOnMain {
+                releaseForegroundSessionInternal()
                 service.attachOrUpdatePlayer(player)
             }
+        } else if (hasFgSession) {
+            runOnMain {
+                val activeService = attachedServiceRef?.get()
+                if (activeService != null && isSessionAllowedNow()) {
+                    releaseForegroundSessionInternal()
+                    activeService.attachOrUpdatePlayer(player)
+                } else {
+                    attachOrUpdateForegroundSessionInternal(
+                        player = player,
+                        contextForCreate = null
+                    )
+                }
+            }
         }
+    }
+
+    /**
+     * Attaches a lightweight in-process Media3 MediaSession for foreground earbud/headset/BT
+     * button controls WITHOUT starting a foreground service or publishing a notification.
+     * Strictly no-ops if OnyxMediaPlaybackService currently owns the single SESSION_ID.
+     */
+    fun ensureForegroundSession(context: Context, owner: Any, player: ExoPlayer) {
+        val appContext = context.applicationContext
+        synchronized(lock) {
+            activeOwnerRef = WeakReference(owner)
+            activePlayerRef = player
+        }
+        runOnMain {
+            if (activePlayerRef !== player) return@runOnMain
+            if (player.mediaItemCount <= 0 || player.playbackState == Player.STATE_IDLE) {
+                releaseForegroundSessionInternal()
+                return@runOnMain
+            }
+            val service = attachedServiceRef?.get()
+            if (isSessionAllowedNow() && (service?.hasActiveSession() == true || controllerFutureRef != null)) {
+                releaseForegroundSessionInternal()
+                service?.attachOrUpdatePlayer(player)
+                return@runOnMain
+            }
+            attachOrUpdateForegroundSessionInternal(player = player, contextForCreate = appContext)
+        }
+    }
+
+    /**
+     * Releases only the in-process foreground MediaSession (never touches ExoPlayer).
+     */
+    fun releaseForegroundSession(owner: Any? = null) {
+        synchronized(lock) {
+            if (owner != null) {
+                val currentOwner = activeOwnerRef?.get()
+                if (currentOwner != null && currentOwner !== owner) {
+                    return
+                }
+            }
+        }
+        runOnMain {
+            releaseForegroundSessionInternal()
+        }
+    }
+
+    /**
+     * Synchronous main-thread release invoked by OnyxMediaPlaybackService immediately before
+     * creating its service MediaSession so the shared SESSION_ID is never registered twice.
+     */
+    fun releaseForegroundSessionSync() {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            releaseForegroundSessionInternal()
+        }
+    }
+
+    private fun attachOrUpdateForegroundSessionInternal(
+        player: ExoPlayer,
+        contextForCreate: Context?
+    ) {
+        val existing = foregroundSession
+        if (existing != null) {
+            val currentWrapped = (existing.player as? OnyxSessionForwardingPlayer)?.wrappedExoPlayer
+            if (currentWrapped !== player) {
+                try {
+                    existing.player = OnyxSessionForwardingPlayer(player)
+                } catch (_: Exception) {
+                    releaseForegroundSessionInternal()
+                    if (contextForCreate != null) {
+                        createForegroundSessionInternal(contextForCreate, player)
+                    }
+                }
+            }
+            return
+        }
+        if (contextForCreate != null) {
+            createForegroundSessionInternal(contextForCreate, player)
+        }
+    }
+
+    private fun createForegroundSessionInternal(appContext: Context, player: ExoPlayer) {
+        // Ensure zero duplicate session ID collisions before constructing.
+        releaseForegroundSessionInternal()
+        val service = attachedServiceRef?.get()
+        if (service?.hasActiveSession() == true) {
+            service.attachOrUpdatePlayer(player)
+            return
+        }
+        try {
+            val session = MediaSession.Builder(
+                appContext,
+                OnyxSessionForwardingPlayer(player)
+            )
+                .setId(OnyxMediaPlaybackService.SESSION_ID)
+                .setSessionActivity(buildOpenPlayerPendingIntent(appContext))
+                .build()
+            foregroundSession = session
+        } catch (_: Exception) {
+            foregroundSession = null
+        }
+    }
+
+    private fun releaseForegroundSessionInternal() {
+        val session = foregroundSession ?: return
+        foregroundSession = null
+        try {
+            session.release()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun buildOpenPlayerPendingIntent(appContext: Context): PendingIntent {
+        val targetClass = if (isExternalPlayerSession) {
+            ExternalPlayerActivity::class.java
+        } else {
+            MainActivity::class.java
+        }
+        val intent = Intent(appContext, targetClass).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(OnyxMediaPlaybackService.EXTRA_OPEN_ACTIVE_PLAYER, true)
+        }
+        return PendingIntent.getActivity(
+            appContext,
+            FOREGROUND_SESSION_ACTIVITY_REQUEST_CODE,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
     }
 
     fun attachService(service: OnyxMediaPlaybackService) {
@@ -181,6 +333,7 @@ object OnyxMediaSessionBridge {
         }
         if (player != null && isSessionAllowedNow()) {
             runOnMain {
+                releaseForegroundSessionInternal()
                 service.attachOrUpdatePlayer(player)
             }
         }
@@ -197,6 +350,7 @@ object OnyxMediaSessionBridge {
     /**
      * Safely binds/starts OnyxMediaPlaybackService via Media3 MediaController ONLY when
      * background playback is genuinely engaged (and never for Private Vault videos).
+     * Releases any active foreground MediaSession synchronously first so SESSION_ID never collides.
      * Guarded against ForegroundServiceStartNotAllowedException on Android 12-16.
      */
     fun ensureServiceConnected(context: Context) {
@@ -213,6 +367,8 @@ object OnyxMediaSessionBridge {
                 return@runOnMain
             }
             val currentPlayer = activePlayerRef ?: return@runOnMain
+            // Release foreground session BEFORE handing ownership to OnyxMediaPlaybackService.
+            releaseForegroundSessionInternal()
             val existingService = attachedServiceRef?.get()
             if (existingService != null) {
                 existingService.attachOrUpdatePlayer(currentPlayer)
@@ -245,16 +401,23 @@ object OnyxMediaSessionBridge {
      * Disconnects the controller, cancels any playback notification, and asks
      * OnyxMediaPlaybackService to release its MediaSession and stopSelf() cleanly
      * WITHOUT releasing ExoPlayer (PlayerEngineManager retains ownership).
+     *
+     * When [keepForegroundSession] is true and a non-idle video is still loaded (e.g., returning
+     * from Background Audio to the active foreground player), seamlessly hands the single
+     * MediaSession back to the lightweight in-process foreground session. Otherwise releases
+     * the foreground session too so other media apps regain earbud control immediately.
      */
     fun stopSessionService(
         context: Context,
         owner: Any? = null,
-        clearActivePlayer: Boolean = false
+        clearActivePlayer: Boolean = false,
+        keepForegroundSession: Boolean = false
     ) {
         val appContext = context.applicationContext
         val futureToRelease: ListenableFuture<MediaController>?
         val serviceToStop: OnyxMediaPlaybackService?
         val wasRequested: Boolean
+        val playerForForeground: ExoPlayer?
         synchronized(lock) {
             if (owner != null) {
                 val currentOwner = activeOwnerRef?.get()
@@ -277,6 +440,7 @@ object OnyxMediaSessionBridge {
                 hasNextProvider = null
                 hasPreviousProvider = null
             }
+            playerForForeground = if (!clearActivePlayer && keepForegroundSession) activePlayerRef else null
         }
         runOnMain {
             futureToRelease?.let { future ->
@@ -291,7 +455,7 @@ object OnyxMediaSessionBridge {
             if (wasRequested || futureToRelease != null || serviceToStop != null) {
                 try {
                     appContext.stopService(
-                        android.content.Intent(
+                        Intent(
                             appContext,
                             OnyxMediaPlaybackService::class.java
                         )
@@ -309,8 +473,23 @@ object OnyxMediaSessionBridge {
                 } catch (_: Exception) {
                 }
             }
+            if (playerForForeground != null &&
+                activePlayerRef === playerForForeground &&
+                !isSessionAllowedNow() &&
+                playerForForeground.mediaItemCount > 0 &&
+                playerForForeground.playbackState != Player.STATE_IDLE
+            ) {
+                attachOrUpdateForegroundSessionInternal(
+                    player = playerForForeground,
+                    contextForCreate = appContext
+                )
+            } else {
+                releaseForegroundSessionInternal()
+            }
         }
     }
+
+    private const val FOREGROUND_SESSION_ACTIVITY_REQUEST_CODE = 4092
 
     fun hasNextItem(): Boolean {
         return try {

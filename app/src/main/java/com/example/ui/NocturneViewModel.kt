@@ -5214,7 +5214,8 @@ class NocturneViewModel @JvmOverloads constructor(
             OnyxMediaSessionBridge.stopSessionService(
                 context = getApplication(),
                 owner = playerEngine,
-                clearActivePlayer = false
+                clearActivePlayer = false,
+                keepForegroundSession = playerEngine.hasLoadedMediaItem()
             )
         }
         playerEngine.showGlassToast(

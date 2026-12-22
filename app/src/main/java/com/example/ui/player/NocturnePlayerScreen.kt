@@ -1596,7 +1596,8 @@ fun NocturnePlayerScreen(
                             com.example.player.OnyxMediaSessionBridge.stopSessionService(
                                 context = context,
                                 owner = playerEngine,
-                                clearActivePlayer = false
+                                clearActivePlayer = false,
+                                keepForegroundSession = true
                             )
                         }
                     }
