@@ -7,10 +7,13 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.unit.Velocity
 import com.example.model.NavBarScrollSensitivity
 import com.example.model.NavigationBarMode
+import com.example.ui.components.OnyxAutoHideGestureIntentTracker
 import com.example.ui.components.OnyxAutoHideScrollController
+import com.example.ui.components.gestureThresholdDp
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -197,6 +200,89 @@ class OnyxNavDockControllerTest {
                 source = NestedScrollSource.SideEffect
             )
         )
+        assertFalse(controller.isBarHidden)
+    }
+
+    @Test
+    fun gestureIntentTrackerRespectsSensitivityThresholdsAfterTouchSlop() {
+        val touchSlop = 12f
+
+        // HIGH -> 16dp
+        assertEquals(16f, NavBarScrollSensitivity.HIGH.gestureThresholdDp(), 0.001f)
+        val highTracker = OnyxAutoHideGestureIntentTracker(
+            thresholdPx = NavBarScrollSensitivity.HIGH.gestureThresholdDp(),
+            touchSlopPx = touchSlop
+        )
+        assertNull(highTracker.onMove(0f, -20f)) // 12 slop + 8 excess (< 16)
+        assertEquals(true, highTracker.onMove(0f, -10f)) // excess 18 (>= 16) -> hide
+
+        // BALANCED -> 30dp
+        assertEquals(30f, NavBarScrollSensitivity.BALANCED.gestureThresholdDp(), 0.001f)
+        val balancedTracker = OnyxAutoHideGestureIntentTracker(
+            thresholdPx = NavBarScrollSensitivity.BALANCED.gestureThresholdDp(),
+            touchSlopPx = touchSlop
+        )
+        assertNull(balancedTracker.onMove(0f, -40f)) // 12 slop + 28 excess (< 30)
+        assertEquals(true, balancedTracker.onMove(0f, -5f)) // excess 33 (>= 30) -> hide
+        // Downward swipe after hiding reveals without lifting
+        assertNull(balancedTracker.onMove(0f, 20f))
+        assertEquals(false, balancedTracker.onMove(0f, 12f)) // 32 (>= 30) -> show
+
+        // LOW -> 52dp
+        assertEquals(52f, NavBarScrollSensitivity.LOW.gestureThresholdDp(), 0.001f)
+        val lowTracker = OnyxAutoHideGestureIntentTracker(
+            thresholdPx = NavBarScrollSensitivity.LOW.gestureThresholdDp(),
+            touchSlopPx = touchSlop
+        )
+        assertNull(lowTracker.onMove(0f, -60f)) // 12 slop + 48 excess (< 52)
+        assertEquals(true, lowTracker.onMove(0f, -5f)) // excess 53 (>= 52) -> hide
+    }
+
+    @Test
+    fun gestureIntentTrackerRejectsHorizontalSwipesAndTapJitter() {
+        val tracker = OnyxAutoHideGestureIntentTracker(thresholdPx = 30f, touchSlopPx = 12f)
+
+        // Small tap jitter below touch slop stays null
+        assertNull(tracker.onMove(2f, -5f))
+        assertNull(tracker.onMove(-2f, 4f))
+        tracker.reset()
+
+        // Horizontal swipe (abs(dy) <= abs(dx) * 1.25f) is rejected for the entire gesture
+        assertNull(tracker.onMove(14f, -10f))
+        assertNull(tracker.onMove(0f, -100f))
+        tracker.reset()
+
+        // 45-degree diagonal swipe is rejected (20 <= 20 * 1.25)
+        assertNull(tracker.onMove(20f, -20f))
+        assertNull(tracker.onMove(0f, -100f))
+        tracker.reset()
+
+        // Steep vertical swipe (abs(dy) > abs(dx) * 1.25f) works normally
+        assertEquals(true, tracker.onMove(10f, -60f))
+    }
+
+    @Test
+    fun gestureIntentTrackerResetsAccumulatorOnSignReversal() {
+        val tracker = OnyxAutoHideGestureIntentTracker(thresholdPx = 30f, touchSlopPx = 10f)
+        assertNull(tracker.onMove(0f, -35f)) // exceeds slop -> accumulatedDy = -25f
+        assertEquals(-25f, tracker.accumulatedDy, 0.001f)
+
+        // Reversing direction clears the old upward accumulation instead of canceling slowly
+        assertNull(tracker.onMove(0f, 15f))
+        assertEquals(15f, tracker.accumulatedDy, 0.001f)
+        assertEquals(false, tracker.onMove(0f, 16f))
+        assertEquals(0f, tracker.accumulatedDy, 0.001f)
+    }
+
+    @Test
+    fun applyGestureIntentWorksRegardlessOfScrollability() {
+        val controller = createController()
+        controller.updateScrollMetrics(atTop = true, canScroll = false, canScrollForward = false)
+
+        controller.applyGestureIntent(shouldHide = true)
+        assertTrue(controller.isBarHidden)
+
+        controller.applyGestureIntent(shouldHide = false)
         assertFalse(controller.isBarHidden)
     }
 }

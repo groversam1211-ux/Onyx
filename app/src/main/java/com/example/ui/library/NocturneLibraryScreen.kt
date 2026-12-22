@@ -214,12 +214,15 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -287,7 +290,9 @@ import com.example.ui.components.OnyxOverlayTransition
 import com.example.ui.components.OnyxSwipeAction
 import com.example.ui.components.OnyxSwipeActionRow
 import com.example.ui.components.OnyxSwipeActionTone
+import com.example.ui.components.gestureThresholdDp
 import com.example.ui.components.navIcon
+import com.example.ui.components.onyxAutoHideGestureObserver
 import com.example.ui.components.onyxDockClearanceAboveNavBarDp
 import com.example.ui.components.onyxDockPillHeightDp
 import com.example.ui.components.performSelectionToggleHaptic
@@ -799,6 +804,7 @@ fun NocturneLibraryScreen(
         )
     }
 
+    var dockBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
     val isDockInteractable by remember(navBarMode, navBarSizePreview.isOpen) {
         derivedStateOf {
             val scrollVisible = navBarMode != NavigationBarMode.AUTO_HIDE ||
@@ -807,6 +813,28 @@ fun NocturneLibraryScreen(
             scrollVisible && dockGateAnim.value > 0.6f
         }
     }
+    val autoHideGestureDensity = LocalDensity.current
+    val autoHideGestureThresholdPx = with(autoHideGestureDensity) {
+        globalSettings.navBarScrollSensitivity.gestureThresholdDp().dp.toPx()
+    }
+    val autoHideTouchSlopPx = LocalViewConfiguration.current.touchSlop
+    val isAnyBlockingModalOpen = sortSheetProgressController.isOpen ||
+        showAppThemeModal ||
+        showUrlStreamModal ||
+        showGesturesHubModal ||
+        inspectedVideo != null ||
+        videoToRename != null ||
+        videosToDelete.isNotEmpty() ||
+        pendingPlaylistAddUris != null ||
+        folderForOptionsSheet != null ||
+        inspectedFolder != null ||
+        foldersToDelete.isNotEmpty()
+    val isAutoHideGestureActive = isAutoHideNavMode &&
+        !navBarSizePreview.isOpen &&
+        !isDockBlocked &&
+        !isSettingsSearchOpen &&
+        !topOverflowMenuState.expanded &&
+        !isAnyBlockingModalOpen
 
     val isFabInteractable by remember(navBarMode, navBarSizePreview.isOpen) {
         derivedStateOf {
@@ -1518,11 +1546,15 @@ fun NocturneLibraryScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .then(
-                    if (isAutoHideNavMode && !navBarSizePreview.isOpen) {
-                        Modifier.nestedScroll(autoHideController.nestedScrollConnection)
-                    } else {
-                        Modifier
+                .onyxAutoHideGestureObserver(
+                    controller = autoHideController,
+                    enabled = isAutoHideGestureActive,
+                    thresholdPx = autoHideGestureThresholdPx,
+                    touchSlopPx = autoHideTouchSlopPx,
+                    shouldIgnoreDown = { position ->
+                        !isHiddenNavMode &&
+                            isDockInteractable &&
+                            dockBoundsInRoot.contains(position)
                     }
                 )
                 .then(
@@ -1877,6 +1909,9 @@ fun NocturneLibraryScreen(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .wrapContentSize()
+                    .onGloballyPositioned { coords ->
+                        dockBoundsInRoot = coords.boundsInRoot()
+                    }
                     .graphicsLayer {
                         val scrollHideProgress = if (navBarMode == NavigationBarMode.AUTO_HIDE && !navBarSizePreview.isOpen) {
                             dockHideProgressState.value.coerceIn(0f, 1f)
@@ -4710,18 +4745,7 @@ internal fun OnyxHomeTabContent(
                             val itemPlacementSpec = remember(itemReducedMotion) {
                                 OnyxMotion.itemPlacementSpec(itemReducedMotion)
                             }
-                            val folioBottomPadding = if (
-                                isMiniFolio &&
-                                globalSettings.navBarMode == NavigationBarMode.AUTO_HIDE &&
-                                !isFolderSelectMode
-                            ) {
-                                val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                                val miniNavBarClearance = onyxDockPillHeightDp(
-                                    showLabels = globalSettings.navBarShowLabels,
-                                    heightPercent = globalSettings.navBarHeightPercent
-                                ) + 16.dp + navBarInset
-                                maxOf(folderBottomPadding, miniNavBarClearance)
-                            } else if (isUnboundFolio) {
+                            val folioBottomPadding = if (isUnboundFolio) {
                                 folderBottomPadding + 24.dp
                             } else {
                                 folderBottomPadding

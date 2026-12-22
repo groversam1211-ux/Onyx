@@ -3,6 +3,8 @@ package com.example.ui.components
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
@@ -16,15 +18,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.example.model.NavBarScrollSensitivity
 import com.example.model.NavigationBarMode
 import kotlin.math.abs
+import kotlin.math.sign
 
 /**
  * Computes the next continuous Auto-Hide progress (0f = visible, 1f = hidden) for a direct
@@ -108,6 +114,110 @@ class OnyxAutoHideScrollTracker(
     fun reveal() {
         isVisible = true
         accumulatedDeltaY = 0f
+    }
+}
+
+/**
+ * Responsive gesture-intent trigger distance in dp (applied after touch slop) for Auto-Hide.
+ * Keeps legacy [NavBarScrollSensitivity.thresholdDp] unchanged for nested-scroll unit tests.
+ */
+fun NavBarScrollSensitivity.gestureThresholdDp(): Float = when (this) {
+    NavBarScrollSensitivity.HIGH -> 16f
+    NavBarScrollSensitivity.BALANCED -> 30f
+    NavBarScrollSensitivity.LOW -> 52f
+}
+
+/**
+ * Pure vertical gesture-intent tracker driven by raw touch deltas from a root non-consuming
+ * observer (`PointerEventPass.Initial`). Works identically on scrollable, edge-clamped, and
+ * non-scrollable screens without requiring any scroll delta consumption.
+ */
+class OnyxAutoHideGestureIntentTracker(
+    private val thresholdPx: Float,
+    private val touchSlopPx: Float,
+    private val horizontalDominanceRatio: Float = 1.25f
+) {
+    private var slopAccumulatorX: Float = 0f
+    private var slopAccumulatorY: Float = 0f
+    private var hasExceededSlop: Boolean = false
+    private var rejectedAsHorizontal: Boolean = false
+    var accumulatedDy: Float = 0f
+        private set
+
+    fun reset() {
+        slopAccumulatorX = 0f
+        slopAccumulatorY = 0f
+        hasExceededSlop = false
+        rejectedAsHorizontal = false
+        accumulatedDy = 0f
+    }
+
+    /**
+     * Feeds one pointer movement delta.
+     *
+     * @return `true` to hide the dock (upward swipe), `false` to show (downward swipe),
+     * or `null` if no intent threshold was crossed.
+     */
+    fun onMove(dx: Float, dy: Float): Boolean? {
+        if (rejectedAsHorizontal) return null
+        if (abs(dy) < 0.5f && abs(dx) < 0.5f) return null
+
+        val safeThreshold = thresholdPx.coerceAtLeast(1f)
+        val safeTouchSlop = touchSlopPx.coerceAtLeast(0f)
+
+        if (!hasExceededSlop) {
+            slopAccumulatorX += abs(dx)
+            slopAccumulatorY += dy
+
+            if (slopAccumulatorX >= safeTouchSlop &&
+                abs(slopAccumulatorY) <= slopAccumulatorX * horizontalDominanceRatio
+            ) {
+                rejectedAsHorizontal = true
+                accumulatedDy = 0f
+                return null
+            }
+
+            if (abs(slopAccumulatorY) < safeTouchSlop) {
+                return null
+            }
+
+            if (abs(slopAccumulatorY) <= slopAccumulatorX * horizontalDominanceRatio) {
+                rejectedAsHorizontal = true
+                accumulatedDy = 0f
+                return null
+            }
+
+            hasExceededSlop = true
+            val direction = sign(slopAccumulatorY)
+            val excessY = slopAccumulatorY - (direction * safeTouchSlop)
+            if (excessY == 0f) return null
+            accumulatedDy = excessY
+            return evaluateThreshold(safeThreshold)
+        }
+
+        if (abs(dy) <= abs(dx) * horizontalDominanceRatio) {
+            return null
+        }
+
+        if (accumulatedDy != 0f && sign(dy) != sign(accumulatedDy)) {
+            accumulatedDy = 0f
+        }
+        accumulatedDy += dy
+        return evaluateThreshold(safeThreshold)
+    }
+
+    private fun evaluateThreshold(safeThreshold: Float): Boolean? {
+        return when {
+            accumulatedDy <= -safeThreshold -> {
+                accumulatedDy = 0f
+                true
+            }
+            accumulatedDy >= safeThreshold -> {
+                accumulatedDy = 0f
+                false
+            }
+            else -> null
+        }
     }
 }
 
@@ -331,11 +441,85 @@ class OnyxAutoHideScrollController(
         scrollHolder.canListScrollForward = canScrollForward
     }
 
+    fun applyGestureIntent(shouldHide: Boolean) {
+        if (shouldStayVisible()) {
+            reveal()
+            return
+        }
+        scrollHolder.resetAccumulators()
+        scrollHolder.clearPendingDrag()
+        if (isBarHidden != shouldHide) {
+            isBarHidden = shouldHide
+        }
+    }
+
     fun reveal() {
         scrollHolder.resetAccumulators()
         scrollHolder.clearPendingDrag()
         if (isBarHidden) {
             isBarHidden = false
+        }
+    }
+}
+
+/**
+ * Passive root-level vertical gesture-intent observer for Auto-Hide bottom navigation.
+ * Observes raw pointer movement during [PointerEventPass.Initial] without ever consuming events,
+ * so clicks, lists, sliders, pull-to-refresh, and horizontal swipe actions continue unaffected.
+ */
+@Composable
+fun Modifier.onyxAutoHideGestureObserver(
+    controller: OnyxAutoHideScrollController,
+    enabled: Boolean,
+    thresholdPx: Float,
+    touchSlopPx: Float,
+    shouldIgnoreDown: (Offset) -> Boolean = { false }
+): Modifier {
+    val latestShouldIgnoreDown by rememberUpdatedState(shouldIgnoreDown)
+    return this.pointerInput(enabled, controller, thresholdPx, touchSlopPx) {
+        if (!enabled) return@pointerInput
+        val tracker = OnyxAutoHideGestureIntentTracker(
+            thresholdPx = thresholdPx,
+            touchSlopPx = touchSlopPx
+        )
+        awaitEachGesture {
+            val down = awaitFirstDown(
+                requireUnconsumed = false,
+                pass = PointerEventPass.Initial
+            )
+            if (latestShouldIgnoreDown(down.position)) {
+                return@awaitEachGesture
+            }
+            tracker.reset()
+            var activePointerId = down.id
+            var lastPosition = down.position
+            while (true) {
+                val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                val activeChange = event.changes.firstOrNull { it.id == activePointerId }
+                    ?: event.changes.firstOrNull { it.pressed }?.also { handoff ->
+                        activePointerId = handoff.id
+                        lastPosition = handoff.position
+                        tracker.reset()
+                    }
+                    ?: break
+                if (!activeChange.pressed) {
+                    val fallback = event.changes.firstOrNull { it.pressed }
+                    if (fallback != null) {
+                        activePointerId = fallback.id
+                        lastPosition = fallback.position
+                        tracker.reset()
+                        continue
+                    }
+                    break
+                }
+                val delta = activeChange.position - lastPosition
+                lastPosition = activeChange.position
+                val shouldHide = tracker.onMove(dx = delta.x, dy = delta.y)
+                if (shouldHide != null) {
+                    controller.applyGestureIntent(shouldHide)
+                }
+            }
+            tracker.reset()
         }
     }
 }
@@ -384,58 +568,24 @@ fun rememberOnyxAutoHideScrollController(
     return controller
 }
 
+/**
+ * Retained as a source-compatible no-op. Auto-Hide visibility is now driven solely by the root
+ * non-consuming gesture-intent observer ([onyxAutoHideGestureObserver]), so top-edge and
+ * non-scrollable screens are never forced back open by scroll-state metrics.
+ */
 @Composable
 fun OnyxAutoHideScrollStateSync(
     listState: LazyListState,
     enabled: Boolean = true
-) {
-    val controller = LocalOnyxAutoHideScrollController.current ?: return
-    if (!enabled) return
-    val scrollMetrics by remember(listState) {
-        derivedStateOf {
-            val atTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
-            val canScrollForward = listState.canScrollForward
-            val canScroll = canScrollForward || listState.canScrollBackward
-            Triple(atTop, canScroll, canScrollForward)
-        }
-    }
-    LaunchedEffect(controller, scrollMetrics) {
-        val (atTop, canScroll, canScrollForward) = scrollMetrics
-        controller.updateScrollMetrics(
-            atTop = atTop,
-            canScroll = canScroll,
-            canScrollForward = canScrollForward
-        )
-        if (atTop || !canScroll) {
-            controller.reveal()
-        }
-    }
-}
+) = Unit
 
+/**
+ * Retained as a source-compatible no-op. Auto-Hide visibility is now driven solely by the root
+ * non-consuming gesture-intent observer ([onyxAutoHideGestureObserver]), so top-edge and
+ * non-scrollable screens are never forced back open by scroll-state metrics.
+ */
 @Composable
 fun OnyxAutoHideScrollStateSync(
     gridState: LazyGridState,
     enabled: Boolean = true
-) {
-    val controller = LocalOnyxAutoHideScrollController.current ?: return
-    if (!enabled) return
-    val scrollMetrics by remember(gridState) {
-        derivedStateOf {
-            val atTop = gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0
-            val canScrollForward = gridState.canScrollForward
-            val canScroll = canScrollForward || gridState.canScrollBackward
-            Triple(atTop, canScroll, canScrollForward)
-        }
-    }
-    LaunchedEffect(controller, scrollMetrics) {
-        val (atTop, canScroll, canScrollForward) = scrollMetrics
-        controller.updateScrollMetrics(
-            atTop = atTop,
-            canScroll = canScroll,
-            canScrollForward = canScrollForward
-        )
-        if (atTop || !canScroll) {
-            controller.reveal()
-        }
-    }
-}
+) = Unit
