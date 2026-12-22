@@ -3640,8 +3640,13 @@ fun NocturnePlayerScreen(
             val topStatusIgnoringVisDp = with(layoutDensity) { topStatusIgnoringVisInsets.getTop(layoutDensity).toDp() }
             val topCutoutInsetDp = with(layoutDensity) { topCutoutInsets.getTop(layoutDensity).toDp() }
             val topHudSafeTopDp = maxOf(topStatusInsetDp, topStatusIgnoringVisDp, topCutoutInsetDp)
+            val topControlsPaddingTopDp = if (globalSettings.hideStatusBarInPlayerControls) {
+                maxOf(14.dp, topCutoutInsetDp + 6.dp)
+            } else {
+                topHudSafeTopDp + 8.dp
+            }
             val fallbackTopControlsHeightPx = with(layoutDensity) {
-                (topHudSafeTopDp + if (displaySettings.showQuickShortcutsRibbon) 112.dp else 56.dp).toPx()
+                (topControlsPaddingTopDp + if (displaySettings.showQuickShortcutsRibbon) 104.dp else 48.dp).toPx()
             }
             val cachedOrientationTopHeightPx = if (isLandscape) {
                 landscapeTopControlsHeightPx
@@ -3715,7 +3720,7 @@ fun NocturnePlayerScreen(
                     .padding(
                         start = topHudHorizontalPadDp,
                         end = topHudHorizontalPadDp,
-                        top = topHudSafeTopDp + 8.dp,
+                        top = topControlsPaddingTopDp,
                         bottom = 8.dp
                     )
             ) {
