@@ -103,6 +103,7 @@ import com.example.ui.components.OnyxSwipeActionRow
 import com.example.ui.components.OnyxSwipeActionTone
 import com.example.ui.components.rememberOnyxReducedMotion
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.onyxGlassSurface
 import com.example.ui.theme.LocalOnyxDockBottomClearance
 import com.example.ui.theme.LocalOnyxThemeState
 import com.example.ui.theme.NocturneCoral
@@ -430,9 +431,21 @@ private fun OnyxLibraryHubTopBar(
                 onClick = onBackClick,
                 modifier = Modifier
                     .size(38.dp)
-                    .clip(CircleShape)
-                    .background(onyxTheme.glassElevatedColor)
-                    .border(onyxTheme.dockBorderWidth, onyxTheme.dockBorderColor, CircleShape)
+                    .then(
+                        if (onyxTheme.isPureGlassActive) {
+                            Modifier.onyxGlassSurface(
+                                shape = CircleShape,
+                                theme = onyxTheme,
+                                useLiveBackdropBlur = true,
+                                isElevated = true
+                            )
+                        } else {
+                            Modifier
+                                .clip(CircleShape)
+                                .background(onyxTheme.glassElevatedColor)
+                                .border(onyxTheme.dockBorderWidth, onyxTheme.dockBorderColor, CircleShape)
+                        }
+                    )
                     .testTag("onyx_library_back_button")
             ) {
                 Icon(
@@ -493,9 +506,21 @@ private fun OnyxLibraryCreatePlaylistButton(
             .graphicsLayer {
                 translationX = (1f - eased) * 8.dp.toPx()
             }
-            .clip(CircleShape)
-            .background(fillColor)
-            .border(onyxTheme.dockBorderWidth, borderColor, CircleShape)
+            .then(
+                if (onyxTheme.isPureGlassActive && eased > 0.6f) {
+                    Modifier.onyxGlassSurface(
+                        shape = CircleShape,
+                        theme = onyxTheme,
+                        useLiveBackdropBlur = true,
+                        isElevated = true
+                    )
+                } else {
+                    Modifier
+                        .clip(CircleShape)
+                        .background(fillColor)
+                        .border(onyxTheme.dockBorderWidth, borderColor, CircleShape)
+                }
+            )
             .testTag("onyx_library_create_playlist_button")
     ) {
         Icon(
@@ -531,9 +556,21 @@ private fun OnyxLibrarySegmentedSwitcher(
 
     Box(
         modifier = modifier
-            .clip(outerShape)
-            .background(onyxTheme.glassSurfaceColor)
-            .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, outerShape)
+            .then(
+                if (onyxTheme.isPureGlassActive) {
+                    Modifier.onyxGlassSurface(
+                        shape = outerShape,
+                        theme = onyxTheme,
+                        useLiveBackdropBlur = true,
+                        isElevated = false
+                    )
+                } else {
+                    Modifier
+                        .clip(outerShape)
+                        .background(onyxTheme.glassSurfaceColor)
+                        .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, outerShape)
+                }
+            )
             .padding(4.dp)
     ) {
         Box(
@@ -979,9 +1016,21 @@ private fun OnyxPlaylistCard(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .fillMaxWidth()
-            .clip(cardShape)
-            .background(onyxTheme.glassSurfaceColor)
-            .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, cardShape)
+            .then(
+                if (onyxTheme.isPureGlassActive) {
+                    Modifier.onyxGlassSurface(
+                        shape = cardShape,
+                        theme = onyxTheme,
+                        useLiveBackdropBlur = false,
+                        isElevated = false
+                    )
+                } else {
+                    Modifier
+                        .clip(cardShape)
+                        .background(onyxTheme.glassSurfaceColor)
+                        .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, cardShape)
+                }
+            )
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp)
             .testTag("playlist_card_${resolved.playlist.id}")

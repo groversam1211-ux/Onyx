@@ -333,6 +333,7 @@ import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.contrastContentColor
 import com.example.ui.theme.onyxGlassSurface
+import com.example.ui.theme.onyxPureGlassCanvasBackdrop
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import com.example.ui.toolkit.BackgroundMusicModeScreen
@@ -764,7 +765,7 @@ fun NocturneLibraryScreen(
 
     @OptIn(ExperimentalLayoutApi::class)
     val isImeVisible = WindowInsets.isImeVisible
-    val hasFloatingGlassBottomBar = onyxTheme.glassStyle.hasFloatingGlassBottomBar
+    val hasFloatingGlassBottomBar = onyxTheme.glassStyle.hasFloatingGlassBottomBar || onyxTheme.isPureGlassActive
     val hazeState = remember { HazeState() }
     val navBarBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val usesStaticBottomColumnFrame = navBarMode == NavigationBarMode.FIXED && !hasFloatingGlassBottomBar
@@ -856,6 +857,7 @@ fun NocturneLibraryScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(onyxTheme.canvasBackgroundBrush)
+            .onyxPureGlassCanvasBackdrop(onyxTheme)
             .testTag("nocturne_library_root")
     ) {
         Box(
@@ -3178,9 +3180,21 @@ private fun OnyxCleanHeaderBar(
                     onClick = onBackClick,
                     modifier = Modifier
                         .size(38.dp)
-                        .clip(CircleShape)
-                        .background(onyxTheme.glassElevatedColor)
-                        .border(onyxTheme.dockBorderWidth, onyxTheme.dockBorderColor, CircleShape)
+                        .then(
+                            if (onyxTheme.isPureGlassActive) {
+                                Modifier.onyxGlassSurface(
+                                    shape = CircleShape,
+                                    theme = onyxTheme,
+                                    useLiveBackdropBlur = true,
+                                    isElevated = true
+                                )
+                            } else {
+                                Modifier
+                                    .clip(CircleShape)
+                                    .background(onyxTheme.glassElevatedColor)
+                                    .border(onyxTheme.dockBorderWidth, onyxTheme.dockBorderColor, CircleShape)
+                            }
+                        )
                         .testTag("library_back_button")
                 ) {
                     Icon(
@@ -3220,9 +3234,21 @@ private fun OnyxCleanHeaderBar(
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
-                .clip(CircleShape)
-                .background(onyxTheme.glassElevatedColor)
-                .border(onyxTheme.dockBorderWidth, onyxTheme.dockBorderColor, CircleShape)
+                .then(
+                    if (onyxTheme.isPureGlassActive) {
+                        Modifier.onyxGlassSurface(
+                            shape = CircleShape,
+                            theme = onyxTheme,
+                            useLiveBackdropBlur = true,
+                            isElevated = true
+                        )
+                    } else {
+                        Modifier
+                            .clip(CircleShape)
+                            .background(onyxTheme.glassElevatedColor)
+                            .border(onyxTheme.dockBorderWidth, onyxTheme.dockBorderColor, CircleShape)
+                    }
+                )
                 .padding(
                     horizontal = if (isSingleOverflowButton) 4.dp else 6.dp,
                     vertical = 4.dp
@@ -3516,7 +3542,7 @@ private fun OnyxFloatingResumeFab(
     }
     val playIconTint = if (isLight) Color(0xFF111318) else Color.White
 
-    val isBackdropGlass = onyxTheme.glassStyle.isBackdropGlass
+    val isBackdropGlass = onyxTheme.glassStyle.isBackdropGlass || onyxTheme.isPureGlassActive
 
     Box(
         contentAlignment = Alignment.Center,
@@ -5725,12 +5751,37 @@ private fun OnyxBorderlessFolderRow(
     val isLightTheme = onyxTheme.isLightTheme
     val rowInteractionSource = remember { MutableInteractionSource() }
 
+    val isPureGlass = onyxTheme.isPureGlassActive
+    val pureCardShape = remember { RoundedCornerShape(16.dp) }
+    val pureRimBrush = remember(isPureGlass, isLightTheme, onyxTheme.baseThemeMode) {
+        if (isPureGlass) pureGlassDirectionalRimBrush(onyxTheme) else null
+    }
     Column(modifier = Modifier.fillMaxWidth()) {
+        Box(
+            modifier = if (isPureGlass && pureRimBrush != null) {
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 3.5.dp)
+                    .graphicsLayer { alpha = dimAlphaState.value }
+                    .clip(pureCardShape)
+                    .background(onyxTheme.glassSurfaceColor)
+                    .border(0.85.dp, pureRimBrush, pureCardShape)
+            } else {
+                Modifier.fillMaxWidth()
+            }
+        ) {
+            if (isPureGlass) {
+                PureGlassRowAmbientWash(
+                    video = latestVideo,
+                    isLight = isLightTheme,
+                    modifier = Modifier.matchParentSize()
+                )
+            }
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .graphicsLayer { alpha = dimAlphaState.value }
+                .then(if (isPureGlass) Modifier else Modifier.graphicsLayer { alpha = dimAlphaState.value })
                 .drawBehind {
                     drawInsetRoundedSelectionBackdrop(
                         progress = selectionProgressState.value,
@@ -5751,7 +5802,7 @@ private fun OnyxBorderlessFolderRow(
                         }
                     } else null
                 )
-                .padding(horizontal = 16.dp, vertical = rowVerticalPadding)
+                .padding(horizontal = if (isPureGlass) 12.dp else 16.dp, vertical = rowVerticalPadding)
                 .testTag("folder_row_${folder.bucketId}")
         ) {
             OnyxAnimatedInlineCheckbox(
@@ -5963,8 +6014,9 @@ private fun OnyxBorderlessFolderRow(
                     .graphicsLayer { alpha = 1f - modeProgressState.value.coerceIn(0f, 1f) }
             )
         }
+        }
 
-        if (isTextOnlyCompact) {
+        if (isTextOnlyCompact && !isPureGlass) {
             HorizontalDivider(
                 color = onyxTheme.glassBorderColor.copy(alpha = if (onyxTheme.isLightTheme) 0.55f else 0.35f),
                 thickness = 0.6.dp,
@@ -7142,11 +7194,36 @@ internal fun OnyxBorderlessVideoRow(
     val rowInteractionSource = remember { MutableInteractionSource() }
     val thumbInteractionSource = remember { MutableInteractionSource() }
 
+    val isPureGlass = onyxTheme.isPureGlassActive
+    val pureCardShape = remember { RoundedCornerShape(16.dp) }
+    val pureRimBrush = remember(isPureGlass, isLightTheme, onyxTheme.baseThemeMode) {
+        if (isPureGlass) pureGlassDirectionalRimBrush(onyxTheme) else null
+    }
+    Box(
+        modifier = if (isPureGlass && pureRimBrush != null) {
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 3.5.dp)
+                .graphicsLayer { alpha = dimAlphaState.value }
+                .clip(pureCardShape)
+                .background(onyxTheme.glassSurfaceColor)
+                .border(0.85.dp, pureRimBrush, pureCardShape)
+        } else {
+            Modifier.fillMaxWidth()
+        }
+    ) {
+        if (isPureGlass) {
+            PureGlassRowAmbientWash(
+                video = video,
+                isLight = isLightTheme,
+                modifier = Modifier.matchParentSize()
+            )
+        }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .graphicsLayer { alpha = dimAlphaState.value }
+            .then(if (isPureGlass) Modifier else Modifier.graphicsLayer { alpha = dimAlphaState.value })
             .drawBehind {
                 drawInsetRoundedSelectionBackdrop(
                     progress = selectionProgressState.value,
@@ -7166,7 +7243,7 @@ internal fun OnyxBorderlessVideoRow(
                 }
             )
             .padding(
-                horizontal = 16.dp,
+                horizontal = if (isPureGlass) 12.dp else 16.dp,
                 vertical = rowVerticalPadding
             )
             .testTag("video_row_${video.id}")
@@ -7412,6 +7489,7 @@ internal fun OnyxBorderlessVideoRow(
                 onRemoveFromPlaylist = onRemoveFromPlaylist
             )
         }
+    }
     }
 }
 
@@ -8366,12 +8444,36 @@ private fun OnyxHistoryVideoRow(
     val thumbH = onyxTheme.rowThumbnailHeight
     val thumbW = onyxTheme.rowVideoThumbWidth
 
+    val isPureGlass = onyxTheme.isPureGlassActive
+    val pureCardShape = remember { RoundedCornerShape(16.dp) }
+    val pureRimBrush = remember(isPureGlass, onyxTheme.isLightTheme, onyxTheme.baseThemeMode) {
+        if (isPureGlass) pureGlassDirectionalRimBrush(onyxTheme) else null
+    }
+    Box(
+        modifier = if (isPureGlass && pureRimBrush != null) {
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 3.5.dp)
+                .clip(pureCardShape)
+                .background(onyxTheme.glassSurfaceColor)
+                .border(0.85.dp, pureRimBrush, pureCardShape)
+        } else {
+            Modifier.fillMaxWidth()
+        }
+    ) {
+        if (isPureGlass) {
+            PureGlassRowAmbientWash(
+                video = video,
+                isLight = onyxTheme.isLightTheme,
+                modifier = Modifier.matchParentSize()
+            )
+        }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = onyxTheme.rowVerticalPadding)
+            .padding(horizontal = if (isPureGlass) 12.dp else 16.dp, vertical = onyxTheme.rowVerticalPadding)
     ) {
         Box(
             modifier = Modifier
@@ -8549,6 +8651,7 @@ private fun OnyxHistoryVideoRow(
             }
         }
     }
+    }
 }
 
 // ============================================================================
@@ -8659,10 +8762,20 @@ private fun OnyxSearchTabContent(
                     modifier = Modifier
                         .clip(CircleShape)
                         .background(if (selected) OnyxActivePill else onyxTheme.glassSurfaceColor)
-                        .border(
-                            width = onyxTheme.glassBorderWidth,
-                            color = if (selected) onyxTheme.accentColor else onyxTheme.glassBorderColor,
-                            shape = CircleShape
+                        .then(
+                            if (onyxTheme.isPureGlassActive && !selected) {
+                                Modifier.border(
+                                    width = 0.85.dp,
+                                    brush = pureGlassDirectionalRimBrush(onyxTheme),
+                                    shape = CircleShape
+                                )
+                            } else {
+                                Modifier.border(
+                                    width = onyxTheme.glassBorderWidth,
+                                    color = if (selected) onyxTheme.accentColor else onyxTheme.glassBorderColor,
+                                    shape = CircleShape
+                                )
+                            }
                         )
                         .clickable { onPillToggle(pill) }
                         .padding(horizontal = 14.dp, vertical = 7.dp)

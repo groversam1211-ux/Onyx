@@ -798,15 +798,28 @@ fun OnyxGlassPocketFolderCard(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .onyxGlassSurface(
-                    shape = pocketLipShape,
-                    theme = onyxTheme,
-                    useLiveBackdropBlur = false
-                )
-                .border(
-                    width = 0.85.dp,
-                    color = basePocketSleeveBorderColor,
-                    shape = pocketLipShape
+                .then(
+                    if (onyxTheme.isPureGlassActive) {
+                        Modifier
+                            .clip(pocketLipShape)
+                            .border(
+                                width = 1.dp,
+                                brush = pureGlassDirectionalRimBrush(onyxTheme),
+                                shape = pocketLipShape
+                            )
+                    } else {
+                        Modifier
+                            .onyxGlassSurface(
+                                shape = pocketLipShape,
+                                theme = onyxTheme,
+                                useLiveBackdropBlur = false
+                            )
+                            .border(
+                                width = 0.85.dp,
+                                color = basePocketSleeveBorderColor,
+                                shape = pocketLipShape
+                            )
+                    }
                 )
                 .drawWithCache {
                     val topCornerPx = 14.dp.toPx()
@@ -837,13 +850,26 @@ fun OnyxGlassPocketFolderCard(
                     }
                 }
         ) {
+            if (onyxTheme.isPureGlassActive) {
+                PureGlassBlurredThumbnailLayer(
+                    video = frontVideo,
+                    fallbackTint = if (onyxTheme.isLightTheme) Color(0xFFEEF3FA) else Color(0xFF0B0E14),
+                    modifier = Modifier.matchParentSize()
+                )
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(pureGlassFrostedVeilBrush(onyxTheme))
+                )
+            }
+
             // Luminous top-edge specular lip highlight
             Box(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
                     .height(1.1.dp)
-                    .background(lipHighlightBrush)
+                    .background(if (onyxTheme.isPureGlassActive) pureGlassTopLipBrush(onyxTheme) else lipHighlightBrush)
             )
 
             Column(

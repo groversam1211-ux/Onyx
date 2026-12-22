@@ -667,12 +667,24 @@ fun OnyxSortAndViewBottomSheet(
                         val closedOffset = (1f - open) * h
                         translationY = (closedOffset + readDragOffsetPx()).coerceAtLeast(-24f)
                     }
-                    .clip(SortSheetShape)
-                    .background(onyxTheme.modalSurfaceColor)
-                    .border(
-                        width = 0.75.dp,
-                        color = onyxTheme.glassBorderColor.copy(alpha = 0.55f),
-                        shape = SortSheetShape
+                    .then(
+                        if (onyxTheme.isPureGlassActive) {
+                            Modifier.onyxGlassSurface(
+                                shape = SortSheetShape,
+                                theme = onyxTheme,
+                                useLiveBackdropBlur = true,
+                                isModal = true
+                            )
+                        } else {
+                            Modifier
+                                .clip(SortSheetShape)
+                                .background(onyxTheme.modalSurfaceColor)
+                                .border(
+                                    width = 0.75.dp,
+                                    color = onyxTheme.glassBorderColor.copy(alpha = 0.55f),
+                                    shape = SortSheetShape
+                                )
+                        }
                     )
                     .navigationBarsPadding()
                     .testTag("onyx_sort_view_sheet")
@@ -2142,12 +2154,24 @@ fun UrlStreamDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 420.dp)
-                .clip(RoundedCornerShape(24.dp))
-                .background(if (isLight) onyxTheme.modalSurfaceColor else Color(0xF5161618))
-                .border(
-                    width = if (isLight) onyxTheme.glassBorderWidth else 0.8.dp,
-                    color = if (isLight) onyxTheme.glassBorderColor else OnyxBorder,
-                    shape = RoundedCornerShape(24.dp)
+                .then(
+                    if (onyxTheme.isPureGlassActive) {
+                        Modifier.onyxGlassSurface(
+                            shape = RoundedCornerShape(24.dp),
+                            theme = onyxTheme,
+                            useLiveBackdropBlur = true,
+                            isModal = true
+                        )
+                    } else {
+                        Modifier
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(if (isLight) onyxTheme.modalSurfaceColor else Color(0xF5161618))
+                            .border(
+                                width = if (isLight) onyxTheme.glassBorderWidth else 0.8.dp,
+                                color = if (isLight) onyxTheme.glassBorderColor else OnyxBorder,
+                                shape = RoundedCornerShape(24.dp)
+                            )
+                    }
                 )
                 .padding(22.dp)
         ) {

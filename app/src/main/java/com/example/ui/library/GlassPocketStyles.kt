@@ -1,6 +1,7 @@
 package com.example.ui.library
 
 import android.graphics.Bitmap
+import android.os.Build
 import android.util.LruCache
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
@@ -41,6 +42,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
@@ -131,6 +134,277 @@ private object PocketColorBleedCache {
             scaled.asImageBitmap()
         }.getOrNull()
     }
+
+    private val avgColorCache = LruCache<String, Int>(128)
+
+    fun getAvgColor(key: String): Color? {
+        val packed = synchronized(avgColorCache) { avgColorCache.get(key) } ?: return null
+        return Color(packed)
+    }
+
+    fun computeAndCacheAvgColor(key: String, bleed: ImageBitmap): Color? {
+        return runCatching {
+            val bmp = bleed.asAndroidBitmap()
+            if (bmp.isRecycled || bmp.width <= 0 || bmp.height <= 0) return null
+            var r = 0L
+            var g = 0L
+            var b = 0L
+            var count = 0L
+            for (y in 0 until bmp.height) {
+                for (x in 0 until bmp.width) {
+                    val px = bmp.getPixel(x, y)
+                    r += android.graphics.Color.red(px)
+                    g += android.graphics.Color.green(px)
+                    b += android.graphics.Color.blue(px)
+                    count++
+                }
+            }
+            if (count == 0L) return null
+            val packed = android.graphics.Color.rgb(
+                (r / count).toInt().coerceIn(0, 255),
+                (g / count).toInt().coerceIn(0, 255),
+                (b / count).toInt().coerceIn(0, 255)
+            )
+            synchronized(avgColorCache) { avgColorCache.put(key, packed) }
+            Color(packed)
+        }.getOrNull()
+    }
+}
+
+internal fun pureGlassFrostedVeilBrush(onyxTheme: OnyxThemeState): Brush {
+    val isLight = onyxTheme.isLightTheme
+    val isAmoled = onyxTheme.baseThemeMode == AppBaseThemeMode.AMOLED
+    return when {
+        isLight -> Brush.verticalGradient(
+            0.00f to Color(0xFFF8FAFF).copy(alpha = 0.64f),
+            0.55f to Color(0xFFF8FAFF).copy(alpha = 0.68f),
+            1.00f to Color(0xFFF8FAFF).copy(alpha = 0.72f)
+        )
+        isAmoled -> Brush.verticalGradient(
+            0.00f to Color(0xFF08090C).copy(alpha = 0.58f),
+            0.55f to Color(0xFF08090C).copy(alpha = 0.62f),
+            1.00f to Color(0xFF08090C).copy(alpha = 0.66f)
+        )
+        else -> Brush.verticalGradient(
+            0.00f to Color(0xFF0D1017).copy(alpha = 0.56f),
+            0.55f to Color(0xFF0D1017).copy(alpha = 0.60f),
+            1.00f to Color(0xFF0D1017).copy(alpha = 0.64f)
+        )
+    }
+}
+
+internal fun pureGlassDirectionalRimBrush(onyxTheme: OnyxThemeState): Brush {
+    val isLight = onyxTheme.isLightTheme
+    val isAmoled = onyxTheme.baseThemeMode == AppBaseThemeMode.AMOLED
+    return when {
+        isLight -> Brush.linearGradient(
+            0.00f to Color.White.copy(alpha = 0.85f),
+            0.48f to Color(0xFF1B2433).copy(alpha = 0.14f),
+            1.00f to Color(0xFF1B2433).copy(alpha = 0.22f)
+        )
+        isAmoled -> Brush.linearGradient(
+            0.00f to Color.White.copy(alpha = 0.26f),
+            0.48f to Color.White.copy(alpha = 0.06f),
+            1.00f to Color.White.copy(alpha = 0.16f)
+        )
+        else -> Brush.linearGradient(
+            0.00f to Color.White.copy(alpha = 0.30f),
+            0.48f to Color.White.copy(alpha = 0.08f),
+            1.00f to Color.White.copy(alpha = 0.18f)
+        )
+    }
+}
+
+internal fun pureGlassTopLipBrush(onyxTheme: OnyxThemeState): Brush {
+    val isLight = onyxTheme.isLightTheme
+    val isAmoled = onyxTheme.baseThemeMode == AppBaseThemeMode.AMOLED
+    return when {
+        isLight -> Brush.horizontalGradient(
+            0.00f to Color.Transparent,
+            0.16f to Color.White.copy(alpha = 0.72f),
+            0.50f to Color.White.copy(alpha = 0.88f),
+            0.84f to Color.White.copy(alpha = 0.72f),
+            1.00f to Color.Transparent
+        )
+        isAmoled -> Brush.horizontalGradient(
+            0.00f to Color.Transparent,
+            0.16f to Color.White.copy(alpha = 0.18f),
+            0.50f to Color.White.copy(alpha = 0.28f),
+            0.84f to Color.White.copy(alpha = 0.18f),
+            1.00f to Color.Transparent
+        )
+        else -> Brush.horizontalGradient(
+            0.00f to Color.Transparent,
+            0.16f to Color.White.copy(alpha = 0.22f),
+            0.50f to Color.White.copy(alpha = 0.34f),
+            0.84f to Color.White.copy(alpha = 0.22f),
+            1.00f to Color.Transparent
+        )
+    }
+}
+
+/**
+ * Pure Glass blurred own-thumbnail bleed-through layer.
+ * Uses GPU [Modifier.blur] (`RenderEffect`) on Android 12+ (API 31+) with slight overscale so
+ * edges stay solid inside the clipped pocket contour, backed by [PocketColorBleedCache] for
+ * instant cold-frame continuity and smooth API < 31 fallback.
+ */
+@Composable
+internal fun PureGlassBlurredThumbnailLayer(
+    video: VideoItem?,
+    fallbackTint: Color,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val thumbKey = remember(
+        video?.uriString,
+        video?.path,
+        video?.sizeBytes,
+        video?.dateModifiedSec
+    ) {
+        video?.let { OnyxThumbnailLoader.thumbKeyFor(it, 320, 180) }
+    }
+    val syncBleed = remember(thumbKey) {
+        thumbKey?.let { PocketColorBleedCache.get(it) }
+    }
+    val bleedBitmap: ImageBitmap? = if (syncBleed != null) {
+        syncBleed
+    } else {
+        var loadedBleed by remember(thumbKey) { mutableStateOf<ImageBitmap?>(null) }
+        if (video != null && thumbKey != null && loadedBleed == null) {
+            LaunchedEffect(thumbKey) {
+                val cachedBleed = PocketColorBleedCache.get(thumbKey)
+                if (cachedBleed != null) {
+                    loadedBleed = cachedBleed
+                    return@LaunchedEffect
+                }
+                val src = OnyxThumbnailLoader.getFromRamCache(thumbKey, isVault = false)
+                    ?: OnyxThumbnailLoader.loadThumbnail(
+                        context = context,
+                        video = video,
+                        widthPx = 320,
+                        heightPx = 180,
+                        isVault = false
+                    )
+                if (src != null) {
+                    val tiny = withContext(Dispatchers.Default) {
+                        PocketColorBleedCache.downsample(src)?.also {
+                            PocketColorBleedCache.computeAndCacheAvgColor(thumbKey, it)
+                        }
+                    }
+                    if (tiny != null) {
+                        PocketColorBleedCache.put(thumbKey, tiny)
+                        loadedBleed = tiny
+                    }
+                }
+            }
+        }
+        loadedBleed
+    }
+
+    Box(modifier = modifier.background(fallbackTint)) {
+        if (bleedBitmap != null) {
+            Image(
+                bitmap = bleedBitmap,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                filterQuality = FilterQuality.Medium,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = 1.18f
+                        scaleY = 1.18f
+                    }
+            )
+        }
+        if (video != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            VideoAsyncThumbnail(
+                video = video,
+                targetWidthPx = 320,
+                targetHeightPx = 180,
+                animateFadeIn = false,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = 1.18f
+                        scaleY = 1.18f
+                    }
+                    .blur(radius = 24.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle)
+            )
+        }
+    }
+}
+
+/**
+ * Lightweight feathered thumbnail-derived ambient color wash for Pure Glass list rows.
+ * Reuses [PocketColorBleedCache] without creating offscreen compositing buffers so 120Hz scrolling
+ * stays completely flat and jank-free.
+ */
+@Composable
+internal fun PureGlassRowAmbientWash(
+    video: VideoItem?,
+    isLight: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val thumbKey = remember(
+        video?.uriString,
+        video?.path,
+        video?.sizeBytes,
+        video?.dateModifiedSec
+    ) {
+        video?.let { OnyxThumbnailLoader.thumbKeyFor(it, 320, 180) }
+    }
+    var avgColor by remember(thumbKey) {
+        mutableStateOf<Color?>(thumbKey?.let { PocketColorBleedCache.getAvgColor(it) })
+    }
+    if (video != null && thumbKey != null && avgColor == null) {
+        LaunchedEffect(thumbKey) {
+            PocketColorBleedCache.getAvgColor(thumbKey)?.let {
+                avgColor = it
+                return@LaunchedEffect
+            }
+            val cachedBleed = PocketColorBleedCache.get(thumbKey)
+            val resolvedColor = if (cachedBleed != null) {
+                withContext(Dispatchers.Default) {
+                    PocketColorBleedCache.computeAndCacheAvgColor(thumbKey, cachedBleed)
+                }
+            } else {
+                val src = OnyxThumbnailLoader.getFromRamCache(thumbKey, isVault = false)
+                    ?: OnyxThumbnailLoader.loadThumbnail(
+                        context = context,
+                        video = video,
+                        widthPx = 320,
+                        heightPx = 180,
+                        isVault = false
+                    )
+                if (src != null) {
+                    withContext(Dispatchers.Default) {
+                        val tiny = PocketColorBleedCache.downsample(src)
+                        if (tiny != null) {
+                            PocketColorBleedCache.put(thumbKey, tiny)
+                            PocketColorBleedCache.computeAndCacheAvgColor(thumbKey, tiny)
+                        } else null
+                    }
+                } else null
+            }
+            if (resolvedColor != null) {
+                avgColor = resolvedColor
+            }
+        }
+    }
+
+    val tint = avgColor ?: return
+    val peakAlpha = if (isLight) 0.14f else 0.19f
+    val washBrush = remember(tint, peakAlpha) {
+        Brush.horizontalGradient(
+            0.00f to tint.copy(alpha = peakAlpha),
+            0.42f to tint.copy(alpha = peakAlpha * 0.42f),
+            0.78f to Color.Transparent,
+            1.00f to Color.Transparent
+        )
+    }
+    Box(modifier = modifier.background(washBrush))
 }
 
 private val FrostedPouchShape = RoundedCornerShape(20.dp)
@@ -191,7 +465,63 @@ private fun resolveFrostedPocketThemeSpec(onyxTheme: OnyxThemeState): FrostedPoc
     val isLight = onyxTheme.isLightTheme
     val isWireframe = palette.isWireframe
     val isAmoled = onyxTheme.baseThemeMode == AppBaseThemeMode.AMOLED
+    val isPureGlass = onyxTheme.isPureGlassActive
     val accent = onyxTheme.accentColor
+
+    if (isPureGlass) {
+        return if (isLight) {
+            FrostedPocketThemeSpec(
+                frostScrimBrush = pureGlassFrostedVeilBrush(onyxTheme),
+                specularBorderBrush = pureGlassDirectionalRimBrush(onyxTheme),
+                topLipHighlightBrush = pureGlassTopLipBrush(onyxTheme),
+                topLipRimBrush = Brush.verticalGradient(
+                    0.00f to Color.White.copy(alpha = 0.85f),
+                    0.16f to Color.White.copy(alpha = 0.35f),
+                    0.34f to Color.Transparent
+                ),
+                ambientFallbackBrush = Brush.verticalGradient(
+                    0.00f to lerp(Color(0xFFF0F4FA), accent, 0.12f).copy(alpha = 0.45f),
+                    0.70f to Color.Transparent
+                ),
+                bleedAlpha = 0.55f,
+                backplateFill = Color(0xFFE7EDF6),
+                backplateBorderColor = Color(0xFF1B2433).copy(alpha = 0.20f),
+                pocketMouthShadowBrush = Brush.verticalGradient(
+                    0.00f to Color.Transparent,
+                    1.00f to Color.Black.copy(alpha = 0.10f)
+                ),
+                titleColor = Color(0xFF111318),
+                subtitleColor = Color(0xFF475061),
+                cardRimHighlight = Color.White.copy(alpha = 0.85f)
+            )
+        } else {
+            val backTint = if (isAmoled) Color(0xFF0A0D12) else Color(0xFF111724)
+            FrostedPocketThemeSpec(
+                frostScrimBrush = pureGlassFrostedVeilBrush(onyxTheme),
+                specularBorderBrush = pureGlassDirectionalRimBrush(onyxTheme),
+                topLipHighlightBrush = pureGlassTopLipBrush(onyxTheme),
+                topLipRimBrush = Brush.verticalGradient(
+                    0.00f to Color.White.copy(alpha = if (isAmoled) 0.28f else 0.34f),
+                    0.16f to Color.White.copy(alpha = 0.10f),
+                    0.34f to Color.Transparent
+                ),
+                ambientFallbackBrush = Brush.verticalGradient(
+                    0.00f to lerp(backTint, accent, 0.18f).copy(alpha = 0.48f),
+                    0.70f to Color.Transparent
+                ),
+                bleedAlpha = 0.62f,
+                backplateFill = backTint,
+                backplateBorderColor = Color.White.copy(alpha = if (isAmoled) 0.18f else 0.22f),
+                pocketMouthShadowBrush = Brush.verticalGradient(
+                    0.00f to Color.Transparent,
+                    1.00f to Color.Black.copy(alpha = 0.32f)
+                ),
+                titleColor = Color(0xFFF6F7FB),
+                subtitleColor = Color(0xFFBFC7D6),
+                cardRimHighlight = Color.White.copy(alpha = 0.36f)
+            )
+        }
+    }
 
     return if (isLight) {
         val milkyBase = onyxTheme.modalSurfaceColor.copy(alpha = 1f)
@@ -493,7 +823,8 @@ internal fun FrostedPocketFolderCard(
         onyxTheme.baseThemeMode,
         onyxTheme.accentColor,
         onyxTheme.modalSurfaceColor,
-        onyxTheme.appThemePalette
+        onyxTheme.appThemePalette,
+        onyxTheme.isPureGlassActive
     ) {
         resolveFrostedPocketThemeSpec(onyxTheme)
     }
@@ -662,11 +993,24 @@ internal fun FrostedPocketFolderCard(
                     }
                 }
         ) {
-            PocketAmbientColorBleedLayer(
-                video = frontVideo,
-                spec = frostSpec,
-                modifier = Modifier.fillMaxSize()
-            )
+            if (onyxTheme.isPureGlassActive) {
+                PureGlassBlurredThumbnailLayer(
+                    video = frontVideo,
+                    fallbackTint = if (onyxTheme.isLightTheme) Color(0xFFEEF3FA) else Color(0xFF0B0E14),
+                    modifier = Modifier.fillMaxSize()
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(frostSpec.frostScrimBrush)
+                )
+            } else {
+                PocketAmbientColorBleedLayer(
+                    video = frontVideo,
+                    spec = frostSpec,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
 
             // Crisp luminous top-edge specular lip highlight
             Box(
@@ -913,7 +1257,59 @@ private fun resolveTabbedInterlockThemeSpec(onyxTheme: OnyxThemeState): TabbedIn
     val isLight = onyxTheme.isLightTheme
     val isWireframe = palette.isWireframe
     val isAmoled = onyxTheme.baseThemeMode == AppBaseThemeMode.AMOLED
+    val isPureGlass = onyxTheme.isPureGlassActive
     val accent = onyxTheme.accentColor
+
+    if (isPureGlass) {
+        return if (isLight) {
+            TabbedInterlockThemeSpec(
+                backBaseColor = Color(0xFFE7EDF6),
+                backWashOverlay = Brush.verticalGradient(
+                    0.00f to Color(0xFFF8FAFF).copy(alpha = 0.56f),
+                    1.00f to Color(0xFFEBF0F8).copy(alpha = 0.64f)
+                ),
+                backRimColor = Color(0xFF1B2433).copy(alpha = 0.22f),
+                frontFrostScrim = pureGlassFrostedVeilBrush(onyxTheme),
+                frontGlowFallback = Brush.verticalGradient(
+                    0.35f to lerp(Color(0xFFEEF3FA), accent, 0.14f).copy(alpha = 0.45f),
+                    1.00f to Color.Transparent
+                ),
+                lipSpecularBrush = pureGlassTopLipBrush(onyxTheme),
+                innerLipFrostGlowColor = Color.White.copy(alpha = 0.40f),
+                mouthInnerShadowColor = Color.Black.copy(alpha = 0.08f),
+                folderDropShadowColor = Color.Black.copy(alpha = 0.14f),
+                titleColor = Color(0xFF111318),
+                subtitleColor = Color(0xFF475061),
+                cardEdgeStrokeColor = Color.White.copy(alpha = 0.88f),
+                cardBackEdgeStrokeColor = Color.White.copy(alpha = 0.66f),
+                cardShadowColor = Color.Black.copy(alpha = 0.18f)
+            )
+        } else {
+            val baseDark = if (isAmoled) Color(0xFF0A0D12) else Color(0xFF111724)
+            TabbedInterlockThemeSpec(
+                backBaseColor = baseDark,
+                backWashOverlay = Brush.verticalGradient(
+                    0.00f to baseDark.copy(alpha = 0.52f),
+                    1.00f to baseDark.copy(alpha = 0.62f)
+                ),
+                backRimColor = Color.White.copy(alpha = if (isAmoled) 0.18f else 0.24f),
+                frontFrostScrim = pureGlassFrostedVeilBrush(onyxTheme),
+                frontGlowFallback = Brush.verticalGradient(
+                    0.35f to lerp(baseDark, accent, 0.18f).copy(alpha = 0.44f),
+                    1.00f to Color.Transparent
+                ),
+                lipSpecularBrush = pureGlassTopLipBrush(onyxTheme),
+                innerLipFrostGlowColor = Color.White.copy(alpha = 0.14f),
+                mouthInnerShadowColor = Color.Black.copy(alpha = 0.26f),
+                folderDropShadowColor = Color.Black.copy(alpha = 0.46f),
+                titleColor = Color(0xFFF6F7FB),
+                subtitleColor = Color(0xFFBFC7D6),
+                cardEdgeStrokeColor = Color.White.copy(alpha = 0.46f),
+                cardBackEdgeStrokeColor = Color.White.copy(alpha = 0.28f),
+                cardShadowColor = Color.Black.copy(alpha = 0.42f)
+            )
+        }
+    }
 
     return if (isLight) {
         val milkyBase = onyxTheme.modalSurfaceColor.copy(alpha = 1f)
@@ -1414,7 +1810,8 @@ internal fun TabbedPocketFolderCard(
         onyxTheme.baseThemeMode,
         onyxTheme.accentColor,
         onyxTheme.modalSurfaceColor,
-        onyxTheme.appThemePalette
+        onyxTheme.appThemePalette,
+        onyxTheme.isPureGlassActive
     ) {
         resolveTabbedInterlockThemeSpec(onyxTheme)
     }
@@ -1581,19 +1978,27 @@ internal fun TabbedPocketFolderCard(
                     .fillMaxSize()
                     .clip(frontFlapShape)
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(tabSpec.frontGlowFallback)
-                )
-                if (glowBitmap != null) {
-                    Image(
-                        bitmap = glowBitmap,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        filterQuality = FilterQuality.Medium,
+                if (onyxTheme.isPureGlassActive) {
+                    PureGlassBlurredThumbnailLayer(
+                        video = frontVideo,
+                        fallbackTint = if (onyxTheme.isLightTheme) Color(0xFFEEF3FA) else Color(0xFF0B0E14),
                         modifier = Modifier.fillMaxSize()
                     )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(tabSpec.frontGlowFallback)
+                    )
+                    if (glowBitmap != null) {
+                        Image(
+                            bitmap = glowBitmap,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            filterQuality = FilterQuality.Medium,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                 }
 
                 // Luminous translucent frosted scrim (starts at S-curve lip ~0.375f, thickens only behind text)
@@ -1755,7 +2160,71 @@ private fun resolveSleeveThemeSpec(onyxTheme: OnyxThemeState): SleeveThemeSpec {
     val isLight = onyxTheme.isLightTheme
     val isWireframe = palette.isWireframe
     val isAmoled = onyxTheme.baseThemeMode == AppBaseThemeMode.AMOLED
+    val isPureGlass = onyxTheme.isPureGlassActive
     val accent = onyxTheme.accentColor
+
+    if (isPureGlass) {
+        return if (isLight) {
+            SleeveThemeSpec(
+                frostBaseColor = Color(0xFFEBF0F8),
+                frostGlowFallback = Brush.horizontalGradient(
+                    0.00f to Color(0xFFF8FAFF).copy(alpha = 0.72f),
+                    1.00f to lerp(Color(0xFFEEF3FA), accent, 0.14f).copy(alpha = 0.45f)
+                ),
+                frostScrim = pureGlassFrostedVeilBrush(onyxTheme),
+                outerBorderColor = Color(0xFF1B2433).copy(alpha = 0.20f),
+                rightLipSpecularBrush = Brush.verticalGradient(
+                    0.00f to Color.White.copy(alpha = 0.56f),
+                    0.24f to Color.White.copy(alpha = 0.85f),
+                    0.50f to Color.White.copy(alpha = 0.90f),
+                    0.76f to Color.White.copy(alpha = 0.85f),
+                    1.00f to Color.White.copy(alpha = 0.52f)
+                ),
+                rightInnerGlowBrush = Brush.horizontalGradient(
+                    0.00f to Color.Transparent,
+                    1.00f to Color.White.copy(alpha = 0.32f)
+                ),
+                sleeveShadowColor = Color.Black.copy(alpha = 0.14f),
+                cardEdgeStrokeColor = Color.White.copy(alpha = 0.88f),
+                cardBackEdgeStrokeColor = Color.White.copy(alpha = 0.64f),
+                cardShadowColor = Color.Black.copy(alpha = 0.18f),
+                placeholderFillMid = Color(0xFFDDE4EF),
+                placeholderFillFar = Color(0xFFD2DAE7),
+                titleColor = Color(0xFF111318),
+                subtitleColor = Color(0xFF475061)
+            )
+        } else {
+            val baseDark = if (isAmoled) Color(0xFF08090C) else Color(0xFF0D1017)
+            SleeveThemeSpec(
+                frostBaseColor = baseDark,
+                frostGlowFallback = Brush.horizontalGradient(
+                    0.00f to baseDark.copy(alpha = 0.66f),
+                    1.00f to lerp(baseDark, accent, 0.18f).copy(alpha = 0.42f)
+                ),
+                frostScrim = pureGlassFrostedVeilBrush(onyxTheme),
+                outerBorderColor = Color.White.copy(alpha = if (isAmoled) 0.20f else 0.24f),
+                rightLipSpecularBrush = Brush.verticalGradient(
+                    0.00f to Color.White.copy(alpha = 0.12f),
+                    0.24f to Color.White.copy(alpha = if (isAmoled) 0.26f else 0.32f),
+                    0.50f to Color.White.copy(alpha = if (isAmoled) 0.30f else 0.36f),
+                    0.76f to Color.White.copy(alpha = if (isAmoled) 0.26f else 0.32f),
+                    1.00f to Color.White.copy(alpha = 0.12f)
+                ),
+                rightInnerGlowBrush = Brush.horizontalGradient(
+                    0.00f to Color.Transparent,
+                    1.00f to Color.White.copy(alpha = 0.12f)
+                ),
+                sleeveShadowColor = Color.Black.copy(alpha = 0.46f),
+                cardEdgeStrokeColor = Color.White.copy(alpha = 0.46f),
+                cardBackEdgeStrokeColor = Color.White.copy(alpha = 0.28f),
+                cardShadowColor = Color.Black.copy(alpha = 0.42f),
+                placeholderFillMid = if (isAmoled) Color(0xFF141821) else Color(0xFF1B2231),
+                placeholderFillFar = if (isAmoled) Color(0xFF0F1219) else Color(0xFF151B27),
+                titleColor = Color(0xFFF6F7FB),
+                subtitleColor = Color(0xFFBFC7D6)
+            )
+        }
+    }
 
     return if (isLight) {
         val milkyBase = onyxTheme.modalSurfaceColor.copy(alpha = 1f)
@@ -1986,7 +2455,8 @@ private fun SleevePocketFolderCardContent(
         onyxTheme.baseThemeMode,
         onyxTheme.accentColor,
         onyxTheme.modalSurfaceColor,
-        onyxTheme.appThemePalette
+        onyxTheme.appThemePalette,
+        onyxTheme.isPureGlassActive
     ) {
         resolveSleeveThemeSpec(onyxTheme)
     }
@@ -2148,6 +2618,145 @@ private fun SleevePocketFolderCardContent(
                 }
         )
 
+        // Foreground frosted left slipcase
+        if (onyxTheme.isPureGlassActive) {
+            val sleeveShape = remember {
+                RoundedCornerShape(
+                    topStart = 18.dp,
+                    bottomStart = 18.dp,
+                    topEnd = 12.dp,
+                    bottomEnd = 12.dp
+                )
+            }
+            val pureRimBrush = remember(onyxTheme.isLightTheme, onyxTheme.baseThemeMode) {
+                pureGlassDirectionalRimBrush(onyxTheme)
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .fillMaxWidth(0.76f)
+                    .fillMaxHeight()
+                    .clip(sleeveShape)
+            ) {
+                PureGlassBlurredThumbnailLayer(
+                    video = frontVideo,
+                    fallbackTint = sleeveSpec.frostBaseColor,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(sleeveSpec.frostScrim)
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(pureGlassTopLipBrush(onyxTheme))
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .fillMaxHeight()
+                        .width(1.dp)
+                        .background(sleeveSpec.rightLipSpecularBrush)
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .border(1.dp, pureRimBrush, sleeveShape)
+                        .drawWithCache {
+                            val leftRadius = CornerRadius(18.dp.toPx(), 18.dp.toPx())
+                            val rightRadius = CornerRadius(12.dp.toPx(), 12.dp.toPx())
+                            val sleevePath = Path().apply {
+                                addRoundRect(
+                                    RoundRect(
+                                        left = 0f,
+                                        top = 0f,
+                                        right = size.width,
+                                        bottom = size.height,
+                                        topLeftCornerRadius = leftRadius,
+                                        bottomLeftCornerRadius = leftRadius,
+                                        topRightCornerRadius = rightRadius,
+                                        bottomRightCornerRadius = rightRadius
+                                    )
+                                )
+                            }
+                            val selectedStroke = Stroke(width = 1.8.dp.toPx())
+                            onDrawBehind {
+                                val p = selectionProgressState.value
+                                if (p > 0.001f) {
+                                    drawPath(sleevePath, color = accentColor.copy(alpha = p), style = selectedStroke)
+                                }
+                            }
+                        }
+                )
+                OnyxFolderOverlayCheckbox(
+                    visible = isMultiSelectMode,
+                    isSelected = isSelected,
+                    contentDescription = "Select Folder",
+                    accentColor = accentColor,
+                    compact = false,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(top = 8.dp, start = 8.dp)
+                )
+
+                if (showNew || showLast) {
+                    FolioCompactStatusPills(
+                        showNew = showNew,
+                        showLast = showLast,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 8.dp, end = 8.dp)
+                    )
+                }
+
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 10.dp, bottom = 12.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = name,
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.5.sp,
+                            lineHeight = 17.sp,
+                            color = sleeveSpec.titleColor,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (isPinned) {
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(
+                                imageVector = OnyxPinTopIcon,
+                                contentDescription = "Pinned",
+                                tint = sleeveSpec.subtitleColor.copy(alpha = 0.85f),
+                                modifier = Modifier.size(12.dp)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(2.5.dp))
+                    Text(
+                        text = subtitleText,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 10.5.sp,
+                        color = sleeveSpec.subtitleColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        } else {
         // Foreground frosted left slipcase drawn directly with GPU drawPath + ShaderBrush(ImageShader)
         Box(
             modifier = Modifier
@@ -2275,6 +2884,7 @@ private fun SleevePocketFolderCardContent(
                     modifier = Modifier.fillMaxWidth()
                 )
             }
+        }
         }
     }
 }
