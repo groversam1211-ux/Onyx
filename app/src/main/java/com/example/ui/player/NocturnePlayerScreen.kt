@@ -1940,6 +1940,7 @@ fun NocturnePlayerScreen(
         isToolsMenuOpen,
         activeRightDrawer,
         isVaultLockedOverPlayer,
+        globalSettings.hideStatusBarInPlayerControls,
         view
     ) {
         if (!isHudVisible) {
@@ -1984,6 +1985,9 @@ fun NocturnePlayerScreen(
             if (isAudioMenuOpen || isSubtitleMenuOpen || isToolsMenuOpen || activeRightDrawer != ActiveRightDrawer.NONE || !isHudVisible) {
                 controller.hide(WindowInsetsCompat.Type.statusBars())
                 controller.hide(WindowInsetsCompat.Type.systemBars())
+            } else if (globalSettings.hideStatusBarInPlayerControls) {
+                controller.hide(WindowInsetsCompat.Type.statusBars())
+                controller.show(WindowInsetsCompat.Type.navigationBars())
             } else {
                 controller.show(WindowInsetsCompat.Type.systemBars())
             }

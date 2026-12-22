@@ -917,6 +917,89 @@ class NocturnePrefs(context: Context) {
             .apply()
     }
 
+    @Volatile
+    private var cachedEmbeddedSubtitleTagsMem: MutableMap<String, String>? = null
+
+    fun getCachedEmbeddedSubtitleTags(): Map<String, String> {
+        cachedEmbeddedSubtitleTagsMem?.let { return HashMap(it) }
+        val loaded = LinkedHashMap<String, String>()
+        val raw = prefs.getString("onyx_cached_embedded_sub_tags_v1", null)
+        if (!raw.isNullOrBlank()) {
+            try {
+                val obj = JSONObject(raw)
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val v = obj.optString(k, "").trim()
+                    if (k.isNotBlank() && v.isNotEmpty()) {
+                        loaded[k] = v
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+        cachedEmbeddedSubtitleTagsMem = loaded
+        return HashMap(loaded)
+    }
+
+    fun saveCachedEmbeddedSubtitleTag(videoKey: String, tag: String): Boolean {
+        val normalizedKey = videoKey.trim()
+        val normalizedTag = tag.trim()
+        if (normalizedKey.isEmpty() || normalizedTag.isEmpty()) return false
+        val current = synchronized(this) {
+            val map = cachedEmbeddedSubtitleTagsMem ?: LinkedHashMap<String, String>().also { loaded ->
+                val raw = prefs.getString("onyx_cached_embedded_sub_tags_v1", null)
+                if (!raw.isNullOrBlank()) {
+                    try {
+                        val obj = JSONObject(raw)
+                        val keys = obj.keys()
+                        while (keys.hasNext()) {
+                            val k = keys.next()
+                            val v = obj.optString(k, "").trim()
+                            if (k.isNotBlank() && v.isNotEmpty()) loaded[k] = v
+                        }
+                    } catch (_: Exception) {
+                    }
+                }
+                cachedEmbeddedSubtitleTagsMem = loaded
+            }
+            if (map[normalizedKey] == normalizedTag) return false
+            map.remove(normalizedKey)
+            map[normalizedKey] = normalizedTag
+            while (map.size > 2000) {
+                val firstKey = map.entries.firstOrNull()?.key ?: break
+                map.remove(firstKey)
+            }
+            JSONObject(map).toString()
+        }
+        prefs.edit().putString("onyx_cached_embedded_sub_tags_v1", current).apply()
+        return true
+    }
+
+    fun loadManualExternalSubtitleTags(): Map<String, String> {
+        val result = HashMap<String, String>()
+        val all = prefs.all
+        val modePrefix = "sub_mode_"
+        val uriPrefix = "sub_external_uri_"
+        val labelPrefix = "sub_track_label_"
+        val enabledPrefix = "sub_enabled_"
+        for ((k, v) in all) {
+            if (!k.startsWith(modePrefix)) continue
+            if (v != SavedSubtitleMode.EXTERNAL.name) continue
+            val videoKey = k.removePrefix(modePrefix)
+            if (videoKey.isBlank()) continue
+            val isEnabled = all["$enabledPrefix$videoKey"] as? Boolean ?: false
+            if (!isEnabled) continue
+            val extUri = all["$uriPrefix$videoKey"] as? String
+            val trackLabel = all["$labelPrefix$videoKey"] as? String
+            val tag = com.example.player.OnyxSubtitleTagResolver.resolveExternalTag(extUri, trackLabel)
+            if (tag != null) {
+                result[videoKey] = tag
+            }
+        }
+        return result
+    }
+
     var openSubtitlesApiKey: String
         get() = prefs.getString("os_api_key", "")?.trim() ?: ""
         set(value) = prefs.edit().putString("os_api_key", value.trim()).apply()
@@ -1799,10 +1882,12 @@ class NocturnePrefs(context: Context) {
                 showFolderVideoCount = prefs.getBoolean("onyx_show_folder_video_count", true),
                 showFolderTotalSize = prefs.getBoolean("onyx_show_folder_total_size", true),
                 showFolderNewTag = prefs.getBoolean("onyx_show_folder_new_tag", true),
+                showSubtitleTag = prefs.getBoolean("onyx_show_subtitle_tag", true),
 
                 defaultOrientation = DefaultOrientationOption.entries.find { it.name == orientRaw }
                     ?: DefaultOrientationOption.AUTO_VIDEO_ASPECT,
                 cutoutMode = CutoutMode.entries.find { it.name == cutoutRaw } ?: CutoutMode.EXTEND_INTO_CUTOUT,
+                hideStatusBarInPlayerControls = prefs.getBoolean("onyx_hide_status_bar_in_player", false),
                 showScreenLockButton = prefs.getBoolean("stage3_set_show_lock_btn", true),
                 rememberBrightnessAcrossSessions = prefs.getBoolean("onyx_rem_state_screen_brightness", false),
                 fastKeyframeScrubbing = prefs.getBoolean("stage3_set_fast_scrub", true),
@@ -1933,8 +2018,10 @@ class NocturnePrefs(context: Context) {
                 .putBoolean("onyx_show_folder_video_count", value.showFolderVideoCount)
                 .putBoolean("onyx_show_folder_total_size", value.showFolderTotalSize)
                 .putBoolean("onyx_show_folder_new_tag", value.showFolderNewTag)
+                .putBoolean("onyx_show_subtitle_tag", value.showSubtitleTag)
                 .putString("stage3_set_orientation", value.defaultOrientation.name)
                 .putString("stage3_set_cutout", value.cutoutMode.name)
+                .putBoolean("onyx_hide_status_bar_in_player", value.hideStatusBarInPlayerControls)
                 .putBoolean("stage3_set_show_lock_btn", value.showScreenLockButton)
                 .putBoolean("stage3_set_rem_brightness", rem.screenBrightness)
                 .putBoolean("onyx_rem_state_loop_mode", rem.loopMode)

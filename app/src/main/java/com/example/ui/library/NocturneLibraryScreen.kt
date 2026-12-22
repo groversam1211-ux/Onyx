@@ -340,6 +340,10 @@ import java.util.Calendar
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
+internal val LocalOnyxSubtitleTagLookup = androidx.compose.runtime.compositionLocalOf<(VideoItem) -> String?> {
+    { null }
+}
+
 @Composable
 fun NocturneLibraryScreen(
     viewModel: NocturneViewModel
@@ -406,6 +410,30 @@ fun NocturneLibraryScreen(
 
     val currentEngineVideo by viewModel.playerEngine.currentVideo.collectAsState()
     val isEnginePlaying by viewModel.playerEngine.isPlaying.collectAsState()
+    val cachedEmbeddedSubtitleTags by viewModel.cachedEmbeddedSubtitleTags.collectAsState()
+    val manualExternalSubtitleTags by viewModel.manualExternalSubtitleTags.collectAsState()
+    val folderSidecarSubtitleMaps by viewModel.folderSidecarSubtitleMaps.collectAsState()
+    val subtitleTagLookup = remember(
+        globalSettings.showSubtitleTag,
+        cachedEmbeddedSubtitleTags,
+        manualExternalSubtitleTags,
+        folderSidecarSubtitleMaps
+    ) {
+        { video: VideoItem ->
+            if (!globalSettings.showSubtitleTag) {
+                null
+            } else {
+                com.example.player.OnyxSubtitleTagResolver.resolveSubtitleTag(
+                    videoUri = video.uriString,
+                    videoPath = video.path,
+                    displayName = video.displayName,
+                    manualExternalTags = manualExternalSubtitleTags,
+                    folderSidecarMaps = folderSidecarSubtitleMaps,
+                    cachedEmbeddedTags = cachedEmbeddedSubtitleTags
+                )
+            }
+        }
+    }
 
     // Isolated state holder so toggling the top-right 3-dot overflow menu NEVER recomposes lists or root layout
     val topOverflowMenuState = remember { OnyxTopOverflowMenuState() }
@@ -651,8 +679,59 @@ fun NocturneLibraryScreen(
         }
     }
 
-    val homeFoldersListState = rememberOnyxLazyListState(prefetchItemCount = 3)
-    val homeFoldersGridState = rememberOnyxLazyGridState(prefetchLineCount = 2)
+    val homeFoldersScrollKey = remember(folderViewMode, folderLayoutStyles) {
+        when (folderViewMode) {
+            FolderViewMode.CLEAN_LIST -> "clean_list_${folderLayoutStyles.cleanList.name}"
+            FolderViewMode.COMPACT_LIST -> "compact_list_${folderLayoutStyles.compactList.name}"
+            FolderViewMode.GLASS_POCKETS -> "glass_pockets_${folderLayoutStyles.glassPockets.name}"
+            FolderViewMode.FOLIO -> "folio_${folderLayoutStyles.folio.name}"
+        }
+    }
+    val initialHomeFolderAnchor = remember(homeFoldersScrollKey) {
+        viewModel.getHomeScrollAnchor(homeFoldersScrollKey)
+    }
+    val homeFoldersListState = key(homeFoldersScrollKey) {
+        rememberOnyxLazyListState(
+            initialFirstVisibleItemIndex = initialHomeFolderAnchor.firstVisibleItemIndex,
+            initialFirstVisibleItemScrollOffset = initialHomeFolderAnchor.firstVisibleItemScrollOffset,
+            prefetchItemCount = 3
+        )
+    }
+    val homeFoldersGridState = key(homeFoldersScrollKey) {
+        rememberOnyxLazyGridState(
+            initialFirstVisibleItemIndex = initialHomeFolderAnchor.firstVisibleItemIndex,
+            initialFirstVisibleItemScrollOffset = initialHomeFolderAnchor.firstVisibleItemScrollOffset,
+            prefetchLineCount = 2
+        )
+    }
+    val isHomeGridFolderMode = folderViewMode == FolderViewMode.GLASS_POCKETS ||
+        folderViewMode == FolderViewMode.FOLIO ||
+        (folderViewMode == FolderViewMode.CLEAN_LIST && folderLayoutStyles.cleanList == CleanListFolderStyle.SLEEVE)
+    val latestFoldersNotEmpty by rememberUpdatedState(folders.isNotEmpty())
+    val latestIsFolderMode by rememberUpdatedState(viewMode != ViewMode.FILES)
+    LaunchedEffect(homeFoldersListState, homeFoldersGridState, homeFoldersScrollKey, isHomeGridFolderMode) {
+        snapshotFlow {
+            if (isHomeGridFolderMode) {
+                Triple(
+                    homeFoldersGridState.firstVisibleItemIndex,
+                    homeFoldersGridState.firstVisibleItemScrollOffset,
+                    homeFoldersGridState.layoutInfo.totalItemsCount
+                )
+            } else {
+                Triple(
+                    homeFoldersListState.firstVisibleItemIndex,
+                    homeFoldersListState.firstVisibleItemScrollOffset,
+                    homeFoldersListState.layoutInfo.totalItemsCount
+                )
+            }
+        }
+            .distinctUntilChanged()
+            .collect { (idx, off, totalCount) ->
+                if (latestIsFolderMode && latestFoldersNotEmpty && totalCount > 0) {
+                    viewModel.saveHomeScrollAnchor(homeFoldersScrollKey, idx, off)
+                }
+            }
+    }
 
     val autoHideController = rememberOnyxAutoHideScrollController(
         barMode = navBarMode,
@@ -1077,6 +1156,10 @@ fun NocturneLibraryScreen(
                                     pinnedVideoUris = pinnedVideoUris,
                                     isRefreshing = isRefreshing,
                                     scrollToTopTick = if (tabScrollToTopTick.first == BottomTab.HOME) tabScrollToTopTick.second else 0,
+                                    getHomeScrollAnchor = viewModel::getHomeScrollAnchor,
+                                    onSaveHomeScrollAnchor = viewModel::saveHomeScrollAnchor,
+                                    getFolderScrollAnchor = viewModel::getFolderScrollAnchor,
+                                    onSaveFolderScrollAnchor = viewModel::saveFolderScrollAnchor,
                                     onPullToRefresh = stablePullToRefresh,
                                     onRequestPermission = requestVideoPermission,
                                     onManagePartialAccess = launchRuntimeVideoPermission,
@@ -1321,6 +1404,8 @@ fun NocturneLibraryScreen(
                                     isRefreshing = isRefreshing,
                                     isScrollSyncEnabled = isDisplayTabActive,
                                     scrollToTopTick = if (tabScrollToTopTick.first == BottomTab.ALL_VIDEOS) tabScrollToTopTick.second else 0,
+                                    getScrollAnchor = viewModel::getHomeScrollAnchor,
+                                    onSaveScrollAnchor = viewModel::saveHomeScrollAnchor,
                                     onPullToRefresh = { viewModel.refreshLibraryPullToRefresh() },
                                     onRequestPermission = requestVideoPermission,
                                     onOpenAppSettings = openAppPermissionSettings,
@@ -1399,7 +1484,11 @@ fun NocturneLibraryScreen(
                         "bottom_tab_${displayTab.name}"
                     }
                     activeTabStateHolder.SaveableStateProvider(key = tabStateKey) {
-                        renderTabBody()
+                        androidx.compose.runtime.CompositionLocalProvider(
+                            LocalOnyxSubtitleTagLookup provides subtitleTagLookup
+                        ) {
+                            renderTabBody()
+                        }
                     }
                 }
 
@@ -3856,6 +3945,10 @@ internal fun OnyxHomeTabContent(
     pinnedVideoUris: Set<String> = emptySet(),
     isRefreshing: Boolean,
     scrollToTopTick: Int = 0,
+    getHomeScrollAnchor: ((String) -> NocturneViewModel.OnyxScrollAnchor)? = null,
+    onSaveHomeScrollAnchor: ((String, Int, Int) -> Unit)? = null,
+    getFolderScrollAnchor: ((String) -> NocturneViewModel.OnyxScrollAnchor)? = null,
+    onSaveFolderScrollAnchor: ((String, Int, Int) -> Unit)? = null,
     onPullToRefresh: () -> Unit,
     onRequestPermission: () -> Unit,
     onManagePartialAccess: () -> Unit = onRequestPermission,
@@ -3885,8 +3978,9 @@ internal fun OnyxHomeTabContent(
     OnyxReducedMotionSync()
     var isPartialAccessChipDismissed by remember { mutableStateOf(false) }
 
+    val initialScrollToTopTick = remember { scrollToTopTick }
     LaunchedEffect(scrollToTopTick) {
-        if (scrollToTopTick > 0) {
+        if (scrollToTopTick != initialScrollToTopTick && scrollToTopTick > 0) {
             val isGridFolderView = folderViewMode == FolderViewMode.GLASS_POCKETS ||
                 folderViewMode == FolderViewMode.FOLIO ||
                 (folderViewMode == FolderViewMode.CLEAN_LIST && folderLayoutStyles.cleanList == CleanListFolderStyle.SLEEVE)
@@ -4002,8 +4096,8 @@ internal fun OnyxHomeTabContent(
                                 it.bucketId == displayedFolder.bucketId
                         }?.videos.orEmpty()
                     }
-                    LaunchedEffect(displayedFolder.bucketId, folderVideos.isEmpty()) {
-                        if (folderVideos.isEmpty() && selectedFolder?.bucketId == displayedFolder.bucketId) {
+                    LaunchedEffect(displayedFolder.bucketId, folderVideos.isEmpty(), isRefreshing, isScanning, isInitialScanComplete) {
+                        if (!isRefreshing && !isScanning && isInitialScanComplete && folderVideos.isEmpty() && selectedFolder?.bucketId == displayedFolder.bucketId) {
                             onCloseFolder()
                         }
                     }
@@ -4019,6 +4113,9 @@ internal fun OnyxHomeTabContent(
                             showEmptyState = false,
                             isScrollSyncEnabled = isHomeTabActive,
                             scrollToTopTick = scrollToTopTick,
+                            scrollPersistenceKey = "folder_${displayedFolder.stableFolderKey}",
+                            getScrollAnchor = getFolderScrollAnchor,
+                            onSaveScrollAnchor = onSaveFolderScrollAnchor,
                             onPlayVideo = { video -> onPlayVideo(video, folderVideos) },
                             onToggleSelectVideo = onToggleSelectVideo,
                             onToggleFavorite = onToggleFavorite,
@@ -4148,6 +4245,9 @@ internal fun OnyxHomeTabContent(
                 pinnedVideoUris = pinnedVideoUris,
                 isScrollSyncEnabled = isHomeTabActive && selectedFolder == null,
                 scrollToTopTick = scrollToTopTick,
+                scrollPersistenceKey = "all_videos_home",
+                getScrollAnchor = getHomeScrollAnchor,
+                onSaveScrollAnchor = onSaveHomeScrollAnchor,
                 onPlayVideo = { video -> onPlayVideo(video, allVideos) },
                 onToggleSelectVideo = onToggleSelectVideo,
                 onToggleFavorite = onToggleFavorite,
@@ -4549,19 +4649,7 @@ internal fun OnyxHomeTabContent(
                     val isMiniFolio = folioStyle == FolioFolderStyle.MINI
                     val folioColumnCount = if (isMiniFolio) 3 else 2
                     key(folioColumnCount) {
-                        val activeFolioGridState = if (isMiniFolio) {
-                            rememberOnyxLazyGridState(prefetchLineCount = 2)
-                        } else {
-                            foldersGridState
-                        }
-                        if (isMiniFolio) {
-                            val initialTick = remember { scrollToTopTick }
-                            LaunchedEffect(scrollToTopTick) {
-                                if (scrollToTopTick != initialTick && scrollToTopTick > 0) {
-                                    activeFolioGridState.animateScrollToItem(0)
-                                }
-                            }
-                        }
+                        val activeFolioGridState = foldersGridState
                         LaunchedEffect(activeFolioGridState, isMiniFolio) {
                             snapshotFlow {
                                 if (activeFolioGridState.isScrollInProgress) {
@@ -6045,6 +6133,8 @@ private fun OnyxAllVideosTabContent(
     isRefreshing: Boolean,
     isScrollSyncEnabled: Boolean = true,
     scrollToTopTick: Int = 0,
+    getScrollAnchor: ((String) -> NocturneViewModel.OnyxScrollAnchor)? = null,
+    onSaveScrollAnchor: ((String, Int, Int) -> Unit)? = null,
     onPullToRefresh: () -> Unit,
     onRequestPermission: () -> Unit,
     onOpenAppSettings: () -> Unit,
@@ -6118,7 +6208,10 @@ private fun OnyxAllVideosTabContent(
             onRefreshScan = onRefreshScan,
             onPickExternalVideo = onPickExternalVideo,
             onOpenNetworkStream = onOpenNetworkStream,
-            scrollToTopTick = scrollToTopTick
+            scrollToTopTick = scrollToTopTick,
+            scrollPersistenceKey = "all_videos_tab",
+            getScrollAnchor = getScrollAnchor,
+            onSaveScrollAnchor = onSaveScrollAnchor
         )
     }
 }
@@ -6260,7 +6353,10 @@ private fun OnyxVideosCollectionContent(
     onRefreshScan: () -> Unit,
     onPickExternalVideo: () -> Unit,
     onOpenNetworkStream: () -> Unit,
-    scrollToTopTick: Int = 0
+    scrollToTopTick: Int = 0,
+    scrollPersistenceKey: String? = null,
+    getScrollAnchor: ((String) -> NocturneViewModel.OnyxScrollAnchor)? = null,
+    onSaveScrollAnchor: ((String, Int, Int) -> Unit)? = null
 ) {
     if (videos.isEmpty()) {
         if (!showEmptyState) {
@@ -6283,10 +6379,53 @@ private fun OnyxVideosCollectionContent(
         return
     }
 
-    val listState = rememberOnyxLazyListState(prefetchItemCount = 4)
-    val gridState = rememberOnyxLazyGridState(prefetchLineCount = 2)
+    val effectiveScrollKey = scrollPersistenceKey?.let { "${it}_${layoutMode.name}" }
+    val initialAnchor = remember(effectiveScrollKey) {
+        effectiveScrollKey?.let { getScrollAnchor?.invoke(it) } ?: NocturneViewModel.OnyxScrollAnchor()
+    }
+    val listState = key(effectiveScrollKey) {
+        rememberOnyxLazyListState(
+            initialFirstVisibleItemIndex = initialAnchor.firstVisibleItemIndex,
+            initialFirstVisibleItemScrollOffset = initialAnchor.firstVisibleItemScrollOffset,
+            prefetchItemCount = 4
+        )
+    }
+    val gridState = key(effectiveScrollKey) {
+        rememberOnyxLazyGridState(
+            initialFirstVisibleItemIndex = initialAnchor.firstVisibleItemIndex,
+            initialFirstVisibleItemScrollOffset = initialAnchor.firstVisibleItemScrollOffset,
+            prefetchLineCount = 2
+        )
+    }
+    val latestVideosNotEmpty by rememberUpdatedState(videos.isNotEmpty())
+    LaunchedEffect(listState, gridState, effectiveScrollKey, layoutMode) {
+        val keyStr = effectiveScrollKey ?: return@LaunchedEffect
+        val saveCb = onSaveScrollAnchor ?: return@LaunchedEffect
+        snapshotFlow {
+            if (layoutMode == LayoutMode.GRID) {
+                Triple(
+                    gridState.firstVisibleItemIndex,
+                    gridState.firstVisibleItemScrollOffset,
+                    gridState.layoutInfo.totalItemsCount
+                )
+            } else {
+                Triple(
+                    listState.firstVisibleItemIndex,
+                    listState.firstVisibleItemScrollOffset,
+                    listState.layoutInfo.totalItemsCount
+                )
+            }
+        }
+            .distinctUntilChanged()
+            .collect { (idx, off, totalCount) ->
+                if (latestVideosNotEmpty && totalCount > 0) {
+                    saveCb(keyStr, idx, off)
+                }
+            }
+    }
+    val initialScrollToTopTick = remember(effectiveScrollKey) { scrollToTopTick }
     LaunchedEffect(scrollToTopTick) {
-        if (scrollToTopTick > 0) {
+        if (scrollToTopTick != initialScrollToTopTick && scrollToTopTick > 0) {
             if (layoutMode == LayoutMode.GRID) {
                 gridState.animateScrollToItem(0)
             } else {
@@ -6294,8 +6433,12 @@ private fun OnyxVideosCollectionContent(
             }
         }
     }
-    LaunchedEffect(globalSettings.scrollToLastMedia, lastPlayedVideo) {
-        if (globalSettings.scrollToLastMedia && lastPlayedVideo != null) {
+    LaunchedEffect(globalSettings.scrollToLastMedia, lastPlayedVideo, effectiveScrollKey) {
+        if (globalSettings.scrollToLastMedia &&
+            lastPlayedVideo != null &&
+            initialAnchor.firstVisibleItemIndex == 0 &&
+            initialAnchor.firstVisibleItemScrollOffset == 0
+        ) {
             val idx = videos.indexOfFirst { it.matchesPlaybackTarget(lastPlayedVideo) }
             if (idx > 0) {
                 listState.scrollToItem(idx)
@@ -7058,6 +7201,32 @@ internal fun OnyxBorderlessVideoRow(
                     }
             )
 
+            // Compact bottom-left subtitle format badge ("SRT", "ASS", "VTT", "PGS", "SUB")
+            val subtitleTag = if (globalSettings.showSubtitleTag) {
+                LocalOnyxSubtitleTagLookup.current(video)
+            } else {
+                null
+            }
+            if (subtitleTag != null) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(4.dp)
+                        .clip(OnyxListBadgeShape4Dp)
+                        .background(Color(0xCC000000))
+                        .padding(horizontal = 4.dp, vertical = 1.dp)
+                        .testTag("video_subtitle_tag_pill")
+                ) {
+                    Text(
+                        text = subtitleTag,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 9.sp,
+                        color = Color.White
+                    )
+                }
+            }
+
             // Tiny bottom-right dark duration badge ("14:20")
             if (durationLabel.isNotEmpty()) {
                 Box(
@@ -7393,6 +7562,29 @@ private fun OnyxCinemaGridCard(
                     .align(Alignment.TopStart)
                     .padding(6.dp)
             )
+            val gridSubtitleTag = if (globalSettings.showSubtitleTag) {
+                LocalOnyxSubtitleTagLookup.current(video)
+            } else {
+                null
+            }
+            if (gridSubtitleTag != null) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(6.dp)
+                        .clip(OnyxListBadgeShape4Dp)
+                        .background(Color(0xCC000000))
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                        .testTag("video_subtitle_tag_pill")
+                ) {
+                    Text(
+                        text = gridSubtitleTag,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 10.sp,
+                        color = Color.White
+                    )
+                }
+            }
             if (durationLabel.isNotEmpty()) {
                 Box(
                     modifier = Modifier
@@ -7784,8 +7976,9 @@ private fun OnyxHistoryTabContent(
     }
 
     val historyListState = rememberOnyxLazyListState(prefetchItemCount = 4)
+    val initialHistoryScrollTick = remember { scrollToTopTick }
     LaunchedEffect(scrollToTopTick) {
-        if (scrollToTopTick > 0) {
+        if (scrollToTopTick != initialHistoryScrollTick && scrollToTopTick > 0) {
             historyListState.animateScrollToItem(0)
         }
     }
@@ -8168,6 +8361,25 @@ private fun OnyxHistoryVideoRow(
                 video = video,
                 modifier = Modifier.fillMaxSize()
             )
+            val historySubtitleTag = LocalOnyxSubtitleTagLookup.current(video)
+            if (historySubtitleTag != null) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(4.dp)
+                        .clip(OnyxListBadgeShape4Dp)
+                        .background(Color(0xCC000000))
+                        .padding(horizontal = 4.dp, vertical = 1.dp)
+                        .testTag("video_subtitle_tag_pill")
+                ) {
+                    Text(
+                        text = historySubtitleTag,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 9.sp,
+                        color = Color.White
+                    )
+                }
+            }
             if (durationLabel.isNotEmpty()) {
                 Box(
                     modifier = Modifier
@@ -8357,8 +8569,9 @@ private fun OnyxSearchTabContent(
         } catch (_: Exception) {
         }
     }
+    val initialSearchScrollTick = remember { scrollToTopTick }
     LaunchedEffect(scrollToTopTick) {
-        if (scrollToTopTick > 0) {
+        if (scrollToTopTick != initialSearchScrollTick && scrollToTopTick > 0) {
             focusManager.clearFocus()
             searchListState.animateScrollToItem(0)
         }

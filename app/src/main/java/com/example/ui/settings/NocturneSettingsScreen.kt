@@ -2630,7 +2630,7 @@ private fun ListSettingsSubScreen(
     OnyxAutoHideScrollStateSync(listState = listState, enabled = isSyncEnabled)
     LaunchedEffect(highlightedSettingId, highlightScrollToken) {
         val targetIndex = when (highlightedSettingId) {
-            "list_last_media", "list_scroll_last", "list_select_thumbnail", "list_floating_resume" -> 0
+            "list_last_media", "list_scroll_last", "list_select_thumbnail", "list_floating_resume", "list_subtitle_tag" -> 0
             "list_new_period" -> 1
             "list_scan_folders", "list_scan_extensions", "list_show_hidden_folders" -> 2
             else -> null
@@ -2695,6 +2695,17 @@ private fun ListSettingsSubScreen(
                         onUpdate { it.copy(showFloatingResumeMiniBar = checked) }
                     },
                     testTag = "setting_floating_resume_minibar"
+                )
+                SettingsCheckboxRow(
+                    title = "Subtitle Tag",
+                    subtitle = "Show SRT, ASS, or SUB badge on video thumbnails",
+                    checked = settings.showSubtitleTag,
+                    accentColor = accentColor,
+                    isHighlighted = highlightedSettingId == "list_subtitle_tag",
+                    onCheckedChange = { checked ->
+                        onUpdate { it.copy(showSubtitleTag = checked) }
+                    },
+                    testTag = "setting_show_subtitle_tag"
                 )
             }
         }
@@ -2883,7 +2894,9 @@ private fun PlayerSettingsSubScreen(
     OnyxAutoHideScrollStateSync(listState = listState, enabled = isSyncEnabled)
     LaunchedEffect(highlightedSettingId, highlightScrollToken) {
         val targetIndex = when {
-            highlightedSettingId == "player_orientation" || highlightedSettingId == "player_cutout" -> 0
+            highlightedSettingId == "player_orientation" ||
+                highlightedSettingId == "player_cutout" ||
+                highlightedSettingId == "player_hide_status_bar" -> 0
             highlightedSettingId in setOf(
                 "player_lock_button",
                 "player_remember_brightness",
@@ -2995,6 +3008,20 @@ private fun PlayerSettingsSubScreen(
                         }
                     }
                 }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                SettingsCheckboxRow(
+                    title = "Hide Status Bar",
+                    subtitle = "Keep time and battery hidden when controls open",
+                    checked = settings.hideStatusBarInPlayerControls,
+                    accentColor = accentColor,
+                    isHighlighted = highlightedSettingId == "player_hide_status_bar",
+                    onCheckedChange = { checked ->
+                        onUpdate { it.copy(hideStatusBarInPlayerControls = checked) }
+                    },
+                    testTag = "setting_hide_status_bar_in_player"
+                )
             }
         }
 
@@ -8293,6 +8320,14 @@ private val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         keywords = listOf("floating", "resume", "mini bar", "fab", "play button", "continue", "last played")
     ),
     SettingsSearchItem(
+        id = "list_subtitle_tag",
+        title = "Subtitle Tag",
+        subtitle = "Show SRT, ASS, or SUB badge on video thumbnails",
+        breadcrumb = "Settings › List & Scanner",
+        category = SettingsCategory.LIST,
+        keywords = listOf("subtitle", "tag", "badge", "srt", "ass", "vtt", "pgs", "sub", "thumbnail")
+    ),
+    SettingsSearchItem(
         id = "list_new_period",
         title = "Period Tagged as 'NEW'",
         subtitle = "Choose how long newly added videos display the NEW badge",
@@ -8343,6 +8378,14 @@ private val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         breadcrumb = "Settings › Player & Gestures",
         category = SettingsCategory.PLAYER,
         keywords = listOf("cutout", "notch", "punch hole", "full screen", "edge", "bezel")
+    ),
+    SettingsSearchItem(
+        id = "player_hide_status_bar",
+        title = "Hide Status Bar",
+        subtitle = "Keep time and battery hidden when controls open",
+        breadcrumb = "Settings › Player & Gestures",
+        category = SettingsCategory.PLAYER,
+        keywords = listOf("status bar", "hide", "clock", "time", "battery", "controls", "fullscreen", "immersive")
     ),
     SettingsSearchItem(
         id = "player_lock_button",

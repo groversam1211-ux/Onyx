@@ -819,6 +819,94 @@ class NocturneViewModel @JvmOverloads constructor(
     private val _tabScrollToTopTick = MutableStateFlow(BottomTab.HOME to 0)
     val tabScrollToTopTick: StateFlow<Pair<BottomTab, Int>> = _tabScrollToTopTick.asStateFlow()
 
+    data class OnyxScrollAnchor(
+        val firstVisibleItemIndex: Int = 0,
+        val firstVisibleItemScrollOffset: Int = 0
+    )
+
+    private val homeScrollAnchors = HashMap<String, OnyxScrollAnchor>()
+    private val folderScrollAnchors = HashMap<String, OnyxScrollAnchor>()
+
+    fun getHomeScrollAnchor(key: String): OnyxScrollAnchor =
+        homeScrollAnchors[key] ?: OnyxScrollAnchor()
+
+    fun saveHomeScrollAnchor(key: String, index: Int, offset: Int) {
+        if (key.isBlank()) return
+        homeScrollAnchors[key] = OnyxScrollAnchor(index.coerceAtLeast(0), offset.coerceAtLeast(0))
+    }
+
+    fun getFolderScrollAnchor(folderKey: String): OnyxScrollAnchor =
+        folderScrollAnchors[folderKey] ?: OnyxScrollAnchor()
+
+    fun saveFolderScrollAnchor(folderKey: String, index: Int, offset: Int) {
+        if (folderKey.isBlank()) return
+        folderScrollAnchors[folderKey] = OnyxScrollAnchor(index.coerceAtLeast(0), offset.coerceAtLeast(0))
+    }
+
+    fun clearHomeFolderScrollAnchors() {
+        homeScrollAnchors.keys.removeAll { !it.startsWith("all_videos_") }
+    }
+
+    fun clearVideoScrollAnchors() {
+        folderScrollAnchors.clear()
+        homeScrollAnchors.keys.removeAll { it.startsWith("all_videos_") }
+    }
+
+    // Issue #11: Zero-lag subtitle tag lookup state (O(1) per row/card, zero scroll-time I/O)
+    private val _cachedEmbeddedSubtitleTags = MutableStateFlow<Map<String, String>>(emptyMap())
+    val cachedEmbeddedSubtitleTags: StateFlow<Map<String, String>> = _cachedEmbeddedSubtitleTags.asStateFlow()
+
+    private val _manualExternalSubtitleTags = MutableStateFlow<Map<String, String>>(emptyMap())
+    val manualExternalSubtitleTags: StateFlow<Map<String, String>> = _manualExternalSubtitleTags.asStateFlow()
+
+    private val _folderSidecarSubtitleMaps = MutableStateFlow<Map<String, Map<String, String>>>(emptyMap())
+    val folderSidecarSubtitleMaps: StateFlow<Map<String, Map<String, String>>> = _folderSidecarSubtitleMaps.asStateFlow()
+
+    private val indexedSidecarFolders: MutableSet<String> =
+        java.util.Collections.synchronizedSet(HashSet<String>())
+
+    fun ensureFolderSidecarsIndexed(videos: List<VideoItem>) {
+        if (videos.isEmpty() || !_globalSettings.value.showSubtitleTag) return
+        val unindexedParents = LinkedHashSet<String>()
+        for (video in videos) {
+            val path = video.path
+            if (path.isBlank() || path.startsWith("http", ignoreCase = true)) continue
+            val slashIdx = path.lastIndexOf('/')
+            if (slashIdx <= 0) continue
+            val parent = path.substring(0, slashIdx)
+            if (indexedSidecarFolders.add(parent)) {
+                unindexedParents.add(parent)
+            }
+        }
+        if (unindexedParents.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val updates = HashMap<String, Map<String, String>>(unindexedParents.size)
+            for (dirPath in unindexedParents) {
+                val map = com.example.player.OnyxSubtitleTagResolver.indexFolderSidecars(dirPath)
+                if (map.isNotEmpty()) {
+                    updates[dirPath] = map
+                }
+            }
+            if (updates.isNotEmpty()) {
+                _folderSidecarSubtitleMaps.value = HashMap(_folderSidecarSubtitleMaps.value).apply {
+                    putAll(updates)
+                }
+            }
+        }
+    }
+
+    fun resolveSubtitleTagForVideo(video: VideoItem): String? {
+        if (!_globalSettings.value.showSubtitleTag) return null
+        return com.example.player.OnyxSubtitleTagResolver.resolveSubtitleTag(
+            videoUri = video.uriString,
+            videoPath = video.path,
+            displayName = video.displayName,
+            manualExternalTags = _manualExternalSubtitleTags.value,
+            folderSidecarMaps = _folderSidecarSubtitleMaps.value,
+            cachedEmbeddedTags = _cachedEmbeddedSubtitleTags.value
+        )
+    }
+
     // Point 2B: Pre-computed in-memory folder lookup maps for O(1) <1ms folder scoping (zero MediaStore/disk I/O on drawer open)
     @Volatile
     private var folderVideosByBucketId: Map<String, List<VideoItem>> = emptyMap()
@@ -1295,6 +1383,28 @@ class NocturneViewModel @JvmOverloads constructor(
         OnyxMediaSessionBridge.setAutoBackgroundAudioEnabled(
             _globalSettings.value.backgroundPipBehavior == com.example.model.BackgroundPipBehavior.BACKGROUND_AUDIO
         )
+        playerEngine.onEmbeddedSubtitleTagDetected = { videoUri, tag ->
+            val current = _cachedEmbeddedSubtitleTags.value
+            if (current[videoUri] != tag) {
+                _cachedEmbeddedSubtitleTags.value = HashMap(current).apply { put(videoUri, tag) }
+            }
+        }
+        playerEngine.onManualSubtitleTagChanged = { videoUri, tag ->
+            val current = _manualExternalSubtitleTags.value
+            if (current[videoUri] != tag) {
+                _manualExternalSubtitleTags.value = HashMap(current).apply { put(videoUri, tag) }
+            }
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val cachedEmbedded = prefs.getCachedEmbeddedSubtitleTags()
+            if (cachedEmbedded.isNotEmpty()) {
+                _cachedEmbeddedSubtitleTags.value = cachedEmbedded
+            }
+            val manualExt = prefs.loadManualExternalSubtitleTags()
+            if (manualExt.isNotEmpty()) {
+                _manualExternalSubtitleTags.value = manualExt
+            }
+        }
         if (isExternalPlayerOnly) {
             _isScanning.value = false
             hasCheckedPermissions = true
@@ -2248,6 +2358,9 @@ class NocturneViewModel @JvmOverloads constructor(
         if (_folders.value != snapshot.sortedFolders) {
             _folders.value = snapshot.sortedFolders
         }
+        if (_globalSettings.value.showSubtitleTag && snapshot.sortedPublicVideos.isNotEmpty()) {
+            ensureFolderSidecarsIndexed(snapshot.sortedPublicVideos)
+        }
 
         if (snapshot.sortedFolders.isNotEmpty() && !hasPrewarmedStartupFolders) {
             hasPrewarmedStartupFolders = true
@@ -2318,15 +2431,25 @@ class NocturneViewModel @JvmOverloads constructor(
         prefs.layoutMode = newLayoutMode
 
         if (sortFoldersContext) {
+            val folderSortChanged = _folderSortField.value != newSortField ||
+                _folderSortOrder.value != newSortOrder
             prefs.folderSortField = newSortField
             prefs.folderSortOrder = newSortOrder
             _folderSortField.value = prefs.folderSortField
             _folderSortOrder.value = prefs.folderSortOrder
+            if (folderSortChanged) {
+                clearHomeFolderScrollAnchors()
+            }
         } else {
+            val videoSortChanged = _videoSortField.value != newSortField ||
+                _videoSortOrder.value != newSortOrder
             prefs.videoSortField = newSortField
             prefs.videoSortOrder = newSortOrder
             _videoSortField.value = prefs.videoSortField
             _videoSortOrder.value = prefs.videoSortOrder
+            if (videoSortChanged) {
+                clearVideoScrollAnchors()
+            }
         }
 
         if (newViewMode == ViewMode.FILES) {
@@ -2983,6 +3106,9 @@ class NocturneViewModel @JvmOverloads constructor(
         emptyFolderExitJob = null
         folderPrewarmJob?.cancel()
         if (folder != null && folder.videos.isNotEmpty() && !isVaultContextOpen()) {
+            if (_globalSettings.value.showSubtitleTag) {
+                ensureFolderSidecarsIndexed(folder.videos)
+            }
             val snapshot = folder.videos.take(12)
             folderPrewarmJob = viewModelScope.launch(Dispatchers.IO) {
                 com.example.data.OnyxThumbnailLoader.prewarmFromDiskToRam(

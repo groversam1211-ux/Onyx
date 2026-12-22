@@ -1042,10 +1042,12 @@ data class NocturneGlobalSettings(
     val showFolderVideoCount: Boolean = true,
     val showFolderTotalSize: Boolean = true,
     val showFolderNewTag: Boolean = true,
+    val showSubtitleTag: Boolean = true,
 
     // B. Settings -> Player
     val defaultOrientation: DefaultOrientationOption = DefaultOrientationOption.AUTO_VIDEO_ASPECT,
     val cutoutMode: CutoutMode = CutoutMode.EXTEND_INTO_CUTOUT,
+    val hideStatusBarInPlayerControls: Boolean = false,
     val showScreenLockButton: Boolean = true,
     val rememberBrightnessAcrossSessions: Boolean = false,
     val fastKeyframeScrubbing: Boolean = true,

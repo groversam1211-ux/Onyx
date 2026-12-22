@@ -1103,6 +1103,9 @@ class PlayerEngineManager(
     private val _externalSubtitleName = MutableStateFlow<String?>(null)
     val externalSubtitleName: StateFlow<String?> = _externalSubtitleName.asStateFlow()
 
+    var onEmbeddedSubtitleTagDetected: ((videoUri: String, tag: String) -> Unit)? = null
+    var onManualSubtitleTagChanged: ((videoUri: String, tag: String) -> Unit)? = null
+
     private val _subtitleSyncOffsetMs = MutableStateFlow(prefs.subtitleSyncOffsetMs)
     val subtitleSyncOffsetMs: StateFlow<Long> = _subtitleSyncOffsetMs.asStateFlow()
 
@@ -1787,6 +1790,21 @@ class PlayerEngineManager(
             }
             _hasVideoTrack.value = tracks.containsType(C.TRACK_TYPE_VIDEO)
             parseTracks(tracks)
+            val activeVid = _currentVideo.value
+            if (activeVid != null && !activeVid.isExternalIntent && currentExternalSubtitleUriString.isNullOrBlank()) {
+                val detectedTrack = _subtitleTracks.value.firstOrNull { it.isSelected }
+                    ?: _subtitleTracks.value.firstOrNull()
+                val detectedTag = detectedTrack?.let { tr ->
+                    OnyxSubtitleTagResolver.normalizeMimeToTag(tr.mimeType)
+                        ?: OnyxSubtitleTagResolver.normalizeMimeToTag(tr.codecInfo)
+                }
+                if (detectedTag != null) {
+                    val key = activeVid.uri.toString()
+                    if (prefs.saveCachedEmbeddedSubtitleTag(key, detectedTag)) {
+                        onEmbeddedSubtitleTagDetected?.invoke(key, detectedTag)
+                    }
+                }
+            }
             refreshActiveAssTrackFlag(tracks)
             updateCurrentVideoHdrState(player)
             extractChaptersFromTracks(tracks, _durationMs.value)
@@ -5583,6 +5601,9 @@ class PlayerEngineManager(
                 )
                 pendingSavedSubtitlePref = pref
                 prefs.saveVideoSubtitlePreference(videoKey, pref)
+                OnyxSubtitleTagResolver.resolveExternalTag(uri.toString(), name)?.let { tag ->
+                    onManualSubtitleTagChanged?.invoke(videoKey, tag)
+                }
             }
         }
         scope.launch(Dispatchers.IO) {
@@ -5662,6 +5683,9 @@ class PlayerEngineManager(
                 )
                 pendingSavedSubtitlePref = pref
                 prefs.saveVideoSubtitlePreference(videoKey, pref)
+                OnyxSubtitleTagResolver.resolveExternalTag(uri.toString(), cleanLabel)?.let { tag ->
+                    onManualSubtitleTagChanged?.invoke(videoKey, tag)
+                }
             }
         }
 
