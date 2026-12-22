@@ -5753,7 +5753,13 @@ private fun OnyxBorderlessFolderRow(
 
     val isPureGlass = onyxTheme.isPureGlassActive
     val pureCardShape = remember { RoundedCornerShape(16.dp) }
-    val pureRimBrush = remember(isPureGlass, isLightTheme, onyxTheme.baseThemeMode) {
+    val pureRimBrush = remember(
+        isPureGlass,
+        isLightTheme,
+        onyxTheme.baseThemeMode,
+        onyxTheme.borderGlowIntensity,
+        onyxTheme.accentColor
+    ) {
         if (isPureGlass) pureGlassDirectionalRimBrush(onyxTheme) else null
     }
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -5765,7 +5771,7 @@ private fun OnyxBorderlessFolderRow(
                     .graphicsLayer { alpha = dimAlphaState.value }
                     .clip(pureCardShape)
                     .background(onyxTheme.glassSurfaceColor)
-                    .border(0.85.dp, pureRimBrush, pureCardShape)
+                    .border(1.0.dp, pureRimBrush, pureCardShape)
             } else {
                 Modifier.fillMaxWidth()
             }
@@ -7196,7 +7202,13 @@ internal fun OnyxBorderlessVideoRow(
 
     val isPureGlass = onyxTheme.isPureGlassActive
     val pureCardShape = remember { RoundedCornerShape(16.dp) }
-    val pureRimBrush = remember(isPureGlass, isLightTheme, onyxTheme.baseThemeMode) {
+    val pureRimBrush = remember(
+        isPureGlass,
+        isLightTheme,
+        onyxTheme.baseThemeMode,
+        onyxTheme.borderGlowIntensity,
+        onyxTheme.accentColor
+    ) {
         if (isPureGlass) pureGlassDirectionalRimBrush(onyxTheme) else null
     }
     Box(
@@ -7207,7 +7219,7 @@ internal fun OnyxBorderlessVideoRow(
                 .graphicsLayer { alpha = dimAlphaState.value }
                 .clip(pureCardShape)
                 .background(onyxTheme.glassSurfaceColor)
-                .border(0.85.dp, pureRimBrush, pureCardShape)
+                .border(1.0.dp, pureRimBrush, pureCardShape)
         } else {
             Modifier.fillMaxWidth()
         }
@@ -8446,7 +8458,13 @@ private fun OnyxHistoryVideoRow(
 
     val isPureGlass = onyxTheme.isPureGlassActive
     val pureCardShape = remember { RoundedCornerShape(16.dp) }
-    val pureRimBrush = remember(isPureGlass, onyxTheme.isLightTheme, onyxTheme.baseThemeMode) {
+    val pureRimBrush = remember(
+        isPureGlass,
+        onyxTheme.isLightTheme,
+        onyxTheme.baseThemeMode,
+        onyxTheme.borderGlowIntensity,
+        onyxTheme.accentColor
+    ) {
         if (isPureGlass) pureGlassDirectionalRimBrush(onyxTheme) else null
     }
     Box(
@@ -8456,7 +8474,7 @@ private fun OnyxHistoryVideoRow(
                 .padding(horizontal = 12.dp, vertical = 3.5.dp)
                 .clip(pureCardShape)
                 .background(onyxTheme.glassSurfaceColor)
-                .border(0.85.dp, pureRimBrush, pureCardShape)
+                .border(1.0.dp, pureRimBrush, pureCardShape)
         } else {
             Modifier.fillMaxWidth()
         }
@@ -8756,6 +8774,15 @@ private fun OnyxSearchTabContent(
                 .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
         ) {
+            val searchPillPureRimBrush = remember(
+                onyxTheme.isPureGlassActive,
+                onyxTheme.isLightTheme,
+                onyxTheme.baseThemeMode,
+                onyxTheme.borderGlowIntensity,
+                onyxTheme.accentColor
+            ) {
+                if (onyxTheme.isPureGlassActive) pureGlassDirectionalRimBrush(onyxTheme) else null
+            }
             SearchQuickFilterPill.entries.forEach { pill ->
                 val selected = activePill == pill
                 Box(
@@ -8763,10 +8790,10 @@ private fun OnyxSearchTabContent(
                         .clip(CircleShape)
                         .background(if (selected) OnyxActivePill else onyxTheme.glassSurfaceColor)
                         .then(
-                            if (onyxTheme.isPureGlassActive && !selected) {
+                            if (searchPillPureRimBrush != null && !selected) {
                                 Modifier.border(
-                                    width = 0.85.dp,
-                                    brush = pureGlassDirectionalRimBrush(onyxTheme),
+                                    width = 1.0.dp,
+                                    brush = searchPillPureRimBrush,
                                     shape = CircleShape
                                 )
                             } else {

@@ -399,18 +399,18 @@ private fun buildAmoledPalette(
                 0.70f to Color(0xFF000000),
                 1.00f to Color(0xFF000000)
             ),
-            surfaceCard = Color(0x940E1016),
-            surfaceElevated = Color(0xA30E1016),
-            modalSurface = Color(0xE60A0C12),
-            surfaceBorder = Color(0x42FFFFFF),
-            borderWidthDp = 1.0f,
-            dockBorderColor = Color(0x42FFFFFF),
-            dockBorderWidthDp = 1.0f,
-            badgeFill = Color(0x9E141821),
-            badgeBorder = Color(0x42FFFFFF),
+            surfaceCard = Color(0x70080A0F),
+            surfaceElevated = Color(0x42000000),
+            modalSurface = Color(0xE6090C12),
+            surfaceBorder = Color(0x66FFFFFF),
+            borderWidthDp = 1.1f,
+            dockBorderColor = Color(0x99FFFFFF),
+            dockBorderWidthDp = 1.25f,
+            badgeFill = Color(0x8A10141E),
+            badgeBorder = Color(0x52FFFFFF),
             badgeBorderWidthDp = 0.85f,
-            dockActivePill = Color(0x2EFFFFFF),
-            dockActivePillBorder = Color(0x38FFFFFF),
+            dockActivePill = Color(0x29FFFFFF),
+            dockActivePillBorder = Color(0x61FFFFFF),
             primaryText = Color(0xFFFFFFFF),
             secondaryText = Color(0xFFA8B1C0),
             themeAmbientTint = Color(0xFF1D2638),
@@ -661,18 +661,18 @@ private fun buildDarkPalette(
                 0.68f to Color(0xFF0F1522),
                 1.00f to Color(0xFF121824)
             ),
-            surfaceCard = Color(0x85121622),
-            surfaceElevated = Color(0x94121622),
-            modalSurface = Color(0xE00E121C),
-            surfaceBorder = Color(0x4DFFFFFF),
-            borderWidthDp = 1.0f,
-            dockBorderColor = Color(0x4DFFFFFF),
-            dockBorderWidthDp = 1.0f,
-            badgeFill = Color(0x8A1A2232),
-            badgeBorder = Color(0x47FFFFFF),
+            surfaceCard = Color(0x6B0C1018),
+            surfaceElevated = Color(0x42000000),
+            modalSurface = Color(0xE00E131D),
+            surfaceBorder = Color(0x66FFFFFF),
+            borderWidthDp = 1.1f,
+            dockBorderColor = Color(0x99FFFFFF),
+            dockBorderWidthDp = 1.25f,
+            badgeFill = Color(0x7A141C2B),
+            badgeBorder = Color(0x52FFFFFF),
             badgeBorderWidthDp = 0.85f,
-            dockActivePill = Color(0x30FFFFFF),
-            dockActivePillBorder = Color(0x47FFFFFF),
+            dockActivePill = Color(0x29FFFFFF),
+            dockActivePillBorder = Color(0x61FFFFFF),
             primaryText = Color(0xFFFFFFFF),
             secondaryText = Color(0xFFB3BDD0),
             themeAmbientTint = Color(0xFF283754),
@@ -935,18 +935,18 @@ private fun buildLightPalette(
                 0.70f to Color(0xFFECF1F8),
                 1.00f to Color(0xFFF2F5FA)
             ),
-            surfaceCard = Color(0x9EFFFFFF),
-            surfaceElevated = Color(0xADFFFFFF),
-            modalSurface = Color(0xE6F8FAFF),
-            surfaceBorder = Color(0x2E1B2433),
-            borderWidthDp = 1.0f,
-            dockBorderColor = Color(0x331B2433),
-            dockBorderWidthDp = 1.0f,
-            badgeFill = Color(0xBDFFFFFF),
-            badgeBorder = Color(0x291B2433),
+            surfaceCard = Color(0x7AFFFFFF),
+            surfaceElevated = Color(0x8FFFFFFF),
+            modalSurface = Color(0xE6FFFFFF),
+            surfaceBorder = Color(0xE6FFFFFF),
+            borderWidthDp = 1.1f,
+            dockBorderColor = Color(0xE6FFFFFF),
+            dockBorderWidthDp = 1.25f,
+            badgeFill = Color(0xA6FFFFFF),
+            badgeBorder = Color(0x1A000000),
             badgeBorderWidthDp = 0.85f,
-            dockActivePill = Color(0x16111318),
-            dockActivePillBorder = Color(0xD9FFFFFF),
+            dockActivePill = Color(0x9EFFFFFF),
+            dockActivePillBorder = Color(0xEBFFFFFF),
             primaryText = Color(0xFF111318),
             secondaryText = lightSecondaryInk,
             themeAmbientTint = Color(0xFFB5C7E4),
@@ -1085,9 +1085,9 @@ fun computeOnyxThemeState(
     val surfaceColor = when {
         isPureGlass ->
             when {
-                isLight -> Color(0xFFFFFFFF).copy(alpha = 0.62f)
-                baseMode == AppBaseThemeMode.AMOLED -> Color(0xFF0E1016).copy(alpha = 0.58f)
-                else -> Color(0xFF121622).copy(alpha = 0.52f)
+                isLight -> Color(0xFFFFFFFF).copy(alpha = 0.48f)
+                baseMode == AppBaseThemeMode.AMOLED -> Color(0xFF080A0F).copy(alpha = 0.44f)
+                else -> Color(0xFF0C1018).copy(alpha = 0.42f)
             }
         settings.hudGlassStyle == HudGlassStyle.SUSPENDED_LIQUID_GLASS ->
             backdropBaseTint.copy(alpha = if (isLight) 0.72f else 0.56f)
@@ -1107,9 +1107,9 @@ fun computeOnyxThemeState(
     val elevatedColor = when {
         isPureGlass ->
             when {
-                isLight -> Color(0xFFFFFFFF).copy(alpha = 0.68f)
-                baseMode == AppBaseThemeMode.AMOLED -> Color(0xFF0E1016).copy(alpha = 0.64f)
-                else -> Color(0xFF121622).copy(alpha = 0.58f)
+                isLight -> Color(0xFFFFFFFF).copy(alpha = 0.56f)
+                baseMode == AppBaseThemeMode.AMOLED -> Color.Black.copy(alpha = 0.26f)
+                else -> Color.Black.copy(alpha = 0.26f)
             }
         settings.hudGlassStyle == HudGlassStyle.SUSPENDED_LIQUID_GLASS ->
             backdropBaseTint.copy(alpha = if (isLight) 0.64f else 0.48f)
@@ -1129,9 +1129,9 @@ fun computeOnyxThemeState(
     val resolvedModalSurface = when {
         isPureGlass ->
             when {
-                isLight -> Color(0xFFF8FAFF).copy(alpha = 0.90f)
-                baseMode == AppBaseThemeMode.AMOLED -> Color(0xFF0A0C12).copy(alpha = 0.90f)
-                else -> Color(0xFF0E121C).copy(alpha = 0.88f)
+                isLight -> Color(0xFFFFFFFF).copy(alpha = 0.90f)
+                baseMode == AppBaseThemeMode.AMOLED -> Color(0xFF090C12).copy(alpha = 0.90f)
+                else -> Color(0xFF0E131D).copy(alpha = 0.88f)
             }
         settings.hudGlassStyle == HudGlassStyle.SUSPENDED_LIQUID_GLASS ->
             backdropBaseTint.copy(alpha = if (isLight) 0.88f else 0.84f)
@@ -1220,7 +1220,7 @@ fun computeOnyxThemeState(
 
     val resolvedActiveTabPillColor = when {
         isPureGlass ->
-            if (isLight) Color(0x16111318) else Color.White.copy(alpha = 0.19f)
+            if (isLight) Color.White.copy(alpha = 0.62f) else Color.White.copy(alpha = 0.16f)
         settings.hudGlassStyle == HudGlassStyle.SUSPENDED_LIQUID_GLASS ->
             if (isLight) Color(0x18111318) else Color.White.copy(alpha = 0.16f)
         settings.hudGlassStyle == HudGlassStyle.CRYSTAL_CLEAR_GLASS ->
@@ -1232,7 +1232,7 @@ fun computeOnyxThemeState(
 
     val resolvedActiveTabPillBorderColor = when {
         isPureGlass ->
-            if (isLight) Color.White.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.30f)
+            if (isLight) Color.White.copy(alpha = 0.92f) else Color.White.copy(alpha = 0.38f)
         settings.hudGlassStyle == HudGlassStyle.SUSPENDED_LIQUID_GLASS ->
             if (isLight) Color.White.copy(alpha = 0.60f) else Color.White.copy(alpha = 0.14f)
         settings.hudGlassStyle == HudGlassStyle.CRYSTAL_CLEAR_GLASS ->
@@ -1849,15 +1849,13 @@ private fun buildOnyxBackdropGlassVisuals(
         HudGlassStyle.PURE_GLASS -> {
             val isAmoled = theme.baseThemeMode == AppBaseThemeMode.AMOLED
             val baseColor = when {
+                isModal && isLight -> Color(0xFFFFFFFF)
+                isModal && isAmoled -> Color(0xFF090C12)
+                isModal -> Color(0xFF0E131D)
                 isLight -> Color(0xFFFFFFFF)
-                isAmoled -> Color(0xFF0E1016)
-                else -> Color(0xFF121622)
+                else -> Color.Black
             }
-            val liveTintAlpha = (when {
-                isLight -> 0.56f
-                isAmoled -> 0.58f
-                else -> 0.46f
-            }).coerceIn(0f, 1f)
+            val liveTintAlpha = (if (isLight) 0.56f else 0.26f).coerceIn(0f, 1f)
             val fallbackAlpha = (if (isModal) {
                 when {
                     isLight -> 0.90f
@@ -1866,72 +1864,79 @@ private fun buildOnyxBackdropGlassVisuals(
                 }
             } else {
                 when {
-                    isLight -> 0.62f
-                    isAmoled -> 0.58f
-                    else -> 0.52f
+                    isLight -> 0.56f
+                    isAmoled -> 0.44f
+                    else -> 0.42f
                 }
             }).coerceIn(0f, 1f)
 
-            // Crisp luminous inner top-edge specular lip + subtle lower refraction bounce
-            val sheenBrush = Brush.verticalGradient(
-                0.00f to Color.White.copy(alpha = (if (isLight) 0.58f else if (isAmoled) 0.22f else 0.26f).coerceIn(0f, 1f)),
-                0.07f to Color.White.copy(alpha = (if (isLight) 0.26f else if (isAmoled) 0.08f else 0.10f).coerceIn(0f, 1f)),
-                0.42f to Color.Transparent,
-                0.90f to Color.Transparent,
-                1.00f to Color.White.copy(alpha = (if (isLight) 0.16f else 0.06f).coerceIn(0f, 1f))
-            )
-
-            // Directional specular rim: Dark 30%->8%->18%, AMOLED 26%->6%->16%, Light 85% top lip -> cool hairline
-            val baseTopLeftAlpha = when {
-                isLight -> 0.85f
-                isAmoled -> 0.26f
-                else -> 0.30f
+            // Crisp curved liquid-crystal gloss sheen
+            val sheenBrush = if (isLight) {
+                Brush.verticalGradient(
+                    0.00f to Color.White.copy(alpha = 0.34f),
+                    0.35f to Color.White.copy(alpha = 0.06f),
+                    1.00f to Color.Transparent
+                )
+            } else {
+                Brush.verticalGradient(
+                    0.00f to Color.White.copy(alpha = 0.14f),
+                    0.48f to Color.White.copy(alpha = 0.02f),
+                    1.00f to Color.White.copy(alpha = 0.08f)
+                )
             }
-            val baseMidAlpha = if (isLight) 0.14f else if (isAmoled) 0.06f else 0.08f
-            val baseBottomRightAlpha = if (isLight) 0.22f else if (isAmoled) 0.16f else 0.18f
 
-            val neutralTopLeft = Color.White.copy(alpha = (baseTopLeftAlpha + glow * 0.15f).coerceIn(0f, 0.96f))
-            val neutralMid = (if (isLight) Color(0xFF1B2433) else Color.White).copy(
-                alpha = (baseMidAlpha + glow * 0.12f).coerceIn(0f, 0.42f)
-            )
-            val neutralBottomRight = (if (isLight) Color(0xFF1B2433) else Color.White).copy(
-                alpha = (baseBottomRightAlpha + glow * 0.18f).coerceIn(0f, 0.56f)
-            )
+            // Signature curved glass bevel rim modulated smoothly by Glass Border Glow Intensity
+            val rimScale = (0.72f + glow * 0.56f).coerceIn(0.65f, 1.18f)
+            val neutralTopLeft = if (isLight) {
+                Color.White.copy(alpha = (0.90f * rimScale).coerceIn(0.65f, 0.98f))
+            } else {
+                Color.White.copy(alpha = (0.60f * rimScale).coerceIn(0.42f, 0.82f))
+            }
+            val neutralMid = if (isLight) {
+                Color.White.copy(alpha = (0.35f * rimScale).coerceIn(0.20f, 0.55f))
+            } else {
+                Color.White.copy(alpha = (0.14f * rimScale).coerceIn(0.08f, 0.28f))
+            }
+            val neutralBottomRight = if (isLight) {
+                Color.White.copy(alpha = (0.70f * rimScale).coerceIn(0.48f, 0.88f))
+            } else {
+                Color.White.copy(alpha = (0.36f * rimScale).coerceIn(0.22f, 0.56f))
+            }
 
-            val rimTopLeft = if (glow <= 0.01f) {
+            val rimTopLeft = if (glow <= 0.36f) {
                 neutralTopLeft
             } else {
                 lerp(
                     neutralTopLeft,
-                    accent.copy(alpha = (baseTopLeftAlpha + glow * 0.28f).coerceIn(0f, 0.95f)),
-                    (glow * 0.34f).coerceIn(0f, 1f)
+                    accent.copy(alpha = neutralTopLeft.alpha),
+                    (extraGlow * 0.28f).coerceIn(0f, 0.32f)
                 )
             }
-            val rimMid = if (glow <= 0.01f) {
+            val rimMid = if (glow <= 0.36f) {
                 neutralMid
             } else {
                 lerp(
                     neutralMid,
-                    accent.copy(alpha = (baseMidAlpha + glow * 0.26f).coerceIn(0f, 0.54f)),
-                    (glow * 0.45f).coerceIn(0f, 1f)
+                    accent.copy(alpha = (neutralMid.alpha + extraGlow * 0.14f).coerceIn(0f, 0.45f)),
+                    (extraGlow * 0.34f).coerceIn(0f, 0.38f)
                 )
             }
-            val rimBottomRight = if (glow <= 0.01f) {
+            val rimBottomRight = if (glow <= 0.36f) {
                 neutralBottomRight
             } else {
                 lerp(
                     neutralBottomRight,
-                    accent.copy(alpha = (baseBottomRightAlpha + glow * 0.34f).coerceIn(0f, 0.70f)),
-                    (glow * 0.58f).coerceIn(0f, 1f)
+                    accent.copy(alpha = (neutralBottomRight.alpha + extraGlow * 0.18f).coerceIn(0f, 0.65f)),
+                    (extraGlow * 0.38f).coerceIn(0f, 0.42f)
                 )
             }
 
             OnyxBackdropGlassVisuals(
                 hazeStyle = HazeStyle(
-                    backgroundColor = baseColor.copy(alpha = (if (isLight) 0.64f else if (isAmoled) 0.62f else 0.54f).coerceIn(0f, 1f)),
+                    backgroundColor = baseColor.copy(alpha = (if (isLight) 0.56f else 0.26f).coerceIn(0f, 1f)),
                     tint = HazeTint(color = baseColor.copy(alpha = liveTintAlpha)),
-                    blurRadius = 22.dp.coerceAtLeast(0.dp),
-                    noiseFactor = 0.025f.coerceIn(0f, 1f)
+                    blurRadius = 12.dp,
+                    noiseFactor = 0.015f
                 ),
                 fallbackTint = baseColor.copy(alpha = fallbackAlpha),
                 sheenBrush = sheenBrush,
@@ -1940,7 +1945,7 @@ private fun buildOnyxBackdropGlassVisuals(
                     0.48f to rimMid,
                     1.00f to rimBottomRight
                 ),
-                rimWidth = (1.0f + extraGlow * 0.28f).dp.coerceAtLeast(0.5.dp)
+                rimWidth = 1.25.dp
             )
         }
 
@@ -2034,17 +2039,49 @@ fun Modifier.onyxGlassSurface(
             .border(borderW, borderC, shape)
     }
 
-    val hazeState = if (useLiveBackdropBlur) LocalOnyxHazeState.current else null
-    val visuals = buildOnyxBackdropGlassVisuals(theme = theme, isModal = isModal)
+    // Keep live backdrop blur strictly off full-screen/sliding modal sheets in Pure Glass
+    // to prevent left-edge recession sampling seams and per-frame slide re-blurring.
+    val allowLiveBlur = useLiveBackdropBlur && !(isModal && theme.isPureGlassActive)
+    val hazeState = if (allowLiveBlur) LocalOnyxHazeState.current else null
+    val isPureGlassLightOuterHairline = theme.isPureGlassActive && theme.isLightTheme && !isModal
+    val visuals = remember(
+        theme.appUiTheme,
+        theme.glassStyle,
+        theme.baseThemeMode,
+        theme.isLightTheme,
+        theme.accentColor,
+        theme.borderGlowIntensity,
+        theme.appThemePalette.themeAmbientTint,
+        theme.glassElevatedColor,
+        theme.dockBorderColor,
+        theme.dockBorderWidth,
+        isModal
+    ) {
+        buildOnyxBackdropGlassVisuals(theme = theme, isModal = isModal)
+    }
 
     return if (hazeState != null) {
         this
+            .then(
+                if (isPureGlassLightOuterHairline) {
+                    Modifier.border(0.6.dp, Color.Black.copy(alpha = 0.10f), shape)
+                } else {
+                    Modifier
+                }
+            )
             .clip(shape)
             .hazeEffect(state = hazeState, style = visuals.hazeStyle)
             .background(visuals.sheenBrush)
             .border(visuals.rimWidth, visuals.rimBrush, shape)
     } else {
         this
+            .then(
+                if (isPureGlassLightOuterHairline) {
+                    Modifier.border(0.6.dp, Color.Black.copy(alpha = 0.10f), shape)
+                } else {
+                    Modifier
+                }
+            )
             .clip(shape)
             .background(visuals.fallbackTint)
             .background(visuals.sheenBrush)

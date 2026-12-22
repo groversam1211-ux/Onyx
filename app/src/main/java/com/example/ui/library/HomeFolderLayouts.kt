@@ -794,17 +794,41 @@ fun OnyxGlassPocketFolderCard(
         )
 
         // Lower Frosted Glass Pocket Sleeve
+        val pureRimBrush = remember(
+            onyxTheme.isPureGlassActive,
+            onyxTheme.isLightTheme,
+            onyxTheme.baseThemeMode,
+            onyxTheme.borderGlowIntensity,
+            onyxTheme.accentColor
+        ) {
+            if (onyxTheme.isPureGlassActive) pureGlassDirectionalRimBrush(onyxTheme) else null
+        }
+        val pureVeilBrush = remember(
+            onyxTheme.isPureGlassActive,
+            onyxTheme.isLightTheme,
+            onyxTheme.baseThemeMode
+        ) {
+            if (onyxTheme.isPureGlassActive) pureGlassFrostedVeilBrush(onyxTheme) else null
+        }
+        val pureLipBrush = remember(
+            onyxTheme.isPureGlassActive,
+            onyxTheme.isLightTheme,
+            onyxTheme.baseThemeMode,
+            onyxTheme.borderGlowIntensity
+        ) {
+            if (onyxTheme.isPureGlassActive) pureGlassTopLipBrush(onyxTheme) else null
+        }
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .then(
-                    if (onyxTheme.isPureGlassActive) {
+                    if (onyxTheme.isPureGlassActive && pureRimBrush != null) {
                         Modifier
                             .clip(pocketLipShape)
                             .border(
-                                width = 1.dp,
-                                brush = pureGlassDirectionalRimBrush(onyxTheme),
+                                width = 1.25.dp,
+                                brush = pureRimBrush,
                                 shape = pocketLipShape
                             )
                     } else {
@@ -850,7 +874,7 @@ fun OnyxGlassPocketFolderCard(
                     }
                 }
         ) {
-            if (onyxTheme.isPureGlassActive) {
+            if (onyxTheme.isPureGlassActive && pureVeilBrush != null) {
                 PureGlassBlurredThumbnailLayer(
                     video = frontVideo,
                     fallbackTint = if (onyxTheme.isLightTheme) Color(0xFFEEF3FA) else Color(0xFF0B0E14),
@@ -859,7 +883,7 @@ fun OnyxGlassPocketFolderCard(
                 Box(
                     modifier = Modifier
                         .matchParentSize()
-                        .background(pureGlassFrostedVeilBrush(onyxTheme))
+                        .background(pureVeilBrush)
                 )
             }
 
@@ -869,7 +893,7 @@ fun OnyxGlassPocketFolderCard(
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
                     .height(1.1.dp)
-                    .background(if (onyxTheme.isPureGlassActive) pureGlassTopLipBrush(onyxTheme) else lipHighlightBrush)
+                    .background(pureLipBrush ?: lipHighlightBrush)
             )
 
             Column(

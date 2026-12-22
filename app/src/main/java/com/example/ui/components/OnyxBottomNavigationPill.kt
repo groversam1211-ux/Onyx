@@ -40,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -130,6 +131,19 @@ fun OnyxBottomNavigationPill(
         modifier = modifier
             .fillMaxWidth(widthFraction)
             .height(pillHeight)
+            .then(
+                if (onyxTheme.isPureGlassActive && onyxTheme.isLightTheme && !isPreview) {
+                    Modifier.graphicsLayer {
+                        shadowElevation = 10.dp.toPx()
+                        shape = navBarShape
+                        ambientShadowColor = Color(0xFF0F172A).copy(alpha = 0.14f)
+                        spotShadowColor = Color(0xFF0F172A).copy(alpha = 0.18f)
+                        clip = false
+                    }
+                } else {
+                    Modifier
+                }
+            )
             .clip(navBarShape)
             .onyxGlassSurface(
                 shape = navBarShape,

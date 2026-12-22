@@ -1,7 +1,6 @@
 package com.example.ui.library
 
 import android.graphics.Bitmap
-import android.os.Build
 import android.util.LruCache
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
@@ -42,8 +41,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
@@ -111,38 +108,136 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Tiny 12x8 downsampled ambient bleed cache so translucent frosted pockets display real
- * thumbnail color glow stretched via GPU bilinear filtering (FilterQuality.Low) with zero
- * RenderEffect / Modifier.blur() jank across Android 7–15 at 60–144Hz.
+ * Dedicated 48x32 separately keyed cached blurred color-bleed bitmap strictly for the hidden
+ * frosted pocket lip layer. Keyed under `"${thumbKey}_pocket_bleed"` so it never collides with
+ * or downgrades any visible full-resolution thumbnail cache, and drawn with GPU bilinear
+ * filtering ([FilterQuality.High]) with zero live RenderEffect / Modifier.blur() cost.
  */
 private object PocketColorBleedCache {
-    private const val BLEED_W = 12
-    private const val BLEED_H = 8
+    private const val BLEED_W = 48
+    private const val BLEED_H = 32
+    private const val BLUR_RADIUS = 3
     private val cache = LruCache<String, ImageBitmap>(64)
+    private val avgColorCache = LruCache<String, Int>(128)
+    private val scratchBufA = ThreadLocal.withInitial { IntArray(BLEED_W * BLEED_H) }
+    private val scratchBufB = ThreadLocal.withInitial { IntArray(BLEED_W * BLEED_H) }
 
-    fun get(key: String): ImageBitmap? = synchronized(cache) { cache.get(key) }
+    fun bleedKeyFor(thumbKey: String): String = "${thumbKey}_pocket_bleed"
 
-    fun put(key: String, bitmap: ImageBitmap) {
-        synchronized(cache) { cache.put(key, bitmap) }
+    fun get(bleedKey: String): ImageBitmap? = synchronized(cache) { cache.get(bleedKey) }
+
+    fun put(bleedKey: String, bitmap: ImageBitmap) {
+        synchronized(cache) { cache.put(bleedKey, bitmap) }
     }
 
-    fun downsample(source: ImageBitmap): ImageBitmap? {
+    fun downsampleAndBlur(source: ImageBitmap): ImageBitmap? {
         return runCatching {
-            val src = source.asAndroidBitmap()
-            if (src.isRecycled || src.width <= 0 || src.height <= 0) return null
-            val scaled = Bitmap.createScaledBitmap(src, BLEED_W, BLEED_H, true)
-            scaled.asImageBitmap()
+            val rawSrc = source.asAndroidBitmap()
+            if (rawSrc.isRecycled || rawSrc.width <= 0 || rawSrc.height <= 0) return null
+            val safeSrc = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O &&
+                rawSrc.config == Bitmap.Config.HARDWARE
+            ) {
+                rawSrc.copy(Bitmap.Config.ARGB_8888, false) ?: return null
+            } else {
+                rawSrc
+            }
+            val scaled = Bitmap.createScaledBitmap(safeSrc, BLEED_W, BLEED_H, true)
+            if (safeSrc !== rawSrc) safeSrc.recycle()
+            val argb = if (scaled.config == Bitmap.Config.ARGB_8888) {
+                scaled
+            } else {
+                scaled.copy(Bitmap.Config.ARGB_8888, false)
+            }
+            val bufA = scratchBufA.get() ?: IntArray(BLEED_W * BLEED_H)
+            val bufB = scratchBufB.get() ?: IntArray(BLEED_W * BLEED_H)
+            argb.getPixels(bufA, 0, BLEED_W, 0, 0, BLEED_W, BLEED_H)
+            if (argb !== scaled) argb.recycle()
+            if (scaled !== safeSrc && scaled !== rawSrc) scaled.recycle()
+
+            boxBlurPass(bufA, bufB, BLEED_W, BLEED_H, BLUR_RADIUS, horizontal = true)
+            boxBlurPass(bufB, bufA, BLEED_W, BLEED_H, BLUR_RADIUS, horizontal = false)
+            boxBlurPass(bufA, bufB, BLEED_W, BLEED_H, BLUR_RADIUS, horizontal = true)
+            boxBlurPass(bufB, bufA, BLEED_W, BLEED_H, BLUR_RADIUS, horizontal = false)
+
+            val out = Bitmap.createBitmap(BLEED_W, BLEED_H, Bitmap.Config.ARGB_8888)
+            out.setPixels(bufA, 0, BLEED_W, 0, 0, BLEED_W, BLEED_H)
+            out.asImageBitmap()
         }.getOrNull()
     }
 
-    private val avgColorCache = LruCache<String, Int>(128)
+    private fun boxBlurPass(
+        src: IntArray,
+        dst: IntArray,
+        width: Int,
+        height: Int,
+        radius: Int,
+        horizontal: Boolean
+    ) {
+        val div = radius * 2 + 1
+        if (horizontal) {
+            for (y in 0 until height) {
+                val row = y * width
+                var aSum = 0
+                var rSum = 0
+                var gSum = 0
+                var bSum = 0
+                for (i in -radius..radius) {
+                    val px = src[row + i.coerceIn(0, width - 1)]
+                    aSum += (px ushr 24) and 0xFF
+                    rSum += (px ushr 16) and 0xFF
+                    gSum += (px ushr 8) and 0xFF
+                    bSum += px and 0xFF
+                }
+                for (x in 0 until width) {
+                    dst[row + x] =
+                        ((aSum / div) shl 24) or
+                            ((rSum / div) shl 16) or
+                            ((gSum / div) shl 8) or
+                            (bSum / div)
+                    val outPx = src[row + (x - radius).coerceIn(0, width - 1)]
+                    val inPx = src[row + (x + radius + 1).coerceIn(0, width - 1)]
+                    aSum += ((inPx ushr 24) and 0xFF) - ((outPx ushr 24) and 0xFF)
+                    rSum += ((inPx ushr 16) and 0xFF) - ((outPx ushr 16) and 0xFF)
+                    gSum += ((inPx ushr 8) and 0xFF) - ((outPx ushr 8) and 0xFF)
+                    bSum += (inPx and 0xFF) - (outPx and 0xFF)
+                }
+            }
+        } else {
+            for (x in 0 until width) {
+                var aSum = 0
+                var rSum = 0
+                var gSum = 0
+                var bSum = 0
+                for (i in -radius..radius) {
+                    val px = src[i.coerceIn(0, height - 1) * width + x]
+                    aSum += (px ushr 24) and 0xFF
+                    rSum += (px ushr 16) and 0xFF
+                    gSum += (px ushr 8) and 0xFF
+                    bSum += px and 0xFF
+                }
+                for (y in 0 until height) {
+                    dst[y * width + x] =
+                        ((aSum / div) shl 24) or
+                            ((rSum / div) shl 16) or
+                            ((gSum / div) shl 8) or
+                            (bSum / div)
+                    val outPx = src[(y - radius).coerceIn(0, height - 1) * width + x]
+                    val inPx = src[(y + radius + 1).coerceIn(0, height - 1) * width + x]
+                    aSum += ((inPx ushr 24) and 0xFF) - ((outPx ushr 24) and 0xFF)
+                    rSum += ((inPx ushr 16) and 0xFF) - ((outPx ushr 16) and 0xFF)
+                    gSum += ((inPx ushr 8) and 0xFF) - ((outPx ushr 8) and 0xFF)
+                    bSum += (inPx and 0xFF) - (outPx and 0xFF)
+                }
+            }
+        }
+    }
 
-    fun getAvgColor(key: String): Color? {
-        val packed = synchronized(avgColorCache) { avgColorCache.get(key) } ?: return null
+    fun getAvgColor(bleedKey: String): Color? {
+        val packed = synchronized(avgColorCache) { avgColorCache.get(bleedKey) } ?: return null
         return Color(packed)
     }
 
-    fun computeAndCacheAvgColor(key: String, bleed: ImageBitmap): Color? {
+    fun computeAndCacheAvgColor(bleedKey: String, bleed: ImageBitmap): Color? {
         return runCatching {
             val bmp = bleed.asAndroidBitmap()
             if (bmp.isRecycled || bmp.width <= 0 || bmp.height <= 0) return null
@@ -150,8 +245,8 @@ private object PocketColorBleedCache {
             var g = 0L
             var b = 0L
             var count = 0L
-            for (y in 0 until bmp.height) {
-                for (x in 0 until bmp.width) {
+            for (y in 0 until bmp.height step 2) {
+                for (x in 0 until bmp.width step 2) {
                     val px = bmp.getPixel(x, y)
                     r += android.graphics.Color.red(px)
                     g += android.graphics.Color.green(px)
@@ -165,7 +260,7 @@ private object PocketColorBleedCache {
                 (g / count).toInt().coerceIn(0, 255),
                 (b / count).toInt().coerceIn(0, 255)
             )
-            synchronized(avgColorCache) { avgColorCache.put(key, packed) }
+            synchronized(avgColorCache) { avgColorCache.put(bleedKey, packed) }
             Color(packed)
         }.getOrNull()
     }
@@ -176,78 +271,109 @@ internal fun pureGlassFrostedVeilBrush(onyxTheme: OnyxThemeState): Brush {
     val isAmoled = onyxTheme.baseThemeMode == AppBaseThemeMode.AMOLED
     return when {
         isLight -> Brush.verticalGradient(
-            0.00f to Color(0xFFF8FAFF).copy(alpha = 0.64f),
-            0.55f to Color(0xFFF8FAFF).copy(alpha = 0.68f),
-            1.00f to Color(0xFFF8FAFF).copy(alpha = 0.72f)
+            0.00f to Color(0xFFFFFFFF).copy(alpha = 0.48f),
+            0.55f to Color(0xFFFFFFFF).copy(alpha = 0.52f),
+            1.00f to Color(0xFFFFFFFF).copy(alpha = 0.56f)
         )
         isAmoled -> Brush.verticalGradient(
-            0.00f to Color(0xFF08090C).copy(alpha = 0.58f),
-            0.55f to Color(0xFF08090C).copy(alpha = 0.62f),
-            1.00f to Color(0xFF08090C).copy(alpha = 0.66f)
+            0.00f to Color(0xFF080A0F).copy(alpha = 0.44f),
+            0.55f to Color(0xFF080A0F).copy(alpha = 0.48f),
+            1.00f to Color(0xFF080A0F).copy(alpha = 0.52f)
         )
         else -> Brush.verticalGradient(
-            0.00f to Color(0xFF0D1017).copy(alpha = 0.56f),
-            0.55f to Color(0xFF0D1017).copy(alpha = 0.60f),
-            1.00f to Color(0xFF0D1017).copy(alpha = 0.64f)
+            0.00f to Color(0xFF0C1018).copy(alpha = 0.42f),
+            0.55f to Color(0xFF0C1018).copy(alpha = 0.46f),
+            1.00f to Color(0xFF0C1018).copy(alpha = 0.50f)
         )
     }
 }
 
 internal fun pureGlassDirectionalRimBrush(onyxTheme: OnyxThemeState): Brush {
     val isLight = onyxTheme.isLightTheme
-    val isAmoled = onyxTheme.baseThemeMode == AppBaseThemeMode.AMOLED
-    return when {
-        isLight -> Brush.linearGradient(
-            0.00f to Color.White.copy(alpha = 0.85f),
-            0.48f to Color(0xFF1B2433).copy(alpha = 0.14f),
-            1.00f to Color(0xFF1B2433).copy(alpha = 0.22f)
-        )
-        isAmoled -> Brush.linearGradient(
-            0.00f to Color.White.copy(alpha = 0.26f),
-            0.48f to Color.White.copy(alpha = 0.06f),
-            1.00f to Color.White.copy(alpha = 0.16f)
-        )
-        else -> Brush.linearGradient(
-            0.00f to Color.White.copy(alpha = 0.30f),
-            0.48f to Color.White.copy(alpha = 0.08f),
-            1.00f to Color.White.copy(alpha = 0.18f)
+    val glow = onyxTheme.borderGlowIntensity.coerceIn(0f, 1f)
+    val extraGlow = ((glow - 0.35f).coerceAtLeast(0f) / 0.65f).coerceIn(0f, 1f)
+    val accent = onyxTheme.accentColor
+    val rimScale = (0.72f + glow * 0.56f).coerceIn(0.65f, 1.18f)
+
+    val neutralTopLeft = if (isLight) {
+        Color.White.copy(alpha = (0.90f * rimScale).coerceIn(0.65f, 0.98f))
+    } else {
+        Color.White.copy(alpha = (0.60f * rimScale).coerceIn(0.42f, 0.82f))
+    }
+    val neutralMid = if (isLight) {
+        Color.White.copy(alpha = (0.35f * rimScale).coerceIn(0.20f, 0.55f))
+    } else {
+        Color.White.copy(alpha = (0.14f * rimScale).coerceIn(0.08f, 0.28f))
+    }
+    val neutralBottomRight = if (isLight) {
+        Color.White.copy(alpha = (0.70f * rimScale).coerceIn(0.48f, 0.88f))
+    } else {
+        Color.White.copy(alpha = (0.36f * rimScale).coerceIn(0.22f, 0.56f))
+    }
+
+    val topLeft = if (glow <= 0.36f) {
+        neutralTopLeft
+    } else {
+        lerp(
+            neutralTopLeft,
+            accent.copy(alpha = neutralTopLeft.alpha),
+            (extraGlow * 0.28f).coerceIn(0f, 0.32f)
         )
     }
+    val mid = if (glow <= 0.36f) {
+        neutralMid
+    } else {
+        lerp(
+            neutralMid,
+            accent.copy(alpha = (neutralMid.alpha + extraGlow * 0.14f).coerceIn(0f, 0.45f)),
+            (extraGlow * 0.34f).coerceIn(0f, 0.38f)
+        )
+    }
+    val bottomRight = if (glow <= 0.36f) {
+        neutralBottomRight
+    } else {
+        lerp(
+            neutralBottomRight,
+            accent.copy(alpha = (neutralBottomRight.alpha + extraGlow * 0.18f).coerceIn(0f, 0.65f)),
+            (extraGlow * 0.38f).coerceIn(0f, 0.42f)
+        )
+    }
+
+    return Brush.linearGradient(
+        0.00f to topLeft,
+        0.48f to mid,
+        1.00f to bottomRight
+    )
 }
 
 internal fun pureGlassTopLipBrush(onyxTheme: OnyxThemeState): Brush {
     val isLight = onyxTheme.isLightTheme
-    val isAmoled = onyxTheme.baseThemeMode == AppBaseThemeMode.AMOLED
-    return when {
-        isLight -> Brush.horizontalGradient(
+    val glow = onyxTheme.borderGlowIntensity.coerceIn(0f, 1f)
+    val rimScale = (0.72f + glow * 0.56f).coerceIn(0.65f, 1.18f)
+    return if (isLight) {
+        Brush.horizontalGradient(
             0.00f to Color.Transparent,
-            0.16f to Color.White.copy(alpha = 0.72f),
-            0.50f to Color.White.copy(alpha = 0.88f),
-            0.84f to Color.White.copy(alpha = 0.72f),
+            0.14f to Color.White.copy(alpha = (0.78f * rimScale).coerceIn(0.55f, 0.96f)),
+            0.50f to Color.White.copy(alpha = (0.92f * rimScale).coerceIn(0.70f, 1.00f)),
+            0.86f to Color.White.copy(alpha = (0.78f * rimScale).coerceIn(0.55f, 0.96f)),
             1.00f to Color.Transparent
         )
-        isAmoled -> Brush.horizontalGradient(
+    } else {
+        Brush.horizontalGradient(
             0.00f to Color.Transparent,
-            0.16f to Color.White.copy(alpha = 0.18f),
-            0.50f to Color.White.copy(alpha = 0.28f),
-            0.84f to Color.White.copy(alpha = 0.18f),
-            1.00f to Color.Transparent
-        )
-        else -> Brush.horizontalGradient(
-            0.00f to Color.Transparent,
-            0.16f to Color.White.copy(alpha = 0.22f),
-            0.50f to Color.White.copy(alpha = 0.34f),
-            0.84f to Color.White.copy(alpha = 0.22f),
+            0.14f to Color.White.copy(alpha = (0.38f * rimScale).coerceIn(0.24f, 0.58f)),
+            0.50f to Color.White.copy(alpha = (0.58f * rimScale).coerceIn(0.40f, 0.78f)),
+            0.86f to Color.White.copy(alpha = (0.38f * rimScale).coerceIn(0.24f, 0.58f)),
             1.00f to Color.Transparent
         )
     }
 }
 
 /**
- * Pure Glass blurred own-thumbnail bleed-through layer.
- * Uses GPU [Modifier.blur] (`RenderEffect`) on Android 12+ (API 31+) with slight overscale so
- * edges stay solid inside the clipped pocket contour, backed by [PocketColorBleedCache] for
- * instant cold-frame continuity and smooth API < 31 fallback.
+ * Pure Glass pre-blurred own-thumbnail bleed-through layer clipped strictly behind frosted
+ * front pocket lips. Uses the separately keyed 48x32 [PocketColorBleedCache] bitmap rendered
+ * with GPU bilinear filtering ([FilterQuality.High]) — zero live per-card `Modifier.blur()`
+ * or `RenderEffect` cost during 120Hz–144Hz scrolling and zero change to visible thumbnails.
  */
 @Composable
 internal fun PureGlassBlurredThumbnailLayer(
@@ -264,16 +390,19 @@ internal fun PureGlassBlurredThumbnailLayer(
     ) {
         video?.let { OnyxThumbnailLoader.thumbKeyFor(it, 320, 180) }
     }
-    val syncBleed = remember(thumbKey) {
-        thumbKey?.let { PocketColorBleedCache.get(it) }
+    val bleedKey = remember(thumbKey) {
+        thumbKey?.let { PocketColorBleedCache.bleedKeyFor(it) }
+    }
+    val syncBleed = remember(bleedKey) {
+        bleedKey?.let { PocketColorBleedCache.get(it) }
     }
     val bleedBitmap: ImageBitmap? = if (syncBleed != null) {
         syncBleed
     } else {
-        var loadedBleed by remember(thumbKey) { mutableStateOf<ImageBitmap?>(null) }
-        if (video != null && thumbKey != null && loadedBleed == null) {
-            LaunchedEffect(thumbKey) {
-                val cachedBleed = PocketColorBleedCache.get(thumbKey)
+        var loadedBleed by remember(bleedKey) { mutableStateOf<ImageBitmap?>(null) }
+        if (video != null && thumbKey != null && bleedKey != null && loadedBleed == null) {
+            LaunchedEffect(bleedKey) {
+                val cachedBleed = PocketColorBleedCache.get(bleedKey)
                 if (cachedBleed != null) {
                     loadedBleed = cachedBleed
                     return@LaunchedEffect
@@ -287,14 +416,14 @@ internal fun PureGlassBlurredThumbnailLayer(
                         isVault = false
                     )
                 if (src != null) {
-                    val tiny = withContext(Dispatchers.Default) {
-                        PocketColorBleedCache.downsample(src)?.also {
-                            PocketColorBleedCache.computeAndCacheAvgColor(thumbKey, it)
+                    val blurredBleed = withContext(FrostedBlurCache.blurDispatcher) {
+                        PocketColorBleedCache.downsampleAndBlur(src)?.also {
+                            PocketColorBleedCache.computeAndCacheAvgColor(bleedKey, it)
                         }
                     }
-                    if (tiny != null) {
-                        PocketColorBleedCache.put(thumbKey, tiny)
-                        loadedBleed = tiny
+                    if (blurredBleed != null) {
+                        PocketColorBleedCache.put(bleedKey, blurredBleed)
+                        loadedBleed = blurredBleed
                     }
                 }
             }
@@ -308,28 +437,13 @@ internal fun PureGlassBlurredThumbnailLayer(
                 bitmap = bleedBitmap,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                filterQuality = FilterQuality.Medium,
+                filterQuality = FilterQuality.High,
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        scaleX = 1.18f
-                        scaleY = 1.18f
+                        scaleX = 1.14f
+                        scaleY = 1.14f
                     }
-            )
-        }
-        if (video != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            VideoAsyncThumbnail(
-                video = video,
-                targetWidthPx = 320,
-                targetHeightPx = 180,
-                animateFadeIn = false,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        scaleX = 1.18f
-                        scaleY = 1.18f
-                    }
-                    .blur(radius = 24.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle)
             )
         }
     }
@@ -355,19 +469,22 @@ internal fun PureGlassRowAmbientWash(
     ) {
         video?.let { OnyxThumbnailLoader.thumbKeyFor(it, 320, 180) }
     }
-    var avgColor by remember(thumbKey) {
-        mutableStateOf<Color?>(thumbKey?.let { PocketColorBleedCache.getAvgColor(it) })
+    val bleedKey = remember(thumbKey) {
+        thumbKey?.let { PocketColorBleedCache.bleedKeyFor(it) }
     }
-    if (video != null && thumbKey != null && avgColor == null) {
-        LaunchedEffect(thumbKey) {
-            PocketColorBleedCache.getAvgColor(thumbKey)?.let {
+    var avgColor by remember(bleedKey) {
+        mutableStateOf<Color?>(bleedKey?.let { PocketColorBleedCache.getAvgColor(it) })
+    }
+    if (video != null && thumbKey != null && bleedKey != null && avgColor == null) {
+        LaunchedEffect(bleedKey) {
+            PocketColorBleedCache.getAvgColor(bleedKey)?.let {
                 avgColor = it
                 return@LaunchedEffect
             }
-            val cachedBleed = PocketColorBleedCache.get(thumbKey)
+            val cachedBleed = PocketColorBleedCache.get(bleedKey)
             val resolvedColor = if (cachedBleed != null) {
-                withContext(Dispatchers.Default) {
-                    PocketColorBleedCache.computeAndCacheAvgColor(thumbKey, cachedBleed)
+                withContext(FrostedBlurCache.blurDispatcher) {
+                    PocketColorBleedCache.computeAndCacheAvgColor(bleedKey, cachedBleed)
                 }
             } else {
                 val src = OnyxThumbnailLoader.getFromRamCache(thumbKey, isVault = false)
@@ -379,11 +496,11 @@ internal fun PureGlassRowAmbientWash(
                         isVault = false
                     )
                 if (src != null) {
-                    withContext(Dispatchers.Default) {
-                        val tiny = PocketColorBleedCache.downsample(src)
-                        if (tiny != null) {
-                            PocketColorBleedCache.put(thumbKey, tiny)
-                            PocketColorBleedCache.computeAndCacheAvgColor(thumbKey, tiny)
+                    withContext(FrostedBlurCache.blurDispatcher) {
+                        val blurredBleed = PocketColorBleedCache.downsampleAndBlur(src)
+                        if (blurredBleed != null) {
+                            PocketColorBleedCache.put(bleedKey, blurredBleed)
+                            PocketColorBleedCache.computeAndCacheAvgColor(bleedKey, blurredBleed)
                         } else null
                     }
                 } else null
@@ -737,16 +854,19 @@ private fun PocketAmbientColorBleedLayer(
     ) {
         video?.let { OnyxThumbnailLoader.thumbKeyFor(it, 320, 180) }
     }
-    val syncBleed = remember(thumbKey) {
-        thumbKey?.let { PocketColorBleedCache.get(it) }
+    val bleedKey = remember(thumbKey) {
+        thumbKey?.let { PocketColorBleedCache.bleedKeyFor(it) }
+    }
+    val syncBleed = remember(bleedKey) {
+        bleedKey?.let { PocketColorBleedCache.get(it) }
     }
     val bleedBitmap: ImageBitmap? = if (syncBleed != null) {
         syncBleed
     } else {
-        var loadedBleed by remember(thumbKey) { mutableStateOf<ImageBitmap?>(null) }
-        if (video != null && thumbKey != null && loadedBleed == null) {
-            LaunchedEffect(thumbKey) {
-                val cachedBleed = PocketColorBleedCache.get(thumbKey)
+        var loadedBleed by remember(bleedKey) { mutableStateOf<ImageBitmap?>(null) }
+        if (video != null && thumbKey != null && bleedKey != null && loadedBleed == null) {
+            LaunchedEffect(bleedKey) {
+                val cachedBleed = PocketColorBleedCache.get(bleedKey)
                 if (cachedBleed != null) {
                     loadedBleed = cachedBleed
                     return@LaunchedEffect
@@ -760,12 +880,12 @@ private fun PocketAmbientColorBleedLayer(
                         isVault = false
                     )
                 if (src != null) {
-                    val tiny = withContext(Dispatchers.Default) {
-                        PocketColorBleedCache.downsample(src)
+                    val blurredBleed = withContext(FrostedBlurCache.blurDispatcher) {
+                        PocketColorBleedCache.downsampleAndBlur(src)
                     }
-                    if (tiny != null) {
-                        PocketColorBleedCache.put(thumbKey, tiny)
-                        loadedBleed = tiny
+                    if (blurredBleed != null) {
+                        PocketColorBleedCache.put(bleedKey, blurredBleed)
+                        loadedBleed = blurredBleed
                     }
                 }
             }
@@ -824,7 +944,8 @@ internal fun FrostedPocketFolderCard(
         onyxTheme.accentColor,
         onyxTheme.modalSurfaceColor,
         onyxTheme.appThemePalette,
-        onyxTheme.isPureGlassActive
+        onyxTheme.isPureGlassActive,
+        onyxTheme.borderGlowIntensity
     ) {
         resolveFrostedPocketThemeSpec(onyxTheme)
     }
@@ -1811,7 +1932,8 @@ internal fun TabbedPocketFolderCard(
         onyxTheme.accentColor,
         onyxTheme.modalSurfaceColor,
         onyxTheme.appThemePalette,
-        onyxTheme.isPureGlassActive
+        onyxTheme.isPureGlassActive,
+        onyxTheme.borderGlowIntensity
     ) {
         resolveTabbedInterlockThemeSpec(onyxTheme)
     }
@@ -2456,7 +2578,8 @@ private fun SleevePocketFolderCardContent(
         onyxTheme.accentColor,
         onyxTheme.modalSurfaceColor,
         onyxTheme.appThemePalette,
-        onyxTheme.isPureGlassActive
+        onyxTheme.isPureGlassActive,
+        onyxTheme.borderGlowIntensity
     ) {
         resolveSleeveThemeSpec(onyxTheme)
     }
@@ -2628,8 +2751,20 @@ private fun SleevePocketFolderCardContent(
                     bottomEnd = 12.dp
                 )
             }
-            val pureRimBrush = remember(onyxTheme.isLightTheme, onyxTheme.baseThemeMode) {
+            val pureRimBrush = remember(
+                onyxTheme.isLightTheme,
+                onyxTheme.baseThemeMode,
+                onyxTheme.borderGlowIntensity,
+                onyxTheme.accentColor
+            ) {
                 pureGlassDirectionalRimBrush(onyxTheme)
+            }
+            val pureLipBrush = remember(
+                onyxTheme.isLightTheme,
+                onyxTheme.baseThemeMode,
+                onyxTheme.borderGlowIntensity
+            ) {
+                pureGlassTopLipBrush(onyxTheme)
             }
             Box(
                 modifier = Modifier
@@ -2653,7 +2788,7 @@ private fun SleevePocketFolderCardContent(
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
                         .height(1.dp)
-                        .background(pureGlassTopLipBrush(onyxTheme))
+                        .background(pureLipBrush)
                 )
                 Box(
                     modifier = Modifier
@@ -2665,7 +2800,7 @@ private fun SleevePocketFolderCardContent(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .border(1.dp, pureRimBrush, sleeveShape)
+                        .border(1.25.dp, pureRimBrush, sleeveShape)
                         .drawWithCache {
                             val leftRadius = CornerRadius(18.dp.toPx(), 18.dp.toPx())
                             val rightRadius = CornerRadius(12.dp.toPx(), 12.dp.toPx())

@@ -1029,7 +1029,8 @@ private data class FolioThemeCacheKey(
     val modalSurfaceColor: Color,
     val appThemePalette: AppThemePalette,
     val primaryTextColor: Color,
-    val isPureGlassActive: Boolean
+    val isPureGlassActive: Boolean,
+    val borderGlowIntensity: Float
 )
 
 private data class FolioChromeCacheKey(
@@ -1368,7 +1369,8 @@ internal fun OnyxFolioFolderCard(
         onyxTheme.modalSurfaceColor,
         onyxTheme.appThemePalette,
         onyxTheme.primaryTextColor,
-        onyxTheme.isPureGlassActive
+        onyxTheme.isPureGlassActive,
+        onyxTheme.borderGlowIntensity
     ) {
         FolioThemeCacheKey(
             isLightTheme = onyxTheme.isLightTheme,
@@ -1377,7 +1379,8 @@ internal fun OnyxFolioFolderCard(
             modalSurfaceColor = onyxTheme.modalSurfaceColor,
             appThemePalette = onyxTheme.appThemePalette,
             primaryTextColor = onyxTheme.primaryTextColor,
-            isPureGlassActive = onyxTheme.isPureGlassActive
+            isPureGlassActive = onyxTheme.isPureGlassActive,
+            borderGlowIntensity = onyxTheme.borderGlowIntensity
         )
     }
     val themeSpec = remember(themeKey) {
@@ -2207,13 +2210,13 @@ internal fun OnyxGlassPocketUnboundCard(
 
         // Sleek lower-cut tabless opaque/frosted front sleeve pocket
         val isPureGlass = onyxTheme.isPureGlassActive
-        val pureRimBrush = remember(isPureGlass, isLight, isAmoled) {
+        val pureRimBrush = remember(isPureGlass, isLight, isAmoled, onyxTheme.borderGlowIntensity, onyxTheme.accentColor) {
             if (isPureGlass) pureGlassDirectionalRimBrush(onyxTheme) else null
         }
         val pureVeilBrush = remember(isPureGlass, isLight, isAmoled) {
             if (isPureGlass) pureGlassFrostedVeilBrush(onyxTheme) else null
         }
-        val pureLipBrush = remember(isPureGlass, isLight, isAmoled) {
+        val pureLipBrush = remember(isPureGlass, isLight, isAmoled, onyxTheme.borderGlowIntensity) {
             if (isPureGlass) pureGlassTopLipBrush(onyxTheme) else null
         }
         Box(
@@ -2244,7 +2247,7 @@ internal fun OnyxGlassPocketUnboundCard(
                 )
                 .drawWithCache {
                     val outerOutline = FolioSleeveFrontShape.createOutline(size, layoutDirection, this)
-                    val rimStroke = Stroke(width = (if (isPureGlass) 1.dp else 0.75.dp).toPx() * 2f)
+                    val rimStroke = Stroke(width = (if (isPureGlass) 1.25.dp else 0.75.dp).toPx() * 2f)
                     val selStroke = Stroke(width = 1.5.dp.toPx() * 2f)
                     val lipY = 0.75.dp.toPx()
                     val lipInset = 12.dp.toPx()
@@ -2499,7 +2502,8 @@ private fun OnyxFolioUnboundCard(
         onyxTheme.modalSurfaceColor,
         onyxTheme.appThemePalette,
         onyxTheme.primaryTextColor,
-        onyxTheme.isPureGlassActive
+        onyxTheme.isPureGlassActive,
+        onyxTheme.borderGlowIntensity
     ) {
         FolioThemeCacheKey(
             isLightTheme = onyxTheme.isLightTheme,
@@ -2508,7 +2512,8 @@ private fun OnyxFolioUnboundCard(
             modalSurfaceColor = onyxTheme.modalSurfaceColor,
             appThemePalette = onyxTheme.appThemePalette,
             primaryTextColor = onyxTheme.primaryTextColor,
-            isPureGlassActive = onyxTheme.isPureGlassActive
+            isPureGlassActive = onyxTheme.isPureGlassActive,
+            borderGlowIntensity = onyxTheme.borderGlowIntensity
         )
     }
     val themeSpec = remember(themeKey) {

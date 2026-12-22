@@ -105,6 +105,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -669,12 +670,48 @@ fun OnyxSortAndViewBottomSheet(
                     }
                     .then(
                         if (onyxTheme.isPureGlassActive) {
-                            Modifier.onyxGlassSurface(
-                                shape = SortSheetShape,
-                                theme = onyxTheme,
-                                useLiveBackdropBlur = true,
-                                isModal = true
-                            )
+                            Modifier
+                                .clip(SortSheetShape)
+                                .background(onyxTheme.modalSurfaceColor)
+                                .border(
+                                    width = 0.75.dp,
+                                    color = if (onyxTheme.isLightTheme) {
+                                        Color.Black.copy(alpha = 0.10f)
+                                    } else {
+                                        Color.White.copy(alpha = 0.22f)
+                                    },
+                                    shape = SortSheetShape
+                                )
+                                .drawBehind {
+                                    // Crisp uniform top-edge crystal gloss & specular bevel (zero left-side seam)
+                                    val sheen = if (onyxTheme.isLightTheme) {
+                                        Brush.verticalGradient(
+                                            0.00f to Color.White.copy(alpha = 0.42f),
+                                            0.18f to Color.White.copy(alpha = 0.08f),
+                                            0.45f to Color.Transparent
+                                        )
+                                    } else {
+                                        Brush.verticalGradient(
+                                            0.00f to Color.White.copy(alpha = 0.13f),
+                                            0.16f to Color.White.copy(alpha = 0.03f),
+                                            0.42f to Color.Transparent
+                                        )
+                                    }
+                                    drawRect(sheen)
+                                    val lipAlpha = if (onyxTheme.isLightTheme) 0.92f else 0.56f
+                                    drawLine(
+                                        brush = Brush.horizontalGradient(
+                                            0.00f to Color.Transparent,
+                                            0.10f to Color.White.copy(alpha = lipAlpha * 0.72f),
+                                            0.50f to Color.White.copy(alpha = lipAlpha),
+                                            0.90f to Color.White.copy(alpha = lipAlpha * 0.72f),
+                                            1.00f to Color.Transparent
+                                        ),
+                                        start = Offset(24.dp.toPx(), 0.75.dp.toPx()),
+                                        end = Offset((size.width - 24.dp.toPx()).coerceAtLeast(24.dp.toPx()), 0.75.dp.toPx()),
+                                        strokeWidth = 1.25.dp.toPx()
+                                    )
+                                }
                         } else {
                             Modifier
                                 .clip(SortSheetShape)
@@ -2159,7 +2196,7 @@ fun UrlStreamDialog(
                         Modifier.onyxGlassSurface(
                             shape = RoundedCornerShape(24.dp),
                             theme = onyxTheme,
-                            useLiveBackdropBlur = true,
+                            useLiveBackdropBlur = false,
                             isModal = true
                         )
                     } else {
