@@ -2887,6 +2887,7 @@ fun NocturnePlayerScreen(
         val userSubtitleBottomOffsetPx = minBottomMarginPx + (maxVerticalLiftPx * userSubtitlePosFraction)
         val hudLiftDeltaPx = (maxOf(userSubtitleBottomOffsetPx, hudAboveSliderBottomPx) - userSubtitleBottomOffsetPx)
             .coerceAtLeast(0f)
+        val sharedLiftPx = hudLiftDeltaPx
         val hudTransition = updateTransition(targetState = showFullHud, label = "controlsHudTransition")
         val subtitleLiftProgressState = hudTransition.animateFloat(
             transitionSpec = {
@@ -2942,7 +2943,7 @@ fun NocturnePlayerScreen(
                     )
                     .graphicsLayer {
                         val pos = subtitleCustomization.subtitleVerticalPosition.coerceIn(0f, 1.0f)
-                        translationY = -(maxVerticalLiftPx * pos) - (hudLiftDeltaPx * subtitleLiftProgressState.value)
+                        translationY = -(maxVerticalLiftPx * pos) - (sharedLiftPx * subtitleLiftProgressState.value)
                     }
             )
         }
@@ -4328,15 +4329,10 @@ fun NocturnePlayerScreen(
         // Section 6: Placed inside the exact same full-bleed root Box(modifier = Modifier.fillMaxSize())
         // with symmetric padding(horizontal = 24.dp, vertical = 18.dp) and ZERO asymmetric horizontal cutout padding
         // so the bottom Play button (60.dp) and Center Play/Pause Feedback Circle (76.dp) share the exact same X = screenWidth / 2f
-        hudTransition.AnimatedVisibility(
-            visible = { it },
-            enter = fadeIn(animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)),
-            exit = fadeOut(animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)),
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .zIndex(5f)
-        ) {
+        val isBottomControlsVisibleOrAnimating by remember(showFullHud) {
+            derivedStateOf { showFullHud || subtitleLiftProgressState.value > 0.001f }
+        }
+        if (isBottomControlsVisibleOrAnimating) {
             val bottomCutoutInsets = WindowInsets.displayCutout
             val layoutDirection = LocalLayoutDirection.current
             val cutoutLeftDp = with(layoutDensity) { bottomCutoutInsets.getLeft(layoutDensity, layoutDirection).toDp() }
@@ -4383,10 +4379,28 @@ fun NocturnePlayerScreen(
 
             Box(
                 modifier = Modifier
+                    .align(Alignment.BottomCenter)
                     .fillMaxWidth()
+                    .zIndex(5f)
+                    .then(
+                        if (!showFullHud) {
+                            Modifier.pointerInput(Unit) {
+                                awaitPointerEventScope {
+                                    while (true) {
+                                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                                        event.changes.forEach { change -> change.consume() }
+                                    }
+                                }
+                            }
+                        } else {
+                            Modifier
+                        }
+                    )
                     .drawBehind {
-                        if (scrubHudFadeAlpha > 0.005f) {
-                            drawRect(brush = bottomScrimBrush, alpha = scrubHudFadeAlpha)
+                        val p = subtitleLiftProgressState.value.coerceIn(0f, 1f)
+                        val scrimAlpha = (p * scrubHudFadeAlpha).coerceIn(0f, 1f)
+                        if (scrimAlpha > 0.005f) {
+                            drawRect(brush = bottomScrimBrush, alpha = scrimAlpha)
                         }
                         if (scrubSeekBarContrastAlpha > 0.005f) {
                             val barCenterY = (size.height - effectiveSliderTrackCenterFromBottomPx)
@@ -4397,7 +4411,7 @@ fun NocturnePlayerScreen(
                                     brush = scrubContrastBrush,
                                     topLeft = Offset.Zero,
                                     size = Size(size.width, scrubContrastBandHeightPx),
-                                    alpha = scrubSeekBarContrastAlpha
+                                    alpha = scrubSeekBarContrastAlpha * p
                                 )
                             }
                         }
@@ -4412,17 +4426,12 @@ fun NocturnePlayerScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .animateEnterExit(
-                            enter = slideInVertically(
-                                initialOffsetY = { it / 3 },
-                                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
-                            ),
-                            exit = slideOutVertically(
-                                targetOffsetY = { it / 3 },
-                                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
-                            )
-                        )
-                        // Attached INSIDE animateEnterExit so colCoords shares the exact same slide
+                        .graphicsLayer {
+                            val p = subtitleLiftProgressState.value.coerceIn(0f, 1f)
+                            translationY = sharedLiftPx * (1f - p)
+                            alpha = p
+                        }
+                        // Attached INSIDE the sliding graphicsLayer so colCoords shares the exact same
                         // transform as IsolatedBottomTimelineBar; relative offset stays invariant at t = 0..220ms.
                         .onGloballyPositioned { colCoords ->
                             bottomHudColumnCoords = colCoords
