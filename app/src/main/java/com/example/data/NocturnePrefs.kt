@@ -1110,7 +1110,7 @@ class NocturnePrefs(context: Context) {
             val singleRaw = prefs.getString("stage2_gest_single_tap", SingleTapAction.SHOW_HIDE_HUD.name)
             val lpRaw = prefs.getString("stage2_gest_long_press", LongPressAction.SPEED_FF.name)
             val sideRaw = prefs.getString("stage2_gest_indicator_side", IndicatorSideLayout.CROSS_HANDED.name)
-            val barSizeRaw = prefs.getString("stage2_gest_bar_size", GestureBarSize.MEDIUM.name)
+            val barSizeRaw = prefs.getString("stage2_gest_bar_size", GestureBarSize.COMPACT.name)
             val scrubRaw = prefs.getString("stage2_gest_h_scrub", HorizontalScrubSensitivity.BALANCED.name)
             val hideRaw = prefs.getString("stage2_gest_hud_delay", HudAutoHideDelay.THREE_HALF_SEC.name)
 
@@ -1140,7 +1140,7 @@ class NocturnePrefs(context: Context) {
                 indicatorSideLayout = IndicatorSideLayout.entries.find { it.name == sideRaw }
                     ?: IndicatorSideLayout.CROSS_HANDED,
                 volumeBrightnessBarSize = GestureBarSize.entries.find { it.name == barSizeRaw }
-                    ?: GestureBarSize.MEDIUM,
+                    ?: GestureBarSize.COMPACT,
                 swipeSensitivityPercent = prefs.getInt("stage2_gest_swipe_sens", 100),
                 horizontalScrubSensitivity = HorizontalScrubSensitivity.entries.find { it.name == scrubRaw }
                     ?: HorizontalScrubSensitivity.BALANCED,

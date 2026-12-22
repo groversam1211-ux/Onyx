@@ -607,12 +607,18 @@ fun OnyxGlassPocketFolderCard(
                 bucketId = folder.bucketId,
                 folderPath = folder.normalizedPath.ifBlank { folder.path },
                 name = folder.name,
-                subtitleText = formatFolderMetaSubtitle(
-                    folder = folder,
-                    showVideoCount = globalSettings.showFolderVideoCount,
-                    showTotalSize = globalSettings.showFolderTotalSize,
-                    compactUnits = false
-                ),
+                subtitleText = remember(
+                    folder,
+                    globalSettings.showFolderVideoCount,
+                    globalSettings.showFolderTotalSize
+                ) {
+                    formatFolderMetaSubtitle(
+                        folder = folder,
+                        showVideoCount = globalSettings.showFolderVideoCount,
+                        showTotalSize = globalSettings.showFolderTotalSize,
+                        compactUnits = false
+                    )
+                },
                 frontVideo = previews.firstOrNull(),
                 secondVideo = if (folder.videoCount >= 2) previews.getOrNull(1) else null,
                 thirdVideo = if (folder.videoCount >= 3) previews.getOrNull(2) else null,
@@ -644,12 +650,18 @@ fun OnyxGlassPocketFolderCard(
     val previewVideos = folder.previewVideos
     val isThreeCol = false
 
-    val subtitleText = formatFolderMetaSubtitle(
-        folder = folder,
-        showVideoCount = globalSettings.showFolderVideoCount,
-        showTotalSize = globalSettings.showFolderTotalSize,
-        compactUnits = false
-    )
+    val subtitleText = remember(
+        folder,
+        globalSettings.showFolderVideoCount,
+        globalSettings.showFolderTotalSize
+    ) {
+        formatFolderMetaSubtitle(
+            folder = folder,
+            showVideoCount = globalSettings.showFolderVideoCount,
+            showTotalSize = globalSettings.showFolderTotalSize,
+            compactUnits = false
+        )
+    }
 
     val frontVideo = previewVideos.firstOrNull()
     val secondVideo = if (folder.videoCount >= 2) previewVideos.getOrNull(1) else null

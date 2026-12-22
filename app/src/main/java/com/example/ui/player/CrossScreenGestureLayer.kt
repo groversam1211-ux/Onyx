@@ -1642,33 +1642,18 @@ internal fun expandedVerticalMeterHeightDp(
     size: GestureBarSize,
     viewportHeightDp: Float
 ): Dp {
-    val baseHeight = when (size) {
+    return when (size) {
         GestureBarSize.COMPACT -> defaultVerticalMeterHeightDp(theme)
-        GestureBarSize.MEDIUM -> when (theme) {
-            PlayerControlsTheme.DEFAULT_ONYX_CLASSIC,
-            PlayerControlsTheme.MINIMAL_WIREFRAME -> 172.dp
-            PlayerControlsTheme.FROSTED_SQUIRCLE,
-            PlayerControlsTheme.DYNAMIC_ACCENT_GLOW,
-            PlayerControlsTheme.PURE_GLASS -> 174.dp
-            PlayerControlsTheme.CINEMA_DOCK,
-            PlayerControlsTheme.SEGMENTED_PILL,
-            PlayerControlsTheme.TACTILE_MATTE -> 176.dp
+        GestureBarSize.MEDIUM -> if (viewportHeightDp > 0f) {
+            (viewportHeightDp * 0.46f).coerceIn(168f, 194f).dp
+        } else {
+            180.dp
         }
-        GestureBarSize.LARGE -> when (theme) {
-            PlayerControlsTheme.DEFAULT_ONYX_CLASSIC,
-            PlayerControlsTheme.MINIMAL_WIREFRAME -> 208.dp
-            PlayerControlsTheme.FROSTED_SQUIRCLE,
-            PlayerControlsTheme.DYNAMIC_ACCENT_GLOW,
-            PlayerControlsTheme.PURE_GLASS -> 210.dp
-            PlayerControlsTheme.CINEMA_DOCK,
-            PlayerControlsTheme.SEGMENTED_PILL,
-            PlayerControlsTheme.TACTILE_MATTE -> 212.dp
+        GestureBarSize.LARGE -> if (viewportHeightDp > 0f) {
+            (viewportHeightDp * 0.54f).coerceIn(200f, 234f).dp
+        } else {
+            216.dp
         }
-    }
-    return if (viewportHeightDp > 0f) {
-        baseHeight.coerceAtMost(maxOf(116f, viewportHeightDp * 0.56f).dp)
-    } else {
-        baseHeight
     }
 }
 
@@ -1681,7 +1666,7 @@ private fun ThemedVerticalGestureMeter(
     accentColor: Color,
     isOverdrive: Boolean,
     isBrightness: Boolean,
-    expandedBarSize: GestureBarSize = GestureBarSize.MEDIUM,
+    expandedBarSize: GestureBarSize = GestureBarSize.COMPACT,
     expandedMeterHeightDp: Dp = defaultVerticalMeterHeightDp(theme),
     shrunkMeterHeightDp: Dp = defaultVerticalMeterHeightDp(theme),
     meterShrinkProgressState: State<Float>? = null,
@@ -1781,7 +1766,22 @@ private fun ThemedVerticalGestureMeter(
                     .background(NocturneGlassStrong)
                     .border(
                         width = 1.dp,
-                        color = if (isOverdrive) NocturneAmber.copy(alpha = 0.75f) else NocturneBorderHighlight,
+                        brush = if (isOverdrive) {
+                            Brush.verticalGradient(
+                                listOf(
+                                    NocturneAmber.copy(alpha = 0.82f),
+                                    NocturneAmber.copy(alpha = 0.62f)
+                                )
+                            )
+                        } else {
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.White.copy(alpha = 0.34f),
+                                    NocturneBorderHighlight,
+                                    Color.White.copy(alpha = 0.16f)
+                                )
+                            )
+                        },
                         shape = cornerShape
                     )
                     .padding(vertical = verticalPadDp, horizontal = 3.dp)
@@ -1855,7 +1855,7 @@ private fun ThemedVerticalGestureMeter(
                     .border(
                         width = 1.dp,
                         brush = Brush.verticalGradient(
-                            listOf(Color.White.copy(alpha = 0.36f), Color.White.copy(alpha = 0.10f))
+                            listOf(Color.White.copy(alpha = 0.42f), Color.White.copy(alpha = 0.16f))
                         ),
                         shape = chamberShape
                     )
@@ -2140,7 +2140,7 @@ private fun ThemedVerticalGestureMeter(
                         .weight(1f)
                         .clip(bottomShape)
                         .background(Color(0xEE181A22))
-                        .border(0.8.dp, Color.White.copy(alpha = 0.16f), bottomShape)
+                        .border(0.9.dp, Color.White.copy(alpha = 0.26f), bottomShape)
                         .padding(vertical = fixedVerticalPadDp)
                 ) {
                     Box(

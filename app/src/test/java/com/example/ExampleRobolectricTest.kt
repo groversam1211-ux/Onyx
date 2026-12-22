@@ -602,7 +602,8 @@ class ExampleRobolectricTest {
     @Test
     fun `verify GestureBarSize default and expanded meter height clamp`() {
         val defaultConfig = com.example.model.GestureCustomizationConfig()
-        assertEquals(com.example.model.GestureBarSize.MEDIUM, defaultConfig.volumeBrightnessBarSize)
+        assertEquals(com.example.model.GestureBarSize.COMPACT, defaultConfig.volumeBrightnessBarSize)
+        assertEquals("Default", com.example.model.GestureBarSize.COMPACT.label)
 
         val theme = com.example.model.PlayerControlsTheme.DEFAULT_ONYX_CLASSIC
         val compact = com.example.ui.player.expandedVerticalMeterHeightDp(
@@ -621,16 +622,36 @@ class ExampleRobolectricTest {
             viewportHeightDp = 412f
         )
         assertEquals(156f, compact.value, 0.01f)
-        assertEquals(172f, medium.value, 0.01f)
-        assertEquals(208f, large.value, 0.01f)
+        assertEquals(412f * 0.46f, medium.value, 0.01f)
+        assertEquals(412f * 0.54f, large.value, 0.01f)
 
-        // Short landscape viewport (360dp): 360 * 0.56 = 201.6dp clamp caps Large
-        val clampedLarge = com.example.ui.player.expandedVerticalMeterHeightDp(
+        // Short landscape viewport (360dp): lower clamps keep Medium (168dp) and Large (200dp) distinct
+        val minMedium = com.example.ui.player.expandedVerticalMeterHeightDp(
+            theme = theme,
+            size = com.example.model.GestureBarSize.MEDIUM,
+            viewportHeightDp = 360f
+        )
+        val minLarge = com.example.ui.player.expandedVerticalMeterHeightDp(
             theme = theme,
             size = com.example.model.GestureBarSize.LARGE,
             viewportHeightDp = 360f
         )
-        assertEquals(360f * 0.56f, clampedLarge.value, 0.01f)
+        assertEquals(168f, minMedium.value, 0.01f)
+        assertEquals(200f, minLarge.value, 0.01f)
+
+        // Tall tablet viewport (800dp): upper clamps cap Medium (194dp) and Large (234dp)
+        val maxMedium = com.example.ui.player.expandedVerticalMeterHeightDp(
+            theme = theme,
+            size = com.example.model.GestureBarSize.MEDIUM,
+            viewportHeightDp = 800f
+        )
+        val maxLarge = com.example.ui.player.expandedVerticalMeterHeightDp(
+            theme = theme,
+            size = com.example.model.GestureBarSize.LARGE,
+            viewportHeightDp = 800f
+        )
+        assertEquals(194f, maxMedium.value, 0.01f)
+        assertEquals(234f, maxLarge.value, 0.01f)
     }
 
     @Test

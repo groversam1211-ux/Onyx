@@ -94,7 +94,7 @@ private class OnyxAheadLazyListPrefetchStrategy(
 
     override fun NestedPrefetchScope.onNestedPrefetch(firstVisibleItemIndex: Int) {
         for (i in 0 until nestedPrefetchItemCount) {
-            schedulePrefetch(firstVisibleItemIndex + i)
+            schedulePrecomposition(firstVisibleItemIndex + i)
         }
     }
 
@@ -191,7 +191,7 @@ private class OnyxAheadLazyGridPrefetchStrategy(
 
     override fun NestedPrefetchScope.onNestedPrefetch(firstVisibleItemIndex: Int) {
         for (i in 0 until nestedPrefetchItemCount) {
-            schedulePrefetch(firstVisibleItemIndex + i)
+            schedulePrecomposition(firstVisibleItemIndex + i)
         }
     }
 

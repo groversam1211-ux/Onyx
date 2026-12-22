@@ -39,6 +39,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import dev.chrisbanes.haze.HazeInputScale
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
@@ -1720,7 +1721,7 @@ private fun buildOnyxBackdropGlassVisuals(
                     backgroundColor = baseColor.copy(alpha = (if (isLight) 0.30f else 0.22f).coerceIn(0f, 1f)),
                     tint = HazeTint(color = baseColor.copy(alpha = liveTintAlpha)),
                     blurRadius = 16.dp.coerceAtLeast(0.dp),
-                    noiseFactor = 0.015f.coerceIn(0f, 1f)
+                    noiseFactor = 0f
                 ),
                 fallbackTint = baseColor.copy(alpha = fallbackAlpha),
                 sheenBrush = sheenBrush,
@@ -1781,7 +1782,7 @@ private fun buildOnyxBackdropGlassVisuals(
                     backgroundColor = baseColor.copy(alpha = (if (isLight) 0.72f else 0.56f).coerceIn(0f, 1f)),
                     tint = HazeTint(color = baseColor.copy(alpha = liveTintAlpha)),
                     blurRadius = 13.dp.coerceAtLeast(0.dp),
-                    noiseFactor = 0.02f.coerceIn(0f, 1f)
+                    noiseFactor = 0f
                 ),
                 fallbackTint = baseColor.copy(alpha = fallbackAlpha),
                 sheenBrush = sheenBrush,
@@ -1833,8 +1834,8 @@ private fun buildOnyxBackdropGlassVisuals(
                 hazeStyle = HazeStyle(
                     backgroundColor = baseColor.copy(alpha = (if (isLight) 0.88f else 0.84f).coerceIn(0f, 1f)),
                     tint = HazeTint(color = baseColor.copy(alpha = liveTintAlpha)),
-                    blurRadius = 28.dp.coerceAtLeast(0.dp),
-                    noiseFactor = 0.06f.coerceIn(0f, 1f)
+                    blurRadius = 18.dp.coerceAtLeast(0.dp),
+                    noiseFactor = 0f
                 ),
                 fallbackTint = baseColor.copy(alpha = fallbackAlpha),
                 sheenBrush = sheenBrush,
@@ -1936,7 +1937,7 @@ private fun buildOnyxBackdropGlassVisuals(
                     backgroundColor = baseColor.copy(alpha = (if (isLight) 0.56f else 0.26f).coerceIn(0f, 1f)),
                     tint = HazeTint(color = baseColor.copy(alpha = liveTintAlpha)),
                     blurRadius = 12.dp,
-                    noiseFactor = 0.015f
+                    noiseFactor = 0f
                 ),
                 fallbackTint = baseColor.copy(alpha = fallbackAlpha),
                 sheenBrush = sheenBrush,
@@ -1988,8 +1989,8 @@ private fun buildOnyxBackdropGlassVisuals(
                 hazeStyle = HazeStyle(
                     backgroundColor = baseColor.copy(alpha = (if (isLight) 0.78f else 0.68f).coerceIn(0f, 1f)),
                     tint = HazeTint(color = baseColor.copy(alpha = liveTintAlpha)),
-                    blurRadius = 20.dp.coerceAtLeast(0.dp),
-                    noiseFactor = 0.04f.coerceIn(0f, 1f)
+                    blurRadius = 16.dp.coerceAtLeast(0.dp),
+                    noiseFactor = 0f
                 ),
                 fallbackTint = baseColor.copy(alpha = fallbackAlpha),
                 sheenBrush = sheenBrush,
@@ -2070,7 +2071,9 @@ fun Modifier.onyxGlassSurface(
                 }
             )
             .clip(shape)
-            .hazeEffect(state = hazeState, style = visuals.hazeStyle)
+            .hazeEffect(state = hazeState, style = visuals.hazeStyle) {
+                inputScale = HazeInputScale.Fixed(0.5f)
+            }
             .background(visuals.sheenBrush)
             .border(visuals.rimWidth, visuals.rimBrush, shape)
     } else {
