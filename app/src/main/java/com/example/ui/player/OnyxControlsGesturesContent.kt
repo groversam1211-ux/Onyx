@@ -1,5 +1,8 @@
 package com.example.ui.player
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -8,11 +11,14 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -44,12 +50,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.CenterDoubleTapAction
+import com.example.model.GestureBarSize
 import com.example.model.GestureCustomizationConfig
 import com.example.model.HorizontalScrubSensitivity
 import com.example.model.HudAutoHideDelay
 import com.example.model.IndicatorSideLayout
 import com.example.model.LongPressAction
 import com.example.model.SingleTapAction
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.foundation.layout.width
 import com.example.ui.components.OnyxSwitch
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.SpaceGroteskFontFamily
@@ -220,6 +229,21 @@ fun OnyxControlsGesturesContent(
                     }
                 }
             }
+
+            Spacer(modifier = Modifier.height(12.dp))
+            GesturesSubLabel("Volume & Brightness Bar Size")
+            GestureBarSizeSegmentedSelector(
+                selectedSize = config.volumeBrightnessBarSize,
+                onSelectSize = { size ->
+                    onUpdateConfig { it.copy(volumeBrightnessBarSize = size) }
+                },
+                containerColor = Color.White.copy(alpha = 0.08f),
+                borderColor = Color.White.copy(alpha = 0.18f),
+                activePillColor = Color.White,
+                activeTextColor = Color(0xFF0A0B0E),
+                inactiveTextColor = Color.White.copy(alpha = 0.86f),
+                fontFamily = SpaceGroteskFontFamily
+            )
 
             Spacer(modifier = Modifier.height(12.dp))
             GesturesSensitivitySlider(
@@ -550,3 +574,76 @@ private fun GesturesSensitivitySlider(
         }
     }
 }
+
+@Composable
+internal fun GestureBarSizeSegmentedSelector(
+    selectedSize: GestureBarSize,
+    onSelectSize: (GestureBarSize) -> Unit,
+    containerColor: Color,
+    borderColor: Color,
+    activePillColor: Color,
+    activeTextColor: Color,
+    inactiveTextColor: Color,
+    fontFamily: FontFamily,
+    modifier: Modifier = Modifier
+) {
+    val entries = GestureBarSize.entries
+    val selectedIndex = entries.indexOf(selectedSize).coerceAtLeast(0)
+    val trackPadding = 3.dp
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(containerColor)
+            .border(1.dp, borderColor, RoundedCornerShape(14.dp))
+            .padding(trackPadding)
+    ) {
+        val segmentWidth = maxWidth / entries.size.toFloat()
+        val indicatorOffset by animateDpAsState(
+            targetValue = segmentWidth * selectedIndex,
+            animationSpec = spring(
+                dampingRatio = 0.85f,
+                stiffness = Spring.StiffnessMediumLow
+            ),
+            label = "gestureBarSizeIndicatorOffset"
+        )
+
+        Box(
+            modifier = Modifier
+                .offset(x = indicatorOffset)
+                .width(segmentWidth)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(11.dp))
+                .background(activePillColor)
+        )
+
+        Row(modifier = Modifier.fillMaxSize()) {
+            entries.forEach { size ->
+                val isSelected = size == selectedSize
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(11.dp))
+                        .testTag("gesture_bar_size_${size.name.lowercase()}")
+                        .clickable { onSelectSize(size) }
+                ) {
+                    Text(
+                        text = size.label,
+                        fontFamily = fontFamily,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        color = if (isSelected) activeTextColor else inactiveTextColor
+                    )
+                }
+            }
+        }
+    }
+}
+

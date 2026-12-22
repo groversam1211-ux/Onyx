@@ -33,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.CenterDoubleTapAction
+import com.example.model.GestureBarSize
 import com.example.model.GestureCustomizationConfig
 import com.example.model.HorizontalScrubSensitivity
 import com.example.model.HudAutoHideDelay
@@ -320,6 +321,22 @@ fun GestureCustomizationContent(
                 )
             }
         }
+
+        Spacer(modifier = Modifier.height(10.dp))
+        Text("Volume & Brightness Bar Size", fontFamily = InterFontFamily, fontSize = 12.sp, color = subLabelColor)
+        Spacer(modifier = Modifier.height(6.dp))
+        GestureBarSizeSegmentedSelector(
+            selectedSize = config.volumeBrightnessBarSize,
+            onSelectSize = { size ->
+                onUpdateConfig { it.copy(volumeBrightnessBarSize = size) }
+            },
+            containerColor = onyxTheme.secondaryTextColor.copy(alpha = 0.10f),
+            borderColor = onyxTheme.secondaryTextColor.copy(alpha = 0.24f),
+            activePillColor = accentColor,
+            activeTextColor = selectedFg,
+            inactiveTextColor = onyxTheme.primaryTextColor.copy(alpha = 0.85f),
+            fontFamily = SpaceGroteskFontFamily
+        )
 
         Spacer(modifier = Modifier.height(10.dp))
         Row(

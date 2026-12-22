@@ -640,6 +640,12 @@ enum class HudAutoHideDelay(val label: String, val delayMs: Long) {
     NEVER("Never", Long.MAX_VALUE)
 }
 
+enum class GestureBarSize(val label: String) {
+    COMPACT("Compact"),
+    MEDIUM("Medium"),
+    LARGE("Large")
+}
+
 @Immutable
 data class GestureCustomizationConfig(
     val doubleTapSkipSec: Int = 10, // 5, 10, 15, 20, 30
@@ -649,6 +655,7 @@ data class GestureCustomizationConfig(
     val longPressAction: LongPressAction = LongPressAction.SPEED_FF,
     val longPressSpeedMultiplier: Float = 2.0f, // 1.5, 2.0, 2.5, 3.0, 4.0
     val indicatorSideLayout: IndicatorSideLayout = IndicatorSideLayout.CROSS_HANDED,
+    val volumeBrightnessBarSize: GestureBarSize = GestureBarSize.MEDIUM,
     val swipeSensitivityPercent: Int = 100, // 50% .. 200%
     val horizontalScrubSensitivity: HorizontalScrubSensitivity = HorizontalScrubSensitivity.BALANCED,
     val horizontalSeekSensitivity: Float = 1.0f, // 0.5x (90s) .. 2.5x (7m 30s), default 1.0x (3m 00s)

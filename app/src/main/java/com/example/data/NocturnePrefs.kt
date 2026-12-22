@@ -19,6 +19,7 @@ import com.example.model.FolioFolderStyle
 import com.example.model.FolderLayoutStyles
 import com.example.model.FolderSwipeAction
 import com.example.model.FolderViewMode
+import com.example.model.GestureBarSize
 import com.example.model.GestureCustomizationConfig
 import com.example.model.GlassPocketsFolderStyle
 import com.example.model.HorizontalScrubSensitivity
@@ -1109,6 +1110,7 @@ class NocturnePrefs(context: Context) {
             val singleRaw = prefs.getString("stage2_gest_single_tap", SingleTapAction.SHOW_HIDE_HUD.name)
             val lpRaw = prefs.getString("stage2_gest_long_press", LongPressAction.SPEED_FF.name)
             val sideRaw = prefs.getString("stage2_gest_indicator_side", IndicatorSideLayout.CROSS_HANDED.name)
+            val barSizeRaw = prefs.getString("stage2_gest_bar_size", GestureBarSize.MEDIUM.name)
             val scrubRaw = prefs.getString("stage2_gest_h_scrub", HorizontalScrubSensitivity.BALANCED.name)
             val hideRaw = prefs.getString("stage2_gest_hud_delay", HudAutoHideDelay.THREE_HALF_SEC.name)
 
@@ -1137,6 +1139,8 @@ class NocturnePrefs(context: Context) {
                 longPressSpeedMultiplier = prefs.getFloat("stage2_gest_lp_speed", 2.0f),
                 indicatorSideLayout = IndicatorSideLayout.entries.find { it.name == sideRaw }
                     ?: IndicatorSideLayout.CROSS_HANDED,
+                volumeBrightnessBarSize = GestureBarSize.entries.find { it.name == barSizeRaw }
+                    ?: GestureBarSize.MEDIUM,
                 swipeSensitivityPercent = prefs.getInt("stage2_gest_swipe_sens", 100),
                 horizontalScrubSensitivity = HorizontalScrubSensitivity.entries.find { it.name == scrubRaw }
                     ?: HorizontalScrubSensitivity.BALANCED,
@@ -1167,6 +1171,7 @@ class NocturnePrefs(context: Context) {
                 .putString("stage2_gest_long_press", value.longPressAction.name)
                 .putFloat("stage2_gest_lp_speed", value.longPressSpeedMultiplier)
                 .putString("stage2_gest_indicator_side", value.indicatorSideLayout.name)
+                .putString("stage2_gest_bar_size", value.volumeBrightnessBarSize.name)
                 .putInt("stage2_gest_swipe_sens", value.swipeSensitivityPercent)
                 .putString("stage2_gest_h_scrub", value.horizontalScrubSensitivity.name)
                 .putFloat("stage2_gest_h_seek_sens", value.horizontalSeekSensitivity.coerceIn(0.5f, 2.5f))

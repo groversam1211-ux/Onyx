@@ -47,6 +47,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.LongState
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -93,9 +94,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
 import com.example.R
 import com.example.model.CenterDoubleTapAction
+import com.example.model.GestureBarSize
 import com.example.model.GestureCustomizationConfig
 import com.example.model.GestureState
 import com.example.model.IndicatorSideLayout
@@ -255,6 +259,10 @@ fun CrossScreenGestureLayer(
     onBrightnessChange: (Float) -> Unit,
     onBrightnessDragEnd: (Float) -> Unit = {},
     onSpeedHoldChange: (Boolean, Float) -> Unit,
+    expandedMeterHeightDp: Dp = defaultVerticalMeterHeightDp(playerControlsTheme),
+    shrunkMeterHeightDp: Dp = defaultVerticalMeterHeightDp(playerControlsTheme),
+    shrunkMeterShiftYPx: Float = 0f,
+    meterShrinkProgressState: State<Float>? = null,
     verticalMeterHeightDp: Dp = defaultVerticalMeterHeightDp(playerControlsTheme),
     verticalMeterShiftYPx: Float = 0f,
     suppressHorizontalSeekPill: Boolean = false,
@@ -326,6 +334,37 @@ fun CrossScreenGestureLayer(
     var showCenterPlayPauseBadge by remember { mutableStateOf(false) }
     var showZoomPill by remember { mutableStateOf(false) }
     var zoomPillHideJob by remember { mutableStateOf<Job?>(null) }
+    // Issue #20: Decoupled Volume & Brightness meter visibility with 1.5s post-swipe linger
+    var visibleMeterKind by remember { mutableStateOf(GestureState.IDLE) }
+    var meterAutoHideJob by remember { mutableStateOf<Job?>(null) }
+
+    fun showMeter(kind: GestureState) {
+        meterAutoHideJob?.cancel()
+        meterAutoHideJob = null
+        visibleMeterKind = kind
+    }
+
+    fun hideMeterImmediately() {
+        meterAutoHideJob?.cancel()
+        meterAutoHideJob = null
+        visibleMeterKind = GestureState.IDLE
+    }
+
+    fun scheduleMeterAutoHide(kind: GestureState) {
+        meterAutoHideJob?.cancel()
+        meterAutoHideJob = scope.launch {
+            delay(1_500L)
+            if (!isVolumeDragging && !isBrightnessDragging && visibleMeterKind == kind) {
+                visibleMeterKind = GestureState.IDLE
+            }
+        }
+    }
+
+    LaunchedEffect(isLocked) {
+        if (isLocked) {
+            hideMeterImmediately()
+        }
+    }
 
     LaunchedEffect(virtualBrightness) {
         if (!isBrightnessDragging) {
@@ -352,6 +391,7 @@ fun CrossScreenGestureLayer(
                 if (activeGesture == GestureState.VERTICAL_BRIGHTNESS) {
                     activeGesture = GestureState.IDLE
                 }
+                hideMeterImmediately()
             }
         }
     }
@@ -486,12 +526,14 @@ fun CrossScreenGestureLayer(
                                     state = GestureState.LONG_PRESS_SPEED
                                     gestureWasDragOrPinch = true
                                     activeGesture = GestureState.LONG_PRESS_SPEED
+                                    hideMeterImmediately()
                                     singleTapJob?.cancel()
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                     onSpeedHoldChange(true, cfg.longPressSpeedMultiplier)
                                 }
                                 LongPressAction.QUICK_LOCK -> {
                                     gestureWasDragOrPinch = true
+                                    hideMeterImmediately()
                                     singleTapJob?.cancel()
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                     onQuickLockScreen()
@@ -581,6 +623,7 @@ fun CrossScreenGestureLayer(
                                         state = GestureState.ZOOM_PAN
                                         isPinching = true
                                         activeGesture = GestureState.ZOOM_PAN
+                                        hideMeterImmediately()
                                         showZoomPill = true
                                         zoomPillHideJob?.cancel()
                                         prevPinchDist = initialPinchDist
@@ -655,6 +698,7 @@ fun CrossScreenGestureLayer(
                                         state = GestureState.HORIZONTAL_SEEK
                                         gestureWasDragOrPinch = true
                                         isUserScrubbingLocal = true
+                                        hideMeterImmediately()
                                         singleTapJob?.cancel()
                                         activeGesture = GestureState.HORIZONTAL_SEEK
                                         val initialPos = resolveSeekTargetMsState(currentPosProviderState())
@@ -686,6 +730,7 @@ fun CrossScreenGestureLayer(
                                             }
                                             continuousVolumeFloat = localVirtualVol
                                             activeGesture = GestureState.VERTICAL_VOLUME
+                                            showMeter(GestureState.VERTICAL_VOLUME)
                                         } else if (startX <= screenW * 0.5f && cfg.brightnessSwipeEnabled) {
                                             state = GestureState.VERTICAL_BRIGHTNESS
                                             gestureWasDragOrPinch = true
@@ -699,6 +744,7 @@ fun CrossScreenGestureLayer(
                                             activeBrightnessDragStartMs = brightnessDragStartRealtimeMs
                                             continuousBrightnessFloat = localVirtualBright
                                             activeGesture = GestureState.VERTICAL_BRIGHTNESS
+                                            showMeter(GestureState.VERTICAL_BRIGHTNESS)
                                         }
                                         totalDy = 0f
                                     }
@@ -722,6 +768,7 @@ fun CrossScreenGestureLayer(
 
                                 GestureState.VERTICAL_VOLUME -> {
                                     change.consume()
+                                    showMeter(GestureState.VERTICAL_VOLUME)
                                     // Point 5 & Point 6: Continuous unquantized 144Hz float volume driven directly by drag delta
                                     val volumeSensitivity = cfg.volumeSwipeSensitivity.coerceIn(0.5f, 2.5f)
                                     val maxVol = if (isBoostState) 2.0f else 1.0f
@@ -738,6 +785,7 @@ fun CrossScreenGestureLayer(
 
                                 GestureState.VERTICAL_BRIGHTNESS -> {
                                     change.consume()
+                                    showMeter(GestureState.VERTICAL_BRIGHTNESS)
                                     // Point 5: Live Brightness Swipe Sensitivity (0.5x .. 2.5x)
                                     val brightnessSensitivity = cfg.brightnessSwipeSensitivity.coerceIn(0.5f, 2.5f)
                                     val deltaBright = (-delta.y / (screenH * 0.65f)) * brightnessSensitivity
@@ -767,6 +815,7 @@ fun CrossScreenGestureLayer(
                             onSpeedHoldChange(false, configState.longPressSpeedMultiplier)
                             activeGesture = GestureState.IDLE
                         }
+                        var brightnessRolledBack = false
                         if (state == GestureState.VERTICAL_BRIGHTNESS) {
                             if (!brightnessDragEndedByNormalLift) {
                                 val elapsedMs = android.os.SystemClock.elapsedRealtime() - brightnessDragStartRealtimeMs
@@ -774,6 +823,7 @@ fun CrossScreenGestureLayer(
                                     localVirtualBright = preDragBrightness
                                     continuousBrightnessFloat = preDragBrightness
                                     onBrightnessChangeState(preDragBrightness)
+                                    brightnessRolledBack = true
                                 }
                             }
                             onBrightnessDragEndState(localVirtualBright)
@@ -791,6 +841,16 @@ fun CrossScreenGestureLayer(
                         isVolumeDragging = false
                         isBrightnessDragging = false
                         isPinching = false
+                        if (state == GestureState.VERTICAL_VOLUME) {
+                            activeGesture = GestureState.IDLE
+                            scheduleMeterAutoHide(GestureState.VERTICAL_VOLUME)
+                        } else if (state == GestureState.VERTICAL_BRIGHTNESS) {
+                            if (brightnessRolledBack) {
+                                hideMeterImmediately()
+                            } else {
+                                scheduleMeterAutoHide(GestureState.VERTICAL_BRIGHTNESS)
+                            }
+                        }
                     }
 
                     val cfg = configState
@@ -1012,13 +1072,14 @@ fun CrossScreenGestureLayer(
 
         // 1. VOLUME INDICATOR CAPSULE (Point 6: Butter-Smooth 144Hz Continuous Float Fill + HUD-Aware Corridor Fit)
         AnimatedVisibility(
-            visible = activeGesture == GestureState.VERTICAL_VOLUME,
+            visible = visibleMeterKind == GestureState.VERTICAL_VOLUME,
             enter = fadeIn(spring(stiffness = 400f)) + scaleIn(initialScale = 0.92f),
             exit = fadeOut(spring(stiffness = 380f)) + scaleOut(targetScale = 0.92f),
             modifier = Modifier
                 .align(volumeAlignment)
                 .graphicsLayer {
-                    translationY = verticalMeterShiftYPx
+                    val p = meterShrinkProgressState?.value?.coerceIn(0f, 1f)
+                    translationY = if (p != null) shrunkMeterShiftYPx * p else verticalMeterShiftYPx
                 }
                 .then(
                     if (volumeAlignment == Alignment.CenterStart) {
@@ -1051,19 +1112,24 @@ fun CrossScreenGestureLayer(
                 accentColor = accentColor,
                 isOverdrive = isBoostActive,
                 isBrightness = false,
+                expandedBarSize = gestureConfig.volumeBrightnessBarSize,
+                expandedMeterHeightDp = expandedMeterHeightDp,
+                shrunkMeterHeightDp = shrunkMeterHeightDp,
+                meterShrinkProgressState = meterShrinkProgressState,
                 meterHeightDp = verticalMeterHeightDp
             )
         }
 
         // 2. BRIGHTNESS INDICATOR CAPSULE (Butter-Smooth 144Hz Continuous Float Fill + HUD-Aware Corridor Fit)
         AnimatedVisibility(
-            visible = activeGesture == GestureState.VERTICAL_BRIGHTNESS,
+            visible = visibleMeterKind == GestureState.VERTICAL_BRIGHTNESS,
             enter = fadeIn(spring(stiffness = 400f)) + scaleIn(initialScale = 0.92f),
             exit = fadeOut(spring(stiffness = 380f)) + scaleOut(targetScale = 0.92f),
             modifier = Modifier
                 .align(brightnessAlignment)
                 .graphicsLayer {
-                    translationY = verticalMeterShiftYPx
+                    val p = meterShrinkProgressState?.value?.coerceIn(0f, 1f)
+                    translationY = if (p != null) shrunkMeterShiftYPx * p else verticalMeterShiftYPx
                 }
                 .then(
                     if (brightnessAlignment == Alignment.CenterEnd) {
@@ -1084,6 +1150,10 @@ fun CrossScreenGestureLayer(
                 accentColor = accentColor,
                 isOverdrive = false,
                 isBrightness = true,
+                expandedBarSize = gestureConfig.volumeBrightnessBarSize,
+                expandedMeterHeightDp = expandedMeterHeightDp,
+                shrunkMeterHeightDp = shrunkMeterHeightDp,
+                meterShrinkProgressState = meterShrinkProgressState,
                 meterHeightDp = verticalMeterHeightDp
             )
         }
@@ -1567,6 +1637,41 @@ internal fun computeHudFittedMeterGeometry(
     )
 }
 
+internal fun expandedVerticalMeterHeightDp(
+    theme: PlayerControlsTheme,
+    size: GestureBarSize,
+    viewportHeightDp: Float
+): Dp {
+    val baseHeight = when (size) {
+        GestureBarSize.COMPACT -> defaultVerticalMeterHeightDp(theme)
+        GestureBarSize.MEDIUM -> when (theme) {
+            PlayerControlsTheme.DEFAULT_ONYX_CLASSIC,
+            PlayerControlsTheme.MINIMAL_WIREFRAME -> 172.dp
+            PlayerControlsTheme.FROSTED_SQUIRCLE,
+            PlayerControlsTheme.DYNAMIC_ACCENT_GLOW,
+            PlayerControlsTheme.PURE_GLASS -> 174.dp
+            PlayerControlsTheme.CINEMA_DOCK,
+            PlayerControlsTheme.SEGMENTED_PILL,
+            PlayerControlsTheme.TACTILE_MATTE -> 176.dp
+        }
+        GestureBarSize.LARGE -> when (theme) {
+            PlayerControlsTheme.DEFAULT_ONYX_CLASSIC,
+            PlayerControlsTheme.MINIMAL_WIREFRAME -> 208.dp
+            PlayerControlsTheme.FROSTED_SQUIRCLE,
+            PlayerControlsTheme.DYNAMIC_ACCENT_GLOW,
+            PlayerControlsTheme.PURE_GLASS -> 210.dp
+            PlayerControlsTheme.CINEMA_DOCK,
+            PlayerControlsTheme.SEGMENTED_PILL,
+            PlayerControlsTheme.TACTILE_MATTE -> 212.dp
+        }
+    }
+    return if (viewportHeightDp > 0f) {
+        baseHeight.coerceAtMost(maxOf(116f, viewportHeightDp * 0.56f).dp)
+    } else {
+        baseHeight
+    }
+}
+
 @Composable
 private fun ThemedVerticalGestureMeter(
     theme: PlayerControlsTheme,
@@ -1576,6 +1681,10 @@ private fun ThemedVerticalGestureMeter(
     accentColor: Color,
     isOverdrive: Boolean,
     isBrightness: Boolean,
+    expandedBarSize: GestureBarSize = GestureBarSize.MEDIUM,
+    expandedMeterHeightDp: Dp = defaultVerticalMeterHeightDp(theme),
+    shrunkMeterHeightDp: Dp = defaultVerticalMeterHeightDp(theme),
+    meterShrinkProgressState: State<Float>? = null,
     meterHeightDp: Dp = defaultVerticalMeterHeightDp(theme)
 ) {
     val activeFillColor = when {
@@ -1585,22 +1694,95 @@ private fun ThemedVerticalGestureMeter(
     }
     val readoutFontSize = if (readoutText.length >= 4) 10.sp else 11.sp
     val readoutLineHeight = 14.sp
-    val isCompacted = meterHeightDp < defaultVerticalMeterHeightDp(theme) - 0.5.dp
-    val verticalPadDp = if (isCompacted) 8.dp else 10.dp
+
+    val hasSingleDriver = meterShrinkProgressState != null
+    val p = (meterShrinkProgressState?.value ?: 0f).coerceIn(0f, 1f)
+    val effectiveHeightDp = if (hasSingleDriver) {
+        lerp(expandedMeterHeightDp, shrunkMeterHeightDp, p)
+    } else {
+        meterHeightDp
+    }
+
+    // Shrunk (p = 1f) values stay 100% identical to original dimensions for both Status Bar Shown & Hidden
+    val isShrunkCompacted = shrunkMeterHeightDp < defaultVerticalMeterHeightDp(theme) - 0.5.dp
+    val shrunkVerticalPadDp = if (isShrunkCompacted) 8.dp else 10.dp
+    val expandedVerticalPadDp = when (expandedBarSize) {
+        GestureBarSize.COMPACT -> 10.dp
+        GestureBarSize.MEDIUM -> 11.dp
+        GestureBarSize.LARGE -> 13.dp
+    }
+    val verticalPadDp = if (hasSingleDriver) {
+        lerp(expandedVerticalPadDp, shrunkVerticalPadDp, p)
+    } else {
+        if (meterHeightDp < defaultVerticalMeterHeightDp(theme) - 0.5.dp) 8.dp else 10.dp
+    }
+
+    val expandedFixedPadDp = when (expandedBarSize) {
+        GestureBarSize.COMPACT -> 8.dp
+        GestureBarSize.MEDIUM -> 9.dp
+        GestureBarSize.LARGE -> 10.dp
+    }
+    val fixedVerticalPadDp = if (hasSingleDriver) {
+        lerp(expandedFixedPadDp, 8.dp, p)
+    } else {
+        8.dp
+    }
+
+    val expandedReadoutScale = when (expandedBarSize) {
+        GestureBarSize.COMPACT -> 1.0f
+        GestureBarSize.MEDIUM -> 1.09f
+        GestureBarSize.LARGE -> 1.22f
+    }
+    val readoutScale = if (hasSingleDriver) {
+        lerp(expandedReadoutScale, 1.0f, p)
+    } else {
+        1.0f
+    }
+    val readoutScaleModifier = Modifier.graphicsLayer {
+        scaleX = readoutScale
+        scaleY = readoutScale
+    }
+
+    val expandedSpacingDp = when (expandedBarSize) {
+        GestureBarSize.COMPACT -> 6.dp
+        GestureBarSize.MEDIUM -> 7.dp
+        GestureBarSize.LARGE -> 8.dp
+    }
+    val innerSpacingDp = if (hasSingleDriver) lerp(expandedSpacingDp, 6.dp, p) else 6.dp
 
     when (theme) {
         PlayerControlsTheme.DEFAULT_ONYX_CLASSIC -> {
+            val expWidth = when (expandedBarSize) {
+                GestureBarSize.COMPACT -> 38.dp
+                GestureBarSize.MEDIUM -> 44.dp
+                GestureBarSize.LARGE -> 50.dp
+            }
+            val expTrack = when (expandedBarSize) {
+                GestureBarSize.COMPACT -> 6.dp
+                GestureBarSize.MEDIUM -> 7.dp
+                GestureBarSize.LARGE -> 8.dp
+            }
+            val expIcon = when (expandedBarSize) {
+                GestureBarSize.COMPACT -> 16.dp
+                GestureBarSize.MEDIUM -> 18.dp
+                GestureBarSize.LARGE -> 20.dp
+            }
+            val widthDp = if (hasSingleDriver) lerp(expWidth, 38.dp, p) else 38.dp
+            val trackDp = if (hasSingleDriver) lerp(expTrack, 6.dp, p) else 6.dp
+            val iconDp = if (hasSingleDriver) lerp(expIcon, 16.dp, p) else 16.dp
+            val cornerShape = RoundedCornerShape(widthDp / 2f)
+
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
-                    .width(38.dp)
-                    .height(meterHeightDp)
-                    .clip(RoundedCornerShape(19.dp))
+                    .width(widthDp)
+                    .height(effectiveHeightDp)
+                    .clip(cornerShape)
                     .background(NocturneGlassStrong)
                     .border(
                         width = 1.dp,
                         color = if (isOverdrive) NocturneAmber.copy(alpha = 0.75f) else NocturneBorderHighlight,
-                        shape = RoundedCornerShape(19.dp)
+                        shape = cornerShape
                     )
                     .padding(vertical = verticalPadDp, horizontal = 3.dp)
             ) {
@@ -1612,13 +1794,14 @@ private fun ThemedVerticalGestureMeter(
                     lineHeight = readoutLineHeight,
                     maxLines = 1,
                     softWrap = false,
-                    color = if (isOverdrive) NocturneAmber else TextPrimary
+                    color = if (isOverdrive) NocturneAmber else TextPrimary,
+                    modifier = readoutScaleModifier
                 )
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(innerSpacingDp))
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .width(6.dp)
+                        .width(trackDp)
                         .clip(CircleShape)
                         .background(Color.White.copy(alpha = 0.14f)),
                     contentAlignment = Alignment.BottomCenter
@@ -1639,23 +1822,34 @@ private fun ThemedVerticalGestureMeter(
                             )
                     )
                 }
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(innerSpacingDp))
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
                     tint = if (isOverdrive || isBrightness) NocturneAmber else TextPrimary,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(iconDp)
                 )
             }
         }
 
         PlayerControlsTheme.FROSTED_SQUIRCLE -> {
-            // 42dp-wide 14dp-rounded vertical glass chamber that fills entirely from bottom to top like liquid glass
+            val expWidth = when (expandedBarSize) {
+                GestureBarSize.COMPACT -> 42.dp
+                GestureBarSize.MEDIUM -> 48.dp
+                GestureBarSize.LARGE -> 54.dp
+            }
+            val expIcon = when (expandedBarSize) {
+                GestureBarSize.COMPACT -> 17.dp
+                GestureBarSize.MEDIUM -> 18.dp
+                GestureBarSize.LARGE -> 20.dp
+            }
+            val widthDp = if (hasSingleDriver) lerp(expWidth, 42.dp, p) else 42.dp
+            val iconDp = if (hasSingleDriver) lerp(expIcon, 17.dp, p) else 17.dp
             val chamberShape = RoundedCornerShape(14.dp)
             Box(
                 modifier = Modifier
-                    .width(42.dp)
-                    .height(meterHeightDp)
+                    .width(widthDp)
+                    .height(effectiveHeightDp)
                     .clip(chamberShape)
                     .background(Color(0xDD15171F))
                     .border(
@@ -1695,34 +1889,73 @@ private fun ThemedVerticalGestureMeter(
                         lineHeight = readoutLineHeight,
                         maxLines = 1,
                         softWrap = false,
-                        color = if (isOverdrive) NocturneAmber else Color.White
+                        color = if (isOverdrive) NocturneAmber else Color.White,
+                        modifier = readoutScaleModifier
                     )
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
                         tint = if (isOverdrive) NocturneAmber else Color.White,
-                        modifier = Modifier.size(17.dp)
+                        modifier = Modifier.size(iconDp)
                     )
                 }
             }
         }
 
         PlayerControlsTheme.MINIMAL_WIREFRAME -> {
-            // Ultra-minimal 4dp exposed vertical track with a fixed-width percentage badge & fixed-width slider column
+            // Ultra-minimal exposed vertical track with a fixed-width percentage badge & fixed-width slider column
             // so 2-digit -> 3-digit boost transitions (97% -> 200%) and icon swaps never shift the track horizontally
+            val expBadgeWidth = when (expandedBarSize) {
+                GestureBarSize.COMPACT -> 52.dp
+                GestureBarSize.MEDIUM -> 58.dp
+                GestureBarSize.LARGE -> 64.dp
+            }
+            val expColWidth = when (expandedBarSize) {
+                GestureBarSize.COMPACT -> 24.dp
+                GestureBarSize.MEDIUM -> 26.dp
+                GestureBarSize.LARGE -> 30.dp
+            }
+            val expTrackWidth = when (expandedBarSize) {
+                GestureBarSize.COMPACT -> 4.dp
+                GestureBarSize.MEDIUM -> 5.dp
+                GestureBarSize.LARGE -> 6.dp
+            }
+            val expIcon = when (expandedBarSize) {
+                GestureBarSize.COMPACT -> 15.dp
+                GestureBarSize.MEDIUM -> 17.dp
+                GestureBarSize.LARGE -> 19.dp
+            }
+            val badgeWidthDp = if (hasSingleDriver) lerp(expBadgeWidth, 52.dp, p) else 52.dp
+            val colWidthDp = if (hasSingleDriver) lerp(expColWidth, 24.dp, p) else 24.dp
+            val trackWidthDp = if (hasSingleDriver) lerp(expTrackWidth, 4.dp, p) else 4.dp
+            val iconDp = if (hasSingleDriver) lerp(expIcon, 15.dp, p) else 15.dp
+            val badgeVertPadDp = if (hasSingleDriver) {
+                lerp(
+                    when (expandedBarSize) {
+                        GestureBarSize.COMPACT -> 4.dp
+                        GestureBarSize.MEDIUM -> 5.dp
+                        GestureBarSize.LARGE -> 6.dp
+                    },
+                    4.dp,
+                    p
+                )
+            } else {
+                4.dp
+            }
+
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.height(meterHeightDp)
+                modifier = Modifier.height(effectiveHeightDp)
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .width(52.dp)
+                        .width(badgeWidthDp)
                         .clip(RoundedCornerShape(8.dp))
                         .background(Color(0xCC0A0A0E))
                         .border(1.2.dp, activeFillColor, RoundedCornerShape(8.dp))
-                        .padding(horizontal = 4.dp, vertical = 4.dp)
+                        .padding(horizontal = 4.dp, vertical = badgeVertPadDp)
                 ) {
                     Text(
                         text = if (readoutText.endsWith("%")) readoutText else "$readoutText%",
@@ -1733,19 +1966,20 @@ private fun ThemedVerticalGestureMeter(
                         textAlign = TextAlign.Center,
                         maxLines = 1,
                         softWrap = false,
-                        color = activeFillColor
+                        color = activeFillColor,
+                        modifier = readoutScaleModifier
                     )
                 }
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
-                        .width(24.dp)
+                        .width(colWidthDp)
                         .fillMaxHeight()
                 ) {
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .width(4.dp)
+                            .width(trackWidthDp)
                             .clip(CircleShape)
                             .background(Color.White.copy(alpha = 0.20f)),
                         contentAlignment = Alignment.BottomCenter
@@ -1758,27 +1992,52 @@ private fun ThemedVerticalGestureMeter(
                                 .background(activeFillColor)
                         )
                     }
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(innerSpacingDp))
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
                         tint = activeFillColor,
-                        modifier = Modifier.size(15.dp)
+                        modifier = Modifier.size(iconDp)
                     )
                 }
             }
         }
 
         PlayerControlsTheme.CINEMA_DOCK -> {
-            // Vertical meter with crisp horizontal tick marks along the vertical bar
+            val expWidth = when (expandedBarSize) {
+                GestureBarSize.COMPACT -> 42.dp
+                GestureBarSize.MEDIUM -> 48.dp
+                GestureBarSize.LARGE -> 54.dp
+            }
+            val expIcon = when (expandedBarSize) {
+                GestureBarSize.COMPACT -> 16.dp
+                GestureBarSize.MEDIUM -> 18.dp
+                GestureBarSize.LARGE -> 20.dp
+            }
+            val expMajorHalfW = when (expandedBarSize) {
+                GestureBarSize.COMPACT -> 8.dp
+                GestureBarSize.MEDIUM -> 9.dp
+                GestureBarSize.LARGE -> 10.5.dp
+            }
+            val expMinorHalfW = when (expandedBarSize) {
+                GestureBarSize.COMPACT -> 5.dp
+                GestureBarSize.MEDIUM -> 5.5.dp
+                GestureBarSize.LARGE -> 6.5.dp
+            }
+            val widthDp = if (hasSingleDriver) lerp(expWidth, 42.dp, p) else 42.dp
+            val iconDp = if (hasSingleDriver) lerp(expIcon, 16.dp, p) else 16.dp
+            val majorHalfWDp = if (hasSingleDriver) lerp(expMajorHalfW, 8.dp, p) else 8.dp
+            val minorHalfWDp = if (hasSingleDriver) lerp(expMinorHalfW, 5.dp, p) else 5.dp
+            val cornerShape = RoundedCornerShape(widthDp / 2f)
+
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
-                    .width(42.dp)
-                    .height(meterHeightDp)
-                    .clip(RoundedCornerShape(21.dp))
+                    .width(widthDp)
+                    .height(effectiveHeightDp)
+                    .clip(cornerShape)
                     .background(Color(0xEE14151C))
-                    .border(1.dp, activeFillColor.copy(alpha = 0.45f), RoundedCornerShape(21.dp))
+                    .border(1.dp, activeFillColor.copy(alpha = 0.45f), cornerShape)
                     .padding(vertical = verticalPadDp, horizontal = 5.dp)
             ) {
                 Text(
@@ -1789,9 +2048,10 @@ private fun ThemedVerticalGestureMeter(
                     lineHeight = readoutLineHeight,
                     maxLines = 1,
                     softWrap = false,
-                    color = if (isOverdrive) NocturneAmber else Color.White
+                    color = if (isOverdrive) NocturneAmber else Color.White,
+                    modifier = readoutScaleModifier
                 )
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(innerSpacingDp))
                 Canvas(
                     modifier = Modifier
                         .weight(1f)
@@ -1800,11 +2060,13 @@ private fun ThemedVerticalGestureMeter(
                     val tickCount = 12
                     val stepY = size.height / tickCount.toFloat()
                     val cx = size.width / 2f
+                    val majorPx = majorHalfWDp.toPx()
+                    val minorPx = minorHalfWDp.toPx()
                     for (i in 0..tickCount) {
                         val y = size.height - (i * stepY)
                         val tickFrac = i.toFloat() / tickCount.toFloat()
                         val lit = tickFrac <= fillFraction + 0.02f
-                        val halfW = if (i % 3 == 0) 8.dp.toPx() else 5.dp.toPx()
+                        val halfW = if (i % 3 == 0) majorPx else minorPx
                         drawLine(
                             color = if (lit) activeFillColor else Color.White.copy(alpha = 0.20f),
                             start = Offset(cx - halfW, y),
@@ -1814,27 +2076,47 @@ private fun ThemedVerticalGestureMeter(
                         )
                     }
                 }
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(innerSpacingDp))
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
                     tint = activeFillColor,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(iconDp)
                 )
             }
         }
 
         PlayerControlsTheme.SEGMENTED_PILL -> {
             // Split into a detached top number circle + bottom vertical pill track
+            val expWidth = when (expandedBarSize) {
+                GestureBarSize.COMPACT -> 36.dp
+                GestureBarSize.MEDIUM -> 42.dp
+                GestureBarSize.LARGE -> 48.dp
+            }
+            val expTrack = when (expandedBarSize) {
+                GestureBarSize.COMPACT -> 8.dp
+                GestureBarSize.MEDIUM -> 9.dp
+                GestureBarSize.LARGE -> 10.dp
+            }
+            val expIcon = when (expandedBarSize) {
+                GestureBarSize.COMPACT -> 15.dp
+                GestureBarSize.MEDIUM -> 17.dp
+                GestureBarSize.LARGE -> 19.dp
+            }
+            val widthDp = if (hasSingleDriver) lerp(expWidth, 36.dp, p) else 36.dp
+            val trackDp = if (hasSingleDriver) lerp(expTrack, 8.dp, p) else 8.dp
+            val iconDp = if (hasSingleDriver) lerp(expIcon, 15.dp, p) else 15.dp
+            val bottomShape = RoundedCornerShape(widthDp / 2f)
+
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.height(meterHeightDp)
+                verticalArrangement = Arrangement.spacedBy(innerSpacingDp),
+                modifier = Modifier.height(effectiveHeightDp)
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(widthDp)
                         .clip(CircleShape)
                         .background(Color(0xEE181A22))
                         .border(1.dp, activeFillColor.copy(alpha = 0.7f), CircleShape)
@@ -1847,23 +2129,24 @@ private fun ThemedVerticalGestureMeter(
                         lineHeight = readoutLineHeight,
                         maxLines = 1,
                         softWrap = false,
-                        color = if (isOverdrive) NocturneAmber else Color.White
+                        color = if (isOverdrive) NocturneAmber else Color.White,
+                        modifier = readoutScaleModifier
                     )
                 }
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
-                        .width(36.dp)
+                        .width(widthDp)
                         .weight(1f)
-                        .clip(RoundedCornerShape(18.dp))
+                        .clip(bottomShape)
                         .background(Color(0xEE181A22))
-                        .border(0.8.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(18.dp))
-                        .padding(vertical = 8.dp)
+                        .border(0.8.dp, Color.White.copy(alpha = 0.16f), bottomShape)
+                        .padding(vertical = fixedVerticalPadDp)
                 ) {
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .width(8.dp)
+                            .width(trackDp)
                             .clip(CircleShape)
                             .background(Color.White.copy(alpha = 0.14f)),
                         contentAlignment = Alignment.BottomCenter
@@ -1876,12 +2159,12 @@ private fun ThemedVerticalGestureMeter(
                                 .background(activeFillColor)
                         )
                     }
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(innerSpacingDp))
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
                         tint = if (isOverdrive) NocturneAmber else Color.White,
-                        modifier = Modifier.size(15.dp)
+                        modifier = Modifier.size(iconDp)
                     )
                 }
             }
@@ -1889,17 +2172,48 @@ private fun ThemedVerticalGestureMeter(
 
         PlayerControlsTheme.TACTILE_MATTE -> {
             // Studio-fader slot with a horizontal knurled fader cap on the fill level
+            val expWidth = when (expandedBarSize) {
+                GestureBarSize.COMPACT -> 42.dp
+                GestureBarSize.MEDIUM -> 48.dp
+                GestureBarSize.LARGE -> 54.dp
+            }
+            val expSlotWidth = when (expandedBarSize) {
+                GestureBarSize.COMPACT -> 4.dp
+                GestureBarSize.MEDIUM -> 4.5.dp
+                GestureBarSize.LARGE -> 5.dp
+            }
+            val expCapW = when (expandedBarSize) {
+                GestureBarSize.COMPACT -> 20.dp
+                GestureBarSize.MEDIUM -> 23.dp
+                GestureBarSize.LARGE -> 26.dp
+            }
+            val expCapH = when (expandedBarSize) {
+                GestureBarSize.COMPACT -> 7.dp
+                GestureBarSize.MEDIUM -> 8.dp
+                GestureBarSize.LARGE -> 9.dp
+            }
+            val expIcon = when (expandedBarSize) {
+                GestureBarSize.COMPACT -> 15.dp
+                GestureBarSize.MEDIUM -> 17.dp
+                GestureBarSize.LARGE -> 19.dp
+            }
+            val widthDp = if (hasSingleDriver) lerp(expWidth, 42.dp, p) else 42.dp
+            val slotWidthDp = if (hasSingleDriver) lerp(expSlotWidth, 4.dp, p) else 4.dp
+            val capWDp = if (hasSingleDriver) lerp(expCapW, 20.dp, p) else 20.dp
+            val capHDp = if (hasSingleDriver) lerp(expCapH, 7.dp, p) else 7.dp
+            val iconDp = if (hasSingleDriver) lerp(expIcon, 15.dp, p) else 15.dp
+
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
-                    .width(42.dp)
-                    .height(meterHeightDp)
+                    .width(widthDp)
+                    .height(effectiveHeightDp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(Color(0xFF0B0B0E))
                     .border(1.5.dp, Color(0xFF282A34), RoundedCornerShape(12.dp))
                     .padding(2.dp)
                     .border(0.8.dp, activeFillColor.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
-                    .padding(vertical = 8.dp, horizontal = 4.dp)
+                    .padding(vertical = fixedVerticalPadDp, horizontal = 4.dp)
             ) {
                 Text(
                     text = readoutText,
@@ -1909,33 +2223,36 @@ private fun ThemedVerticalGestureMeter(
                     lineHeight = readoutLineHeight,
                     maxLines = 1,
                     softWrap = false,
-                    color = activeFillColor
+                    color = activeFillColor,
+                    modifier = readoutScaleModifier
                 )
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(innerSpacingDp))
                 Canvas(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
                 ) {
                     val cx = size.width / 2f
+                    val slotW = slotWidthDp.toPx()
+                    val halfSlot = slotW / 2f
                     // Fader slot
                     drawRoundRect(
                         color = Color(0xFF1C1E26),
-                        topLeft = Offset(cx - 2.dp.toPx(), 0f),
-                        size = Size(4.dp.toPx(), size.height),
-                        cornerRadius = CornerRadius(2.dp.toPx())
+                        topLeft = Offset(cx - halfSlot, 0f),
+                        size = Size(slotW, size.height),
+                        cornerRadius = CornerRadius(halfSlot)
                     )
                     val capY = (size.height * (1f - fillFraction)).coerceIn(4.dp.toPx(), size.height - 4.dp.toPx())
                     // Lit lower slot
                     drawRoundRect(
                         color = activeFillColor,
-                        topLeft = Offset(cx - 2.dp.toPx(), capY),
-                        size = Size(4.dp.toPx(), (size.height - capY).coerceAtLeast(0f)),
-                        cornerRadius = CornerRadius(2.dp.toPx())
+                        topLeft = Offset(cx - halfSlot, capY),
+                        size = Size(slotW, (size.height - capY).coerceAtLeast(0f)),
+                        cornerRadius = CornerRadius(halfSlot)
                     )
                     // Horizontal knurled fader cap
-                    val capW = 20.dp.toPx()
-                    val capH = 7.dp.toPx()
+                    val capW = capWDp.toPx()
+                    val capH = capHDp.toPx()
                     drawRoundRect(
                         color = Color(0xFFEAECEF),
                         topLeft = Offset(cx - capW / 2f, capY - capH / 2f),
@@ -1944,35 +2261,55 @@ private fun ThemedVerticalGestureMeter(
                     )
                     drawLine(
                         color = Color(0xFF0B0B0E),
-                        start = Offset(cx - 5.dp.toPx(), capY),
-                        end = Offset(cx + 5.dp.toPx(), capY),
+                        start = Offset(cx - (capW * 0.25f), capY),
+                        end = Offset(cx + (capW * 0.25f), capY),
                         strokeWidth = 1.2.dp.toPx()
                     )
                 }
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(innerSpacingDp))
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
                     tint = if (isOverdrive) NocturneAmber else Color.White,
-                    modifier = Modifier.size(15.dp)
+                    modifier = Modifier.size(iconDp)
                 )
             }
         }
 
         PlayerControlsTheme.DYNAMIC_ACCENT_GLOW -> {
             // Dynamically adopts active Curated Accent Color with soft radial outer glow and accent-tinted frosted borders
+            val expWidth = when (expandedBarSize) {
+                GestureBarSize.COMPACT -> 40.dp
+                GestureBarSize.MEDIUM -> 46.dp
+                GestureBarSize.LARGE -> 52.dp
+            }
+            val expTrack = when (expandedBarSize) {
+                GestureBarSize.COMPACT -> 7.dp
+                GestureBarSize.MEDIUM -> 8.dp
+                GestureBarSize.LARGE -> 9.dp
+            }
+            val expIcon = when (expandedBarSize) {
+                GestureBarSize.COMPACT -> 16.dp
+                GestureBarSize.MEDIUM -> 18.dp
+                GestureBarSize.LARGE -> 20.dp
+            }
+            val widthDp = if (hasSingleDriver) lerp(expWidth, 40.dp, p) else 40.dp
+            val trackDp = if (hasSingleDriver) lerp(expTrack, 7.dp, p) else 7.dp
+            val iconDp = if (hasSingleDriver) lerp(expIcon, 16.dp, p) else 16.dp
+            val cornerShape = RoundedCornerShape(widthDp / 2f)
+
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
                     .shadow(
                         elevation = 16.dp,
-                        shape = RoundedCornerShape(20.dp),
+                        shape = cornerShape,
                         ambientColor = activeFillColor,
                         spotColor = activeFillColor
                     )
-                    .width(40.dp)
-                    .height(meterHeightDp)
-                    .clip(RoundedCornerShape(20.dp))
+                    .width(widthDp)
+                    .height(effectiveHeightDp)
+                    .clip(cornerShape)
                     .background(
                         Brush.verticalGradient(
                             listOf(
@@ -1981,7 +2318,7 @@ private fun ThemedVerticalGestureMeter(
                             )
                         )
                     )
-                    .border(1.3.dp, activeFillColor.copy(alpha = 0.85f), RoundedCornerShape(20.dp))
+                    .border(1.3.dp, activeFillColor.copy(alpha = 0.85f), cornerShape)
                     .padding(vertical = verticalPadDp, horizontal = 3.dp)
             ) {
                 Text(
@@ -1992,13 +2329,14 @@ private fun ThemedVerticalGestureMeter(
                     lineHeight = readoutLineHeight,
                     maxLines = 1,
                     softWrap = false,
-                    color = activeFillColor
+                    color = activeFillColor,
+                    modifier = readoutScaleModifier
                 )
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(innerSpacingDp))
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .width(7.dp)
+                        .width(trackDp)
                         .clip(CircleShape)
                         .background(activeFillColor.copy(alpha = 0.18f)),
                     contentAlignment = Alignment.BottomCenter
@@ -2011,18 +2349,38 @@ private fun ThemedVerticalGestureMeter(
                             .background(activeFillColor)
                     )
                 }
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(innerSpacingDp))
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
                     tint = activeFillColor,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(iconDp)
                 )
             }
         }
 
         PlayerControlsTheme.PURE_GLASS -> {
             // 8. Pure Glass: Translucent optical-glass pill chamber with specular rim & luminous frosted bar
+            val expWidth = when (expandedBarSize) {
+                GestureBarSize.COMPACT -> 40.dp
+                GestureBarSize.MEDIUM -> 46.dp
+                GestureBarSize.LARGE -> 52.dp
+            }
+            val expTrack = when (expandedBarSize) {
+                GestureBarSize.COMPACT -> 7.dp
+                GestureBarSize.MEDIUM -> 8.dp
+                GestureBarSize.LARGE -> 9.dp
+            }
+            val expIcon = when (expandedBarSize) {
+                GestureBarSize.COMPACT -> 16.dp
+                GestureBarSize.MEDIUM -> 18.dp
+                GestureBarSize.LARGE -> 20.dp
+            }
+            val widthDp = if (hasSingleDriver) lerp(expWidth, 40.dp, p) else 40.dp
+            val trackDp = if (hasSingleDriver) lerp(expTrack, 7.dp, p) else 7.dp
+            val iconDp = if (hasSingleDriver) lerp(expIcon, 16.dp, p) else 16.dp
+            val cornerShape = RoundedCornerShape(widthDp / 2f)
+
             val rimBrush = Brush.linearGradient(
                 0.00f to Color.White.copy(alpha = 0.52f),
                 0.50f to Color.White.copy(alpha = 0.12f),
@@ -2031,9 +2389,9 @@ private fun ThemedVerticalGestureMeter(
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
-                    .width(40.dp)
-                    .height(meterHeightDp)
-                    .clip(RoundedCornerShape(20.dp))
+                    .width(widthDp)
+                    .height(effectiveHeightDp)
+                    .clip(cornerShape)
                     .background(Color.Black.copy(alpha = 0.28f))
                     .background(
                         Brush.linearGradient(
@@ -2042,7 +2400,7 @@ private fun ThemedVerticalGestureMeter(
                             1.00f to Color.Transparent
                         )
                     )
-                    .border(1.1.dp, rimBrush, RoundedCornerShape(20.dp))
+                    .border(1.1.dp, rimBrush, cornerShape)
                     .padding(vertical = verticalPadDp, horizontal = 3.dp)
             ) {
                 Text(
@@ -2053,13 +2411,14 @@ private fun ThemedVerticalGestureMeter(
                     lineHeight = readoutLineHeight,
                     maxLines = 1,
                     softWrap = false,
-                    color = Color.White
+                    color = Color.White,
+                    modifier = readoutScaleModifier
                 )
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(innerSpacingDp))
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .width(7.dp)
+                        .width(trackDp)
                         .clip(CircleShape)
                         .background(Color.White.copy(alpha = 0.18f))
                         .border(0.6.dp, Color.White.copy(alpha = 0.24f), CircleShape),
@@ -2073,12 +2432,12 @@ private fun ThemedVerticalGestureMeter(
                             .background(Color.White.copy(alpha = 0.90f))
                     )
                 }
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(innerSpacingDp))
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
                     tint = Color.White,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(iconDp)
                 )
             }
         }
