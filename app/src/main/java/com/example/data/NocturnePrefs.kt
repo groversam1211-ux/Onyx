@@ -1749,6 +1749,7 @@ class NocturnePrefs(context: Context) {
                     prefs.getString("onyx_nav_bar_scroll_sensitivity_v1", NavBarScrollSensitivity.BALANCED.name)
                 ),
                 navBarShowLabels = prefs.getBoolean("onyx_nav_bar_show_labels_v1", true),
+                pinFirstShortcutToHomeTopBar = prefs.getBoolean("onyx_nav_bar_pin_first_shortcut_v1", false),
                 navBarHeightPercent = run {
                     if (prefs.contains("onyx_nav_bar_height_percent_v1")) {
                         prefs.getInt("onyx_nav_bar_height_percent_v1", 100).coerceIn(75, 130)
@@ -1905,6 +1906,7 @@ class NocturnePrefs(context: Context) {
                 .putString("onyx_nav_bar_mode_v1", value.navBarMode.name)
                 .putString("onyx_nav_bar_scroll_sensitivity_v1", value.navBarScrollSensitivity.name)
                 .putBoolean("onyx_nav_bar_show_labels_v1", value.navBarShowLabels)
+                .putBoolean("onyx_nav_bar_pin_first_shortcut_v1", value.pinFirstShortcutToHomeTopBar)
                 .putInt("onyx_nav_bar_height_percent_v1", value.navBarHeightPercent.coerceIn(75, 130))
                 .putInt("onyx_nav_bar_max_width_percent_v1", value.navBarMaxWidthPercent.coerceIn(65, 100))
                 .putInt("onyx_nav_bar_button_spacing_dp_v1", value.navBarButtonSpacingDp.coerceIn(0, 32))

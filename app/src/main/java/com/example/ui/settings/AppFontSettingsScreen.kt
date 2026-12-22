@@ -3,9 +3,16 @@ package com.example.ui.settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,19 +28,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.FileUpload
-import androidx.compose.material.icons.rounded.FontDownload
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -54,12 +57,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -74,7 +79,6 @@ import com.example.ui.theme.RawJetBrainsMonoFontFamily
 import com.example.ui.theme.RawOnyxDuneFontFamily
 import com.example.ui.theme.RawRobotoFontFamily
 import com.example.ui.theme.SpaceGroteskFontFamily
-import com.example.ui.theme.contrastContentColor
 import com.example.ui.theme.resolveBuiltInFontFamily
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -477,316 +481,75 @@ internal fun AppFontSettingsSubScreen(
             }
         }
 
-        // 2. SECTION HEADER — BUILT-IN FONTS
-        item(key = "header_builtin_fonts") {
-            Text(
-                text = "BUILT-IN TYPEFACES (7)",
-                fontFamily = SpaceGroteskFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 11.sp,
-                letterSpacing = 1.0.sp,
-                color = onyxTheme.secondaryTextColor,
-                modifier = Modifier.padding(start = 4.dp, top = 4.dp)
-            )
-        }
-
-        // 3. 7 BUILT-IN SELECTABLE FONT ROWS
-        items(
-            items = AppFontPreset.BUILT_IN_PRESETS,
-            key = { it.name }
-        ) { preset ->
-            val isSelected = settings.appFontPreset == preset ||
-                (settings.appFontPreset == AppFontPreset.CUSTOM && !hasValidCustomFont && preset == AppFontPreset.DEFAULT)
-            val previewFamily = remember(preset) { resolveBuiltInFontFamily(preset) }
-            val isOnyxDune = preset == AppFontPreset.ONYX_DUNE
-            val rowShape = RoundedCornerShape(16.dp)
-            val borderColor = if (isSelected) {
-                accentColor
-            } else {
-                onyxTheme.glassBorderColor.copy(alpha = if (onyxTheme.isLightTheme) 0.6f else 0.35f)
-            }
-            val bgColor = if (isSelected) {
-                accentColor.copy(alpha = if (onyxTheme.isLightTheme) 0.12f else 0.15f)
-            } else {
-                onyxTheme.glassSurfaceColor
-            }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 64.dp)
-                    .clip(rowShape)
-                    .background(bgColor)
-                    .border(
-                        width = if (isSelected) 1.3.dp else 0.75.dp,
-                        color = borderColor,
-                        shape = rowShape
-                    )
-                    .clickable {
-                        importError = null
-                        onUpdate { it.copy(appFontPreset = preset) }
-                    }
-                    .padding(horizontal = 14.dp, vertical = 12.dp)
-                    .testTag("app_font_preset_${preset.name.lowercase()}")
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = preset.label,
-                        fontFamily = previewFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp,
-                        lineHeight = 22.sp,
-                        color = onyxTheme.primaryTextColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = TextStyle(platformStyle = if (isOnyxDune) PlatformTextStyle(includeFontPadding = true) else null)
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "${preset.subtitle} • Aa 01:42",
-                        fontFamily = previewFamily,
-                        fontWeight = FontWeight.Normal,
-                        fontSize = 12.sp,
-                        lineHeight = 17.sp,
-                        color = onyxTheme.secondaryTextColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = TextStyle(platformStyle = if (isOnyxDune) PlatformTextStyle(includeFontPadding = true) else null)
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(10.dp))
-
-                if (isSelected) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(28.dp)
-                            .clip(CircleShape)
-                            .background(accentColor)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Check,
-                            contentDescription = "Selected",
-                            tint = contrastContentColor(accentColor),
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .size(28.dp)
-                            .clip(CircleShape)
-                            .border(
-                                width = 1.dp,
-                                color = onyxTheme.glassBorderColor,
-                                shape = CircleShape
-                            )
-                    )
-                }
-            }
-        }
-
-        // 4. SHARED PERMANENT CUSTOM FONT LIBRARY
-        item(key = "header_custom_font") {
-            Text(
-                text = if (savedFonts.isEmpty()) "CUSTOM FONTS (.TTF / .OTF)" else "CUSTOM FONTS (${savedFonts.size})",
-                fontFamily = SpaceGroteskFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 11.sp,
-                letterSpacing = 1.0.sp,
-                color = onyxTheme.secondaryTextColor,
-                modifier = Modifier.padding(start = 4.dp, top = 6.dp)
-            )
-        }
-
-        items(
-            items = savedFonts,
-            key = { "custom_${it.fileName}" }
-        ) { saved ->
-            val family = remember(saved.fileName) {
-                OnyxCustomFontManager.loadCachedCustomFont(context, saved.fileName) ?: RawRobotoFontFamily
-            }
-            val isSelected = settings.appFontPreset == AppFontPreset.CUSTOM &&
-                settings.customFontFileName == saved.fileName
-            val rowShape = RoundedCornerShape(16.dp)
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 60.dp)
-                    .clip(rowShape)
-                    .background(
-                        if (isSelected) {
-                            accentColor.copy(alpha = if (onyxTheme.isLightTheme) 0.12f else 0.15f)
-                        } else {
-                            onyxTheme.glassSurfaceColor
-                        }
-                    )
-                    .border(
-                        width = if (isSelected) 1.3.dp else 0.75.dp,
-                        color = if (isSelected) accentColor else onyxTheme.glassBorderColor.copy(alpha = 0.5f),
-                        shape = rowShape
-                    )
-                    .clickable {
-                        importError = null
-                        onUpdate {
-                            it.copy(
-                                appFontPreset = AppFontPreset.CUSTOM,
-                                customFontFileName = saved.fileName,
-                                customFontDisplayName = saved.displayName
-                            )
-                        }
-                    }
-                    .padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)
-                    .testTag("app_font_custom_item_${saved.fileName}")
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(accentColor.copy(alpha = if (onyxTheme.isLightTheme) 0.13f else 0.18f))
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.FontDownload,
-                        contentDescription = "Saved custom font",
-                        tint = accentColor,
-                        modifier = Modifier.size(19.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = saved.displayName,
-                        fontFamily = family,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
-                        color = onyxTheme.primaryTextColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = if (isSelected) "Active • Shared with Subtitles" else "Saved offline • Shared with Subtitles",
-                        fontFamily = InterFontFamily,
-                        fontSize = 11.5.sp,
-                        color = onyxTheme.secondaryTextColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                if (isSelected) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(24.dp)
-                            .clip(CircleShape)
-                            .background(accentColor)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Check,
-                            contentDescription = "Active custom font",
-                            tint = contrastContentColor(accentColor),
-                            modifier = Modifier.size(14.dp)
-                        )
-                    }
-                }
-                IconButton(
-                    onClick = {
-                        onDeleteCustomFont(saved.fileName)
-                        Toast.makeText(
-                            context,
-                            "Deleted ${saved.displayName}",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    },
-                    modifier = Modifier.testTag("app_font_custom_delete_${saved.fileName}")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.DeleteOutline,
-                        contentDescription = "Delete ${saved.displayName}",
-                        tint = Color(0xFFE5484D),
-                        modifier = Modifier.size(19.dp)
-                    )
-                }
-            }
-        }
-
-        item(key = "custom_font_import_card") {
-            val cardShape = RoundedCornerShape(18.dp)
+        // 2. COMPACT 2-COLUMN NAME-ONLY BUILT-IN FONT GRID (+ Import Font companion tile)
+        item(key = "app_font_builtin_grid") {
+            val builtInRows = remember { AppFontPreset.BUILT_IN_PRESETS.chunked(2) }
             Column(
+                verticalArrangement = Arrangement.spacedBy(9.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(cardShape)
-                    .background(onyxTheme.glassSurfaceColor)
-                    .border(
-                        width = 0.8.dp,
-                        color = onyxTheme.glassBorderColor.copy(alpha = 0.6f),
-                        shape = cardShape
-                    )
-                    .padding(14.dp)
-                    .testTag("app_font_custom_card")
+                    .padding(top = 2.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 52.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(accentColor.copy(alpha = if (onyxTheme.isLightTheme) 0.13f else 0.18f))
-                        .border(
-                            width = 0.9.dp,
-                            color = accentColor.copy(alpha = 0.40f),
-                            shape = RoundedCornerShape(14.dp)
-                        )
-                        .clickable(enabled = !isImporting, onClick = launchFontPicker)
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
-                        .testTag("app_font_import_button")
-                ) {
-                    if (isImporting) {
-                        CircularProgressIndicator(
-                            color = accentColor,
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = "Validating font…",
-                            fontFamily = SpaceGroteskFontFamily,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 14.sp,
-                            color = accentColor
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Rounded.FileUpload,
-                            contentDescription = "Import TTF or OTF font",
-                            tint = accentColor,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Import .ttf / .otf Font",
-                            fontFamily = SpaceGroteskFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp,
-                            color = accentColor
-                        )
+                builtInRows.forEach { rowPresets ->
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(9.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        rowPresets.forEach { preset ->
+                            val isSelected = settings.appFontPreset == preset ||
+                                (settings.appFontPreset == AppFontPreset.CUSTOM && !hasValidCustomFont && preset == AppFontPreset.DEFAULT)
+                            val previewFamily = remember(preset) { resolveBuiltInFontFamily(preset) }
+                            OnyxFontPickerTile(
+                                label = preset.label,
+                                fontFamily = previewFamily,
+                                isSelected = isSelected,
+                                includeFontPadding = preset == AppFontPreset.ONYX_DUNE,
+                                accentColor = accentColor,
+                                onClick = {
+                                    importError = null
+                                    onUpdate { it.copy(appFontPreset = preset) }
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("app_font_preset_${preset.name.lowercase()}")
+                            )
+                        }
+                        if (rowPresets.size == 1) {
+                            OnyxFontImportTile(
+                                isImporting = isImporting,
+                                accentColor = accentColor,
+                                onClick = launchFontPicker,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("app_font_import_button")
+                            )
+                        }
                     }
                 }
-
+                if (AppFontPreset.BUILT_IN_PRESETS.size % 2 == 0) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(9.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        OnyxFontImportTile(
+                            isImporting = isImporting,
+                            accentColor = accentColor,
+                            onClick = launchFontPicker,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("app_font_import_button")
+                        )
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
                 if (!importError.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(10.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(12.dp))
                             .background(Color(0xFFE5484D).copy(alpha = 0.14f))
-                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                            .padding(horizontal = 12.dp, vertical = 9.dp)
                             .testTag("app_font_import_error_banner")
                     ) {
                         Icon(
@@ -807,7 +570,76 @@ internal fun AppFontSettingsSubScreen(
             }
         }
 
-        // 5. FOOTER — FONT LICENSES (SIL OFL 1.1)
+        // 3. CUSTOM IMPORTED FONTS (2-COLUMN NAME-ONLY GRID, SHOWN ONLY WHEN AT LEAST 1 EXISTS)
+        if (savedFonts.isNotEmpty()) {
+            item(key = "app_font_custom_grid") {
+                val customRows = remember(savedFonts) { savedFonts.chunked(2) }
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(9.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp)
+                ) {
+                    Text(
+                        text = "CUSTOM",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        letterSpacing = 1.0.sp,
+                        color = onyxTheme.secondaryTextColor,
+                        modifier = Modifier.padding(start = 4.dp, bottom = 1.dp)
+                    )
+                    customRows.forEach { rowFonts ->
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(9.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            rowFonts.forEach { saved ->
+                                val family = remember(saved.fileName) {
+                                    OnyxCustomFontManager.loadCachedCustomFont(context, saved.fileName)
+                                        ?: RawRobotoFontFamily
+                                }
+                                val isSelected = settings.appFontPreset == AppFontPreset.CUSTOM &&
+                                    settings.customFontFileName == saved.fileName
+                                OnyxCustomFontPickerTile(
+                                    label = saved.displayName,
+                                    fontFamily = family,
+                                    isSelected = isSelected,
+                                    accentColor = accentColor,
+                                    onClick = {
+                                        importError = null
+                                        onUpdate {
+                                            it.copy(
+                                                appFontPreset = AppFontPreset.CUSTOM,
+                                                customFontFileName = saved.fileName,
+                                                customFontDisplayName = saved.displayName
+                                            )
+                                        }
+                                    },
+                                    onDelete = {
+                                        onDeleteCustomFont(saved.fileName)
+                                        Toast.makeText(
+                                            context,
+                                            "Deleted ${saved.displayName}",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    },
+                                    deleteTestTag = "app_font_custom_delete_${saved.fileName}",
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("app_font_custom_item_${saved.fileName}")
+                                )
+                            }
+                            if (rowFonts.size == 1) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. FOOTER — FONT LICENSES (SIL OFL 1.1)
         item(key = "font_licenses_footer") {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -900,3 +732,248 @@ private fun FontLicensesModalDialog(
         }
     }
 }
+
+private val FontPickerTileShape = RoundedCornerShape(14.dp)
+
+@Composable
+internal fun OnyxFontPickerTile(
+    label: String,
+    fontFamily: FontFamily,
+    isSelected: Boolean,
+    includeFontPadding: Boolean = false,
+    accentColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val onyxTheme = LocalOnyxThemeState.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed) 0.965f else 1f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 900f),
+        label = "fontTilePressScale"
+    )
+    val bgColor by animateColorAsState(
+        targetValue = if (isSelected) {
+            accentColor.copy(alpha = if (onyxTheme.isLightTheme) 0.12f else 0.16f)
+        } else {
+            onyxTheme.glassSurfaceColor
+        },
+        animationSpec = tween(durationMillis = 160),
+        label = "fontTileBg"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (isSelected) {
+            accentColor
+        } else {
+            onyxTheme.glassBorderColor.copy(alpha = if (onyxTheme.isLightTheme) 0.58f else 0.36f)
+        },
+        animationSpec = tween(durationMillis = 160),
+        label = "fontTileBorder"
+    )
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .height(54.dp)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
+            .clip(FontPickerTileShape)
+            .background(bgColor)
+            .border(
+                width = if (isSelected) 1.6.dp else 0.8.dp,
+                color = borderColor,
+                shape = FontPickerTileShape
+            )
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                onClick = onClick
+            )
+            .padding(horizontal = 12.dp)
+    ) {
+        Text(
+            text = label,
+            fontFamily = fontFamily,
+            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+            fontSize = 14.5.sp,
+            lineHeight = 19.sp,
+            color = onyxTheme.primaryTextColor,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            style = TextStyle(
+                platformStyle = if (includeFontPadding) PlatformTextStyle(includeFontPadding = true) else null
+            )
+        )
+    }
+}
+
+@Composable
+internal fun OnyxCustomFontPickerTile(
+    label: String,
+    fontFamily: FontFamily,
+    isSelected: Boolean,
+    accentColor: Color,
+    onClick: () -> Unit,
+    onDelete: () -> Unit,
+    deleteTestTag: String,
+    modifier: Modifier = Modifier
+) {
+    val onyxTheme = LocalOnyxThemeState.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed) 0.965f else 1f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 900f),
+        label = "customFontTilePressScale"
+    )
+    val bgColor by animateColorAsState(
+        targetValue = if (isSelected) {
+            accentColor.copy(alpha = if (onyxTheme.isLightTheme) 0.12f else 0.16f)
+        } else {
+            onyxTheme.glassSurfaceColor
+        },
+        animationSpec = tween(durationMillis = 160),
+        label = "customFontTileBg"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (isSelected) {
+            accentColor
+        } else {
+            onyxTheme.glassBorderColor.copy(alpha = if (onyxTheme.isLightTheme) 0.58f else 0.36f)
+        },
+        animationSpec = tween(durationMillis = 160),
+        label = "customFontTileBorder"
+    )
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .height(54.dp)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
+            .clip(FontPickerTileShape)
+            .background(bgColor)
+            .border(
+                width = if (isSelected) 1.6.dp else 0.8.dp,
+                color = borderColor,
+                shape = FontPickerTileShape
+            )
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                onClick = onClick
+            )
+            .padding(start = 12.dp, end = 0.dp)
+    ) {
+        Text(
+            text = label,
+            fontFamily = fontFamily,
+            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+            fontSize = 14.sp,
+            lineHeight = 18.sp,
+            color = onyxTheme.primaryTextColor,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        IconButton(
+            onClick = onDelete,
+            modifier = Modifier.testTag(deleteTestTag)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.DeleteOutline,
+                contentDescription = "Delete $label",
+                tint = Color(0xFFE5484D).copy(alpha = if (isSelected) 0.90f else 0.65f),
+                modifier = Modifier.size(17.dp)
+            )
+        }
+    }
+}
+
+@Composable
+internal fun OnyxFontImportTile(
+    isImporting: Boolean,
+    accentColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val onyxTheme = LocalOnyxThemeState.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed) 0.965f else 1f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 900f),
+        label = "importFontTilePressScale"
+    )
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+        modifier = modifier
+            .height(54.dp)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
+            .clip(FontPickerTileShape)
+            .background(accentColor.copy(alpha = if (onyxTheme.isLightTheme) 0.08f else 0.12f))
+            .border(
+                width = 1.dp,
+                color = accentColor.copy(alpha = if (onyxTheme.isLightTheme) 0.36f else 0.42f),
+                shape = FontPickerTileShape
+            )
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                enabled = !isImporting,
+                onClick = onClick
+            )
+            .padding(horizontal = 12.dp)
+    ) {
+        if (isImporting) {
+            CircularProgressIndicator(
+                color = accentColor,
+                strokeWidth = 2.dp,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "Validating…",
+                fontFamily = SpaceGroteskFontFamily,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.5.sp,
+                color = accentColor,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        } else {
+            Icon(
+                imageVector = Icons.Rounded.Add,
+                contentDescription = "Import TTF or OTF font",
+                tint = accentColor,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(5.dp))
+            Text(
+                text = "Import Font",
+                fontFamily = SpaceGroteskFontFamily,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.5.sp,
+                color = accentColor,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+

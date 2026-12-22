@@ -1010,6 +1010,7 @@ data class NocturneGlobalSettings(
     val navBarMode: NavigationBarMode = NavigationBarMode.FIXED,
     val navBarScrollSensitivity: NavBarScrollSensitivity = NavBarScrollSensitivity.BALANCED,
     val navBarShowLabels: Boolean = true,
+    val pinFirstShortcutToHomeTopBar: Boolean = false,
     val navBarHeightPercent: Int = 100,
     val navBarMaxWidthPercent: Int = 100,
     val navBarButtonSpacingDp: Int = 8,

@@ -129,6 +129,7 @@ internal fun NavigationBarSettingsSubScreen(
         settings.navBarMode == NavigationBarMode.FIXED &&
         settings.navBarScrollSensitivity == NavBarScrollSensitivity.BALANCED &&
         settings.navBarShowLabels &&
+        !settings.pinFirstShortcutToHomeTopBar &&
         currentHeightPercent == 100 &&
         currentMaxWidthPercent == 100 &&
         currentButtonSpacingDp == 8
@@ -480,6 +481,7 @@ internal fun NavigationBarSettingsSubScreen(
                                         navBarMode = NavigationBarMode.FIXED,
                                         navBarScrollSensitivity = NavBarScrollSensitivity.BALANCED,
                                         navBarShowLabels = true,
+                                        pinFirstShortcutToHomeTopBar = false,
                                         navBarHeightPercent = 100,
                                         navBarMaxWidthPercent = 100,
                                         navBarButtonSpacingDp = 8
@@ -515,8 +517,7 @@ internal fun NavigationBarSettingsSubScreen(
                 val canMoveUp = displayedIndex > 0
                 val canMoveDown = displayedIndex in 0 until displayedActiveTabs.lastIndex
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .onyxGlassSurface(
@@ -524,6 +525,11 @@ internal fun NavigationBarSettingsSubScreen(
                             theme = onyxTheme,
                             useLiveBackdropBlur = false
                         )
+                ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
                         .padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp)
                         .testTag("nav_bar_active_row_${tab.name.lowercase()}")
                 ) {
@@ -679,6 +685,58 @@ internal fun NavigationBarSettingsSubScreen(
                             }
                         }
                     }
+                }
+                if (isHiddenMode && displayedIndex == 0) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp)
+                            .height(0.8.dp)
+                            .background(
+                                onyxTheme.glassBorderColor.copy(
+                                    alpha = if (onyxTheme.isLightTheme) 0.55f else 0.45f
+                                )
+                            )
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onUpdateSettings {
+                                    it.copy(pinFirstShortcutToHomeTopBar = !it.pinFirstShortcutToHomeTopBar)
+                                }
+                            }
+                            .padding(start = 14.dp, end = 12.dp, top = 4.dp, bottom = 4.dp)
+                            .testTag("nav_bar_pin_first_shortcut_row")
+                    ) {
+                        Text(
+                            text = "Show in Home top bar",
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 12.5.sp,
+                            color = if (settings.pinFirstShortcutToHomeTopBar) TextPrimary else TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 12.dp)
+                        )
+                        OnyxSwitch(
+                            checked = settings.pinFirstShortcutToHomeTopBar,
+                            onCheckedChange = { checked ->
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onUpdateSettings {
+                                    it.copy(pinFirstShortcutToHomeTopBar = checked)
+                                }
+                            },
+                            modifier = Modifier.testTag("nav_bar_pin_first_shortcut_toggle")
+                        )
+                    }
+                }
                 }
             }
 

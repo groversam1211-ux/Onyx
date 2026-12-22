@@ -593,6 +593,20 @@ fun NocturneLibraryScreen(
     val isSettingsInBottomBar = BottomTab.SETTINGS in activeBottomTabs
     val navBarMode = globalSettings.navBarMode
     val isHiddenNavMode = navBarMode == NavigationBarMode.HIDDEN
+    val hiddenNavShortcutTabs = remember(activeBottomTabs, isHiddenNavMode) {
+        if (isHiddenNavMode) activeBottomTabs.filter { it != BottomTab.HOME } else emptyList()
+    }
+    val promotedHomeShortcut = remember(
+        isHiddenNavMode,
+        globalSettings.pinFirstShortcutToHomeTopBar,
+        hiddenNavShortcutTabs
+    ) {
+        if (isHiddenNavMode && globalSettings.pinFirstShortcutToHomeTopBar) {
+            hiddenNavShortcutTabs.firstOrNull()
+        } else {
+            null
+        }
+    }
     val isAutoHideNavMode = navBarMode == NavigationBarMode.AUTO_HIDE
     val effectiveNavBarHeightPercent = if (navBarSizePreview.isOpen) {
         navBarSizePreview.heightPercent
@@ -1036,6 +1050,10 @@ fun NocturneLibraryScreen(
                                     onCloseFolder = stableCloseFolder,
                                     onSortAndViewClick = stableSortAndViewClick,
                                     onMoreClick = stableMoreClick,
+                                    promotedShortcut = promotedHomeShortcut,
+                                    onPromotedShortcutClick = {
+                                        promotedHomeShortcut?.let { viewModel.onBottomTabClicked(it) }
+                                    },
                                     resumeFabOverlay = renderResumeFabOverlay,
                                     hasCheckedPermissions = hasCheckedPermissions && viewModel.hasCheckedPermissions,
                                     hasStoragePermission = hasStoragePermission,
@@ -2641,11 +2659,8 @@ fun NocturneLibraryScreen(
         OnyxTopOverflowMenuOverlay(
             state = topOverflowMenuState,
             isHiddenNavMode = isHiddenNavMode,
-            navShortcutTabs = if (isHiddenNavMode) {
-                activeBottomTabs.filter { it != BottomTab.HOME }
-            } else {
-                emptyList()
-            },
+            navShortcutTabs = hiddenNavShortcutTabs,
+            promotedShortcut = promotedHomeShortcut,
             activeTab = activeTab,
             showSettingsOverflowItem = !isSettingsInBottomBar && !isHiddenNavMode,
             onSelectNavTab = { tab -> viewModel.onBottomTabClicked(tab) },
@@ -2801,6 +2816,7 @@ private fun OnyxTopOverflowMenuOverlay(
     state: OnyxTopOverflowMenuState,
     isHiddenNavMode: Boolean,
     navShortcutTabs: List<BottomTab>,
+    promotedShortcut: BottomTab? = null,
     activeTab: BottomTab,
     showSettingsOverflowItem: Boolean,
     onSelectNavTab: (BottomTab) -> Unit,
@@ -2885,8 +2901,27 @@ private fun OnyxTopOverflowMenuOverlay(
                 .padding(vertical = 6.dp)
                 .testTag("top_overflow_menu_card")
         ) {
-            if (isHiddenNavMode && navShortcutTabs.isNotEmpty()) {
-                navShortcutTabs.forEach { tab ->
+            val hasVaultOverflowRow = !(isHiddenNavMode && BottomTab.VAULT in navShortcutTabs)
+            val otherMenuItemCount = (if (hasVaultOverflowRow) 1 else 0) +
+                2 + // Library + Network Stream
+                (if (showSettingsOverflowItem) 1 else 0)
+            val filteredShortcutTabs = if (promotedShortcut != null) {
+                navShortcutTabs.filterNot { it == promotedShortcut }
+            } else {
+                navShortcutTabs
+            }
+            // Safety guard: never allow omitting the promoted shortcut to produce an empty menu
+            val displayedShortcutTabs = if (
+                promotedShortcut != null &&
+                filteredShortcutTabs.isEmpty() &&
+                otherMenuItemCount == 0
+            ) {
+                navShortcutTabs
+            } else {
+                filteredShortcutTabs
+            }
+            if (isHiddenNavMode && displayedShortcutTabs.isNotEmpty()) {
+                displayedShortcutTabs.forEach { tab ->
                     val isCurrent = activeTab == tab
                     OnyxOverflowMenuRow(
                         label = tab.label,
@@ -2899,13 +2934,15 @@ private fun OnyxTopOverflowMenuOverlay(
                         modifier = Modifier.testTag("capsule_menu_nav_${tab.name.lowercase()}")
                     )
                 }
-                HorizontalDivider(
-                    color = onyxTheme.glassBorderColor.copy(alpha = 0.55f),
-                    thickness = 0.7.dp,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                )
+                if (otherMenuItemCount > 0) {
+                    HorizontalDivider(
+                        color = onyxTheme.glassBorderColor.copy(alpha = 0.55f),
+                        thickness = 0.7.dp,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                    )
+                }
             }
-            if (!(isHiddenNavMode && BottomTab.VAULT in navShortcutTabs)) {
+            if (hasVaultOverflowRow) {
                 OnyxOverflowMenuRow(
                     label = "Vault",
                     icon = Icons.Default.Lock,
@@ -2993,7 +3030,9 @@ private fun OnyxCleanHeaderBar(
     onMoreClick: () -> Unit,
     showSortAndViewAction: Boolean = true,
     showSearchAction: Boolean = false,
-    onSearchClick: () -> Unit = {}
+    onSearchClick: () -> Unit = {},
+    promotedShortcut: BottomTab? = null,
+    onPromotedShortcutClick: () -> Unit = {}
 ) {
     val onyxTheme = LocalOnyxThemeState.current
 
@@ -3088,7 +3127,43 @@ private fun OnyxCleanHeaderBar(
                         .background(onyxTheme.glassBorderColor)
                 )
             } else if (showSortAndViewAction) {
-                // Icon 1: Sort & View Icon (Home tab only)
+                if (promotedShortcut != null) {
+                    val promotedInteractionSource = remember { MutableInteractionSource() }
+                    val isPromotedPressed by promotedInteractionSource.collectIsPressedAsState()
+                    val promotedPressScale by animateFloatAsState(
+                        targetValue = if (isPromotedPressed) 0.90f else 1f,
+                        animationSpec = spring(dampingRatio = 0.7f, stiffness = 900f),
+                        label = "promotedShortcutPressScale"
+                    )
+                    IconButton(
+                        onClick = onPromotedShortcutClick,
+                        interactionSource = promotedInteractionSource,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .graphicsLayer {
+                                scaleX = promotedPressScale
+                                scaleY = promotedPressScale
+                            }
+                            .testTag("top_capsule_promoted_shortcut_button")
+                    ) {
+                        Icon(
+                            imageVector = promotedShortcut.navIcon(),
+                            contentDescription = promotedShortcut.label,
+                            tint = TextPrimary,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+
+                    // Subtle vertical separator inside capsule
+                    Box(
+                        modifier = Modifier
+                            .width(0.8.dp)
+                            .height(18.dp)
+                            .background(onyxTheme.glassBorderColor)
+                    )
+                }
+
+                // Icon: Sort & View Icon (Home tab)
                 IconButton(
                     onClick = onSortAndViewClick,
                     modifier = Modifier
@@ -3756,6 +3831,8 @@ internal fun OnyxHomeTabContent(
     onCloseFolder: () -> Unit = {},
     onSortAndViewClick: () -> Unit = {},
     onMoreClick: () -> Unit = {},
+    promotedShortcut: BottomTab? = null,
+    onPromotedShortcutClick: () -> Unit = {},
     resumeFabOverlay: (@Composable BoxScope.() -> Unit)? = null,
     hasCheckedPermissions: Boolean,
     hasStoragePermission: Boolean,
@@ -3828,7 +3905,9 @@ internal fun OnyxHomeTabContent(
             onBackClick = onCloseFolder,
             showSortAndViewAction = true,
             onSortAndViewClick = onSortAndViewClick,
-            onMoreClick = onMoreClick
+            onMoreClick = onMoreClick,
+            promotedShortcut = promotedShortcut,
+            onPromotedShortcutClick = onPromotedShortcutClick
         )
     }
 
