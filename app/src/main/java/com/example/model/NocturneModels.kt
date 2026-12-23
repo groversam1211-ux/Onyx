@@ -633,17 +633,24 @@ enum class HorizontalScrubSensitivity(val label: String, val fullSwipeDurationMs
     FAST("Fast (180s)", 180_000L)
 }
 
+enum class GestureBarSize(val label: String) {
+    DEFAULT("Default"),
+    MEDIUM("Medium"),
+    LARGE("Large");
+
+    companion object {
+        fun fromStorageName(raw: String?): GestureBarSize {
+            if (raw.isNullOrBlank()) return DEFAULT
+            return entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: DEFAULT
+        }
+    }
+}
+
 enum class HudAutoHideDelay(val label: String, val delayMs: Long) {
     TWO_SEC("2.0s", 2_000L),
     THREE_HALF_SEC("3.5s", 3_500L),
     FIVE_SEC("5.0s", 5_000L),
     NEVER("Never", Long.MAX_VALUE)
-}
-
-enum class GestureBarSize(val label: String) {
-    COMPACT("Default"),
-    MEDIUM("Medium"),
-    LARGE("Large")
 }
 
 @Immutable
@@ -655,7 +662,7 @@ data class GestureCustomizationConfig(
     val longPressAction: LongPressAction = LongPressAction.SPEED_FF,
     val longPressSpeedMultiplier: Float = 2.0f, // 1.5, 2.0, 2.5, 3.0, 4.0
     val indicatorSideLayout: IndicatorSideLayout = IndicatorSideLayout.CROSS_HANDED,
-    val volumeBrightnessBarSize: GestureBarSize = GestureBarSize.COMPACT,
+    val gestureBarSize: GestureBarSize = GestureBarSize.DEFAULT,
     val swipeSensitivityPercent: Int = 100, // 50% .. 200%
     val horizontalScrubSensitivity: HorizontalScrubSensitivity = HorizontalScrubSensitivity.BALANCED,
     val horizontalSeekSensitivity: Float = 1.0f, // 0.5x (90s) .. 2.5x (7m 30s), default 1.0x (3m 00s)

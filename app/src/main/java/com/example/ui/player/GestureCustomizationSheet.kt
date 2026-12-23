@@ -325,18 +325,38 @@ fun GestureCustomizationContent(
         Spacer(modifier = Modifier.height(10.dp))
         Text("Volume & Brightness Bar Size", fontFamily = InterFontFamily, fontSize = 12.sp, color = subLabelColor)
         Spacer(modifier = Modifier.height(6.dp))
-        GestureBarSizeSegmentedSelector(
-            selectedSize = config.volumeBrightnessBarSize,
-            onSelectSize = { size ->
-                onUpdateConfig { it.copy(volumeBrightnessBarSize = size) }
-            },
-            containerColor = onyxTheme.secondaryTextColor.copy(alpha = 0.10f),
-            borderColor = onyxTheme.secondaryTextColor.copy(alpha = 0.24f),
-            activePillColor = accentColor,
-            activeTextColor = selectedFg,
-            inactiveTextColor = onyxTheme.primaryTextColor.copy(alpha = 0.85f),
-            fontFamily = SpaceGroteskFontFamily
-        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("hub_gesture_bar_size")
+        ) {
+            GestureBarSize.entries.forEach { barSize ->
+                val active = config.gestureBarSize == barSize
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(pillBg(active))
+                        .border(1.dp, pillBorder(active), RoundedCornerShape(10.dp))
+                        .clickable { onUpdateConfig { it.copy(gestureBarSize = barSize) } }
+                        .padding(vertical = 8.dp)
+                        .testTag("hub_gesture_bar_size_${barSize.name.lowercase()}")
+                ) {
+                    Text(
+                        text = barSize.label,
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = pillText(active),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+        }
 
         Spacer(modifier = Modifier.height(10.dp))
         Row(

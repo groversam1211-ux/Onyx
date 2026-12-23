@@ -846,19 +846,6 @@ fun NocturneLibraryScreen(
         }
     }
 
-    val isBottomDockFullyHidden by remember(navBarMode, navBarSizePreview.isOpen) {
-        derivedStateOf {
-            when {
-                navBarMode == NavigationBarMode.HIDDEN && !navBarSizePreview.isOpen -> true
-                navBarMode == NavigationBarMode.AUTO_HIDE && !navBarSizePreview.isOpen ->
-                    autoHideController.hideProgress.value >= 0.999f || dockGateAnim.value <= 0.001f
-                else -> dockGateAnim.value <= 0.001f
-            }
-        }
-    }
-    val hasActiveLiveBlurConsumer = hasFloatingGlassBottomBar &&
-        (!isBottomDockFullyHidden || isMultiSelectActive || isFolderMultiSelectActive)
-
     CompositionLocalProvider(
         LocalOnyxHazeState provides hazeState,
         LocalOnyxDockBottomClearance provides dockBottomClearance,
@@ -891,13 +878,13 @@ fun NocturneLibraryScreen(
                     clip = false
                 }
         ) {
-        // Scrollable content layer (sole Haze source when a live blur consumer is actually visible;
-        // detaching only the modifier keeps the Box and Lazy scroll nodes mounted so scroll state never resets)
+        // Scrollable content layer (sole Haze source when floating glass bottom bar is active;
+        // exact theme canvasBackgroundBrush lives unscaled on the root Box so recession has zero seam)
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .then(
-                    if (hasActiveLiveBlurConsumer) Modifier.hazeSource(state = hazeState) else Modifier
+                    if (hasFloatingGlassBottomBar) Modifier.hazeSource(state = hazeState) else Modifier
                 )
         ) {
         // Structurally prevent any descendant inside hazeSource from ever attaching a circular hazeEffect
@@ -3198,7 +3185,7 @@ private fun OnyxCleanHeaderBar(
                                 Modifier.onyxGlassSurface(
                                     shape = CircleShape,
                                     theme = onyxTheme,
-                                    useLiveBackdropBlur = false,
+                                    useLiveBackdropBlur = true,
                                     isElevated = true
                                 )
                             } else {
@@ -3252,7 +3239,7 @@ private fun OnyxCleanHeaderBar(
                         Modifier.onyxGlassSurface(
                             shape = CircleShape,
                             theme = onyxTheme,
-                            useLiveBackdropBlur = false,
+                            useLiveBackdropBlur = true,
                             isElevated = true
                         )
                     } else {
@@ -3570,7 +3557,7 @@ private fun OnyxFloatingResumeFab(
                     Modifier.onyxGlassSurface(
                         shape = CircleShape,
                         theme = onyxTheme,
-                        useLiveBackdropBlur = false,
+                        useLiveBackdropBlur = true,
                         isElevated = true
                     )
                 } else {
@@ -3729,7 +3716,7 @@ private fun OnyxFloatingSettingsSearchFab(
                     Modifier.onyxGlassSurface(
                         shape = CircleShape,
                         theme = onyxTheme,
-                        useLiveBackdropBlur = false,
+                        useLiveBackdropBlur = true,
                         isElevated = true
                     )
                 } else {
@@ -4417,9 +4404,6 @@ internal fun OnyxHomeTabContent(
                                                 if (OnyxThumbnailLoader.getFromMemory(front, frontPrefetchW, frontPrefetchH, isVault = false) == null) {
                                                     OnyxThumbnailLoader.loadThumbnail(folderContext, front, frontPrefetchW, frontPrefetchH, isVault = false)
                                                 }
-                                                if (onyxTheme.isPureGlassActive) {
-                                                    warmPureGlassBleedForVideo(folderContext, front, frontPrefetchW, frontPrefetchH)
-                                                }
                                             }
                                             if (folder.videoCount >= 2) {
                                                 previews.getOrNull(1)?.let { mid ->
@@ -4756,9 +4740,6 @@ internal fun OnyxHomeTabContent(
                                                 previews.getOrNull(0)?.let { front ->
                                                     if (OnyxThumbnailLoader.getFromMemory(front, frontW, frontH, isVault = false) == null) {
                                                         OnyxThumbnailLoader.loadThumbnail(folderContext, front, frontW, frontH, isVault = false)
-                                                    }
-                                                    if (onyxTheme.isPureGlassActive) {
-                                                        warmPureGlassBleedForVideo(folderContext, front, frontW, frontH)
                                                     }
                                                 }
                                                 if (folder.videoCount >= 2) {
@@ -5104,9 +5085,6 @@ internal fun OnyxHomeTabContent(
                                                     if (OnyxThumbnailLoader.getFromMemory(front, frontPrefetchW, frontPrefetchH, isVault = false) == null) {
                                                         OnyxThumbnailLoader.loadThumbnail(folderContext, front, frontPrefetchW, frontPrefetchH, isVault = false)
                                                     }
-                                                    if (onyxTheme.isPureGlassActive) {
-                                                        warmPureGlassBleedForVideo(folderContext, front, frontPrefetchW, frontPrefetchH)
-                                                    }
                                                 }
                                                 if (folder.videoCount >= 2) {
                                                     previews.getOrNull(1)?.let { mid ->
@@ -5266,9 +5244,6 @@ internal fun OnyxHomeTabContent(
                                                 folder.latestVideo?.let { front ->
                                                     if (OnyxThumbnailLoader.getFromMemory(front, 320, 240, isVault = false) == null) {
                                                         OnyxThumbnailLoader.loadThumbnail(folderContext, front, 320, 240, isVault = false)
-                                                    }
-                                                    if (onyxTheme.isPureGlassActive) {
-                                                        warmPureGlassBleedForVideo(folderContext, front, 320, 240)
                                                     }
                                                 }
                                             }

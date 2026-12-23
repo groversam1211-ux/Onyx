@@ -436,7 +436,7 @@ private fun OnyxLibraryHubTopBar(
                             Modifier.onyxGlassSurface(
                                 shape = CircleShape,
                                 theme = onyxTheme,
-                                useLiveBackdropBlur = false,
+                                useLiveBackdropBlur = true,
                                 isElevated = true
                             )
                         } else {
@@ -511,7 +511,7 @@ private fun OnyxLibraryCreatePlaylistButton(
                     Modifier.onyxGlassSurface(
                         shape = CircleShape,
                         theme = onyxTheme,
-                        useLiveBackdropBlur = false,
+                        useLiveBackdropBlur = true,
                         isElevated = true
                     )
                 } else {
@@ -561,7 +561,7 @@ private fun OnyxLibrarySegmentedSwitcher(
                     Modifier.onyxGlassSurface(
                         shape = outerShape,
                         theme = onyxTheme,
-                        useLiveBackdropBlur = false,
+                        useLiveBackdropBlur = true,
                         isElevated = false
                     )
                 } else {

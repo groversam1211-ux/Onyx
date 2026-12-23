@@ -3003,23 +3003,40 @@ fun NocturnePlayerScreen(
             )
         }
 
-        val shrunkMeterHeightDp = if (isLandscape && hasMeasuredCorridor) hudFittedMeterGeometry.heightDp else originalPillHeightDp
-        val shrunkMeterShiftYPx = if (isLandscape && hasMeasuredCorridor) hudFittedMeterGeometry.shiftYPx else 0f
-        val viewportHeightDpForMeter = if (rootHeightPx > 0 && layoutDensity.density > 0f) {
-            rootHeightPx / layoutDensity.density
-        } else {
-            LocalConfiguration.current.screenHeightDp.toFloat()
-        }
-        val expandedMeterHeightDp = expandedVerticalMeterHeightDp(
+        val expandedPillHeightDp = expandedVerticalMeterHeightDp(
             theme = globalSettings.playerControlsTheme,
-            size = gestureConfig.volumeBrightnessBarSize,
-            viewportHeightDp = viewportHeightDpForMeter
+            barSize = gestureConfig.gestureBarSize,
+            viewportHeightPx = rootHeightPx.toFloat(),
+            densityPxPerDp = layoutDensity.density
         )
-        val meterShrinkProgressState = remember(isLandscape, hasMeasuredCorridor, subtitleLiftProgressState) {
-            derivedStateOf {
-                if (isLandscape && hasMeasuredCorridor) subtitleLiftProgressState.value else 0f
-            }
+        val shouldCompactMeters = showFullHud && isLandscape && hasMeasuredCorridor
+        val isMeterExpandedState = !showFullHud
+        val targetMeterHeightDp = when {
+            shouldCompactMeters -> hudFittedMeterGeometry.heightDp
+            isMeterExpandedState -> expandedPillHeightDp
+            else -> originalPillHeightDp
         }
+        val targetMeterShiftYPx = if (shouldCompactMeters) hudFittedMeterGeometry.shiftYPx else 0f
+        val targetMeterExpandProgress = if (isMeterExpandedState) 1f else 0f
+
+        val meterAnimSpecFloat = remember { tween<Float>(durationMillis = 240, easing = FastOutSlowInEasing) }
+        val meterAnimSpecDp = remember { tween<Dp>(durationMillis = 240, easing = FastOutSlowInEasing) }
+
+        val animatedMeterHeightDp by animateDpAsState(
+            targetValue = targetMeterHeightDp,
+            animationSpec = meterAnimSpecDp,
+            label = "meterHeight"
+        )
+        val animatedMeterShiftYPx by animateFloatAsState(
+            targetValue = targetMeterShiftYPx,
+            animationSpec = meterAnimSpecFloat,
+            label = "meterShiftY"
+        )
+        val animatedMeterExpandProgress by animateFloatAsState(
+            targetValue = targetMeterExpandProgress,
+            animationSpec = meterAnimSpecFloat,
+            label = "meterExpandProgress"
+        )
 
         // 4. UNIFIED ZERO-BUG CROSS-SCREEN GESTURE ENGINE LAYER
         CrossScreenGestureLayer(
@@ -3229,10 +3246,9 @@ fun NocturnePlayerScreen(
                 isSpeedHoldPillVisible = active
                 playerEngine.setSpeedHold(active, mult)
             },
-            expandedMeterHeightDp = expandedMeterHeightDp,
-            shrunkMeterHeightDp = shrunkMeterHeightDp,
-            shrunkMeterShiftYPx = shrunkMeterShiftYPx,
-            meterShrinkProgressState = meterShrinkProgressState,
+            verticalMeterHeightDp = animatedMeterHeightDp,
+            verticalMeterShiftYPx = animatedMeterShiftYPx,
+            verticalMeterExpandProgress = animatedMeterExpandProgress,
             suppressHorizontalSeekPill = true,
             modifier = Modifier.fillMaxSize()
         )

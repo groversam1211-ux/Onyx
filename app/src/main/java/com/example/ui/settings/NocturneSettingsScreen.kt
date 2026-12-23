@@ -185,6 +185,7 @@ import com.example.model.AudioOutputChannelMode
 import com.example.model.CutoutMode
 import com.example.model.DefaultOrientationOption
 import com.example.model.FolderSwipeAction
+import com.example.model.GestureBarSize
 import com.example.model.GestureCustomizationConfig
 import com.example.model.HudGlassStyle
 import com.example.model.ListRowDensity
@@ -668,6 +669,7 @@ fun NocturneSettingsScreen(
                     onToggleDoubleTapBack = { checked ->
                         viewModel.updateGestureConfig { it.copy(doubleTapBackToExit = checked) }
                     },
+                    onUpdateGestureConfig = { viewModel.updateGestureConfig(it) },
                     onOpenAspectRatiosDialog = { showAspectRatiosDialog = true },
                     onOpenRememberStateDialog = { showRememberStateDialog = true },
                     onOpenGestureSensitivity = {
@@ -3163,6 +3165,7 @@ private fun PlayerSettingsSubScreen(
     onUpdate: ((NocturneGlobalSettings) -> NocturneGlobalSettings) -> Unit,
     onToggleBatteryClock: (Boolean) -> Unit,
     onToggleDoubleTapBack: (Boolean) -> Unit,
+    onUpdateGestureConfig: ((GestureCustomizationConfig) -> GestureCustomizationConfig) -> Unit,
     onOpenAspectRatiosDialog: () -> Unit,
     onOpenRememberStateDialog: () -> Unit,
     onOpenGestureSensitivity: () -> Unit,
@@ -3183,6 +3186,7 @@ private fun PlayerSettingsSubScreen(
                 "player_fast_keyframe",
                 "player_double_tap_back",
                 "player_show_chapters",
+                "player_gesture_bar_size",
                 "player_gesture_sensitivity",
                 "player_gestures_hub",
                 "player_list_swipe_gestures",
@@ -3370,6 +3374,81 @@ private fun PlayerSettingsSubScreen(
                     },
                     testTag = "setting_show_chapters_on_player"
                 )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                val barSizeOnyxTheme = LocalOnyxThemeState.current
+                val barSizeIsLight = barSizeOnyxTheme.isLightTheme
+                val barSizeSelectedBg = if (barSizeIsLight && barSizeOnyxTheme.accentOption == AccentThemeOption.OBSIDIAN_MONOCHROME) {
+                    Color(0xFF14171F)
+                } else {
+                    accentColor
+                }
+                val barSizeSelectedFg = contrastContentColor(barSizeSelectedBg)
+                val barSizeContainerBg = if (barSizeIsLight) Color(0xFFEBF0F7) else NocturneCardElevated
+                val barSizeContainerBorder = if (barSizeIsLight) Color(0x1A111318) else NocturneBorder
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .settingsHighlightPulse(
+                            isHighlighted = highlightedSettingId == "player_gesture_bar_size",
+                            accentColor = accentColor,
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                        .padding(vertical = 4.dp)
+                        .testTag("setting_gesture_bar_size")
+                ) {
+                    Text(
+                        text = "Volume & Brightness Bar Size",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextPrimary
+                    )
+                    Text(
+                        text = "Resizes expanded bars when controls are hidden",
+                        fontSize = 11.sp,
+                        color = TextSecondary,
+                        modifier = Modifier.padding(top = 2.dp, bottom = 8.dp)
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(barSizeContainerBg)
+                            .border(1.dp, barSizeContainerBorder, RoundedCornerShape(12.dp))
+                            .padding(3.dp)
+                    ) {
+                        GestureBarSize.entries.forEach { sizeOption ->
+                            val selected = gestureConfig.gestureBarSize == sizeOption
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(if (selected) barSizeSelectedBg else Color.Transparent)
+                                    .clickable {
+                                        onUpdateGestureConfig { it.copy(gestureBarSize = sizeOption) }
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 8.dp)
+                                    .testTag("setting_gesture_bar_size_${sizeOption.name.lowercase()}")
+                            ) {
+                                Text(
+                                    text = sizeOption.label,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) barSizeSelectedFg else TextSecondary,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
 
                 Spacer(modifier = Modifier.height(10.dp))
 
@@ -8713,6 +8792,14 @@ private val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         breadcrumb = "Settings › Player & Gestures",
         category = SettingsCategory.PLAYER,
         keywords = listOf("chapter", "chapters", "markers", "mkv", "timeline", "ticks")
+    ),
+    SettingsSearchItem(
+        id = "player_gesture_bar_size",
+        title = "Volume & Brightness Bar Size",
+        subtitle = "Resize expanded vertical volume and brightness bars (Default, Medium, Large)",
+        breadcrumb = "Settings › Player & Gestures",
+        category = SettingsCategory.PLAYER,
+        keywords = listOf("volume", "brightness", "bar", "size", "slider", "meter", "default", "medium", "large", "expanded")
     ),
     SettingsSearchItem(
         id = "player_gesture_sensitivity",
