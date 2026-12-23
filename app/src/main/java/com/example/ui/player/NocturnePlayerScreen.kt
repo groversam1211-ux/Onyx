@@ -4079,6 +4079,7 @@ fun NocturnePlayerScreen(
                     var hasInitializedCollapsedAnchor by remember { mutableStateOf(false) }
 
                     LaunchedEffect(scrollState.maxValue) {
+                        if (scrollState.maxValue == Int.MAX_VALUE) return@LaunchedEffect
                         if (scrollState.maxValue > 0 && !hasInitializedCollapsedAnchor) {
                             scrollState.scrollTo(scrollState.maxValue)
                             hasInitializedCollapsedAnchor = true
@@ -4089,12 +4090,13 @@ fun NocturnePlayerScreen(
 
                     val density = LocalDensity.current
                     val fadeThresholdPx = with(density) { 96.dp.toPx() }.coerceAtLeast(1f)
-                    val effectiveFadeThresholdPx = if (scrollState.maxValue > 0) {
+                    val isRibbonMeasured = scrollState.maxValue != Int.MAX_VALUE
+                    val effectiveFadeThresholdPx = if (isRibbonMeasured && scrollState.maxValue > 0) {
                         minOf(fadeThresholdPx, scrollState.maxValue.toFloat()).coerceAtLeast(1f)
                     } else {
                         fadeThresholdPx
                     }
-                    val isCurrentlyExpanded = scrollState.maxValue > 0 && scrollState.value < (scrollState.maxValue - 8)
+                    val isCurrentlyExpanded = isRibbonMeasured && scrollState.maxValue > 0 && scrollState.value < (scrollState.maxValue - 8)
 
                     LaunchedEffect(isCurrentlyExpanded) {
                         if (isRibbonExpanded != isCurrentlyExpanded) {
@@ -4102,7 +4104,7 @@ fun NocturnePlayerScreen(
                         }
                     }
 
-                    val expandProgress = if (scrollState.maxValue > 0) {
+                    val expandProgress = if (isRibbonMeasured && scrollState.maxValue > 0) {
                         ((scrollState.maxValue - scrollState.value).toFloat() / effectiveFadeThresholdPx).coerceIn(0f, 1f)
                     } else {
                         0f
@@ -4183,7 +4185,7 @@ fun NocturnePlayerScreen(
                                 .align(Alignment.CenterStart)
                                 .drawWithContent {
                                     // Lock visual dock right edge 1:1 to the actual rightmost visible button + symmetric end padding
-                                    val effectiveScrollPx = if (scrollState.maxValue > 0) {
+                                    val effectiveScrollPx = if (isRibbonMeasured && scrollState.maxValue > 0) {
                                         scrollState.value.toFloat()
                                     } else {
                                         expectedScrollAnchorPx

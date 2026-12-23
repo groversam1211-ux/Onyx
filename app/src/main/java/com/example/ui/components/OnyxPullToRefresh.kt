@@ -376,7 +376,6 @@ fun OnyxCinemaApertureRefreshIndicator(
                 val trackStroke = Stroke(width = 2.dp.toPx())
                 val pullArcStroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
                 val primaryOrbitStroke = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
-                val counterOrbitStroke = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round)
 
                 val irisClipPath = Path().apply {
                     addOval(Rect(cx - irisRadius, cy - irisRadius, cx + irisRadius, cy + irisRadius))
@@ -416,7 +415,7 @@ fun OnyxCinemaApertureRefreshIndicator(
                         )
                     }
 
-                    // 2. Outer Rim Track + Pull Arc or Dual-Arc Orbital Sweep
+                    // 2. Outer Rim Track + Pull Arc or Primary Orbital Sweep
                     drawCircle(
                         color = trackColor,
                         radius = rimRadius,
@@ -446,15 +445,6 @@ fun OnyxCinemaApertureRefreshIndicator(
                             topLeft = rimTopLeft,
                             size = rimSize,
                             style = primaryOrbitStroke
-                        )
-                        drawArc(
-                            color = accentColor.copy(alpha = 0.35f * pulseAlpha),
-                            startAngle = 90f + spinDeg,
-                            sweepAngle = 45f,
-                            useCenter = false,
-                            topLeft = rimTopLeft,
-                            size = rimSize,
-                            style = counterOrbitStroke
                         )
                     }
 
