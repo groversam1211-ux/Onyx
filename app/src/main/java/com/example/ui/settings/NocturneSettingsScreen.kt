@@ -52,6 +52,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -144,6 +145,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
@@ -1283,14 +1285,16 @@ internal fun UiAndThemesSettingsSubScreen(
 ) {
     val onyxTheme = LocalOnyxThemeState.current
     val listState = rememberLazyListState()
+    val appThemeRows = remember { AppUiTheme.entries.chunked(2) }
     LaunchedEffect(highlightedSettingId, highlightScrollToken) {
+        val afterThemeRows = 2 + appThemeRows.size
         val targetIndex = when (highlightedSettingId) {
             "ui_theme_mode" -> 0
             "ui_app_theme" -> 1
-            "ui_navigation_bar" -> 2
-            "ui_visual_styling" -> 3
-            "ui_app_font" -> 4
-            "ui_thumbnail_corner", "ui_list_density" -> 5
+            "ui_navigation_bar" -> afterThemeRows
+            "ui_visual_styling" -> afterThemeRows + 1
+            "ui_app_font" -> afterThemeRows + 2
+            "ui_thumbnail_corner", "ui_list_density" -> afterThemeRows + 3
             else -> null
         }
         if (targetIndex != null) {
@@ -1306,13 +1310,14 @@ internal fun UiAndThemesSettingsSubScreen(
             top = 16.dp,
             bottom = settingsBottomContentPadding()
         ),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.Top,
         modifier = Modifier
             .fillMaxSize()
             .testTag("ui_themes_sub_screen")
     ) {
         // 1. THEME MODE
         item {
+            Box(modifier = Modifier.padding(bottom = 16.dp)) {
             SettingsSectionCard(
                 title = "THEME MODE",
                 isHighlighted = highlightedSettingId == "ui_theme_mode"
@@ -1380,44 +1385,49 @@ internal fun UiAndThemesSettingsSubScreen(
                     }
                 }
             }
+            }
         }
 
-        // 2. APP THEME
-        item {
-            SettingsSectionCard(
+        // 2. APP THEME (lazy per-row grid inside seamless card segments)
+        item(key = "app_theme_header") {
+            SettingsSectionCardHeader(
                 title = "APP THEME",
                 isHighlighted = highlightedSettingId == "ui_app_theme"
+            )
+        }
+        itemsIndexed(
+            items = appThemeRows,
+            key = { rowIndex, _ -> "app_theme_row_$rowIndex" }
+        ) { rowIndex, rowItems ->
+            val isLastRow = rowIndex == appThemeRows.lastIndex
+            SettingsSectionCardSegmentBox(
+                segment = if (isLastRow) SettingsCardSegment.BOTTOM else SettingsCardSegment.MIDDLE,
+                isHighlighted = highlightedSettingId == "ui_app_theme",
+                contentBottomPadding = if (isLastRow) 14.dp else 10.dp,
+                outerBottomSpacing = if (isLastRow) 16.dp else 0.dp
             ) {
-                val appThemes = AppUiTheme.entries
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    appThemes.chunked(2).forEach { rowItems ->
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            rowItems.forEach { theme ->
-                                val selected = settings.appUiTheme == theme
-                                AppUiThemePreviewCard(
-                                    theme = theme,
-                                    baseThemeMode = settings.baseThemeMode,
-                                    selected = selected,
-                                    dynamicCinemaAmbientColor = onyxTheme.dynamicCinemaAmbientColor,
-                                    onClick = {
-                                        // Never override baseThemeMode — keep active AMOLED / Dark / Light mode intact
-                                        onUpdate { it.copy(appUiTheme = theme) }
-                                    },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("app_ui_theme_${theme.name.lowercase()}")
-                                )
-                            }
-                            if (rowItems.size == 1) {
-                                Spacer(modifier = Modifier.weight(1f))
-                            }
-                        }
+                    rowItems.forEach { theme ->
+                        val selected = settings.appUiTheme == theme
+                        AppUiThemePreviewCard(
+                            theme = theme,
+                            baseThemeMode = settings.baseThemeMode,
+                            selected = selected,
+                            dynamicCinemaAmbientColor = onyxTheme.dynamicCinemaAmbientColor,
+                            onClick = {
+                                // Never override baseThemeMode — keep active AMOLED / Dark / Light mode intact
+                                onUpdate { it.copy(appUiTheme = theme) }
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("app_ui_theme_${theme.name.lowercase()}")
+                        )
+                    }
+                    if (rowItems.size == 1) {
+                        Spacer(modifier = Modifier.weight(1f))
                     }
                 }
             }
@@ -1425,6 +1435,7 @@ internal fun UiAndThemesSettingsSubScreen(
 
         // 3. NAVIGATION BAR (DIRECTLY BELOW APP THEMES)
         item {
+            Box(modifier = Modifier.padding(bottom = 16.dp)) {
             val activeTabLabels = remember(settings.bottomNavTabs, settings.navBarMode) {
                 if (settings.navBarMode == NavigationBarMode.HIDDEN) {
                     val menuItems = settings.bottomNavTabs.filter { it != com.example.model.BottomTab.HOME }
@@ -1443,10 +1454,12 @@ internal fun UiAndThemesSettingsSubScreen(
                 testTag = "setting_navigation_bar_button",
                 onClick = onOpenNavigationBar
             )
+            }
         }
 
         // 4. VISUAL STYLING SUB-SCREEN ENTRY
         item {
+            Box(modifier = Modifier.padding(bottom = 16.dp)) {
             UiThemesNavigationTile(
                 title = "Visual Styling",
                 subtitle = "Palette, glass surface & player controls",
@@ -1457,10 +1470,12 @@ internal fun UiAndThemesSettingsSubScreen(
                 testTag = "setting_visual_styling_button",
                 onClick = onOpenVisualStyling
             )
+            }
         }
 
         // 4b. APP FONT & TYPOGRAPHY SUB-SCREEN ENTRY
         item {
+            Box(modifier = Modifier.padding(bottom = 16.dp)) {
             val activeFontSubtitle = remember(settings.appFontPreset, settings.customFontDisplayName) {
                 if (settings.appFontPreset == com.example.model.AppFontPreset.CUSTOM &&
                     settings.customFontDisplayName.isNotBlank()
@@ -1480,6 +1495,7 @@ internal fun UiAndThemesSettingsSubScreen(
                 testTag = "setting_app_font_button",
                 onClick = onOpenAppFont
             )
+            }
         }
 
         // 5. THUMBNAIL FRAMING & LIST DENSITY
@@ -1792,26 +1808,26 @@ private fun AppUiThemePreviewCard(
                 Box(
                     modifier = Modifier
                         .matchParentSize()
-                        .drawBehind {
+                        .drawWithCache {
                             val blobAlpha = if (isPreviewLight) 0.24f else 0.30f
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(Color(0xFF38BDF8).copy(alpha = blobAlpha), Color.Transparent),
-                                    center = androidx.compose.ui.geometry.Offset(size.width * 0.20f, size.height * 0.30f),
-                                    radius = size.maxDimension * 0.62f
-                                ),
-                                radius = size.maxDimension * 0.62f,
-                                center = androidx.compose.ui.geometry.Offset(size.width * 0.20f, size.height * 0.30f)
+                            val center1 = Offset(size.width * 0.20f, size.height * 0.30f)
+                            val radius1 = size.maxDimension * 0.62f
+                            val brush1 = Brush.radialGradient(
+                                colors = listOf(Color(0xFF38BDF8).copy(alpha = blobAlpha), Color.Transparent),
+                                center = center1,
+                                radius = radius1
                             )
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(Color(0xFFA78BFA).copy(alpha = blobAlpha * 0.85f), Color.Transparent),
-                                    center = androidx.compose.ui.geometry.Offset(size.width * 0.82f, size.height * 0.72f),
-                                    radius = size.maxDimension * 0.58f
-                                ),
-                                radius = size.maxDimension * 0.58f,
-                                center = androidx.compose.ui.geometry.Offset(size.width * 0.82f, size.height * 0.72f)
+                            val center2 = Offset(size.width * 0.82f, size.height * 0.72f)
+                            val radius2 = size.maxDimension * 0.58f
+                            val brush2 = Brush.radialGradient(
+                                colors = listOf(Color(0xFFA78BFA).copy(alpha = blobAlpha * 0.85f), Color.Transparent),
+                                center = center2,
+                                radius = radius2
                             )
+                            onDrawBehind {
+                                drawCircle(brush = brush1, radius = radius1, center = center1)
+                                drawCircle(brush = brush2, radius = radius2, center = center2)
+                            }
                         }
                 )
             }
@@ -5524,13 +5540,18 @@ private fun VisualStylingSettingsSubScreen(
 ) {
     val onyxTheme = LocalOnyxThemeState.current
     val listState = rememberLazyListState()
+    val glassStyleRows = remember { HudGlassStyle.entries.chunked(2) }
+    val playerControlRows = remember { PlayerControlsTheme.entries.chunked(2) }
+    val playerSliderRows = remember { PlayerSliderTheme.entries.chunked(2) }
     OnyxAutoHideScrollStateSync(listState = listState, enabled = isSyncEnabled)
     LaunchedEffect(highlightedSettingId, highlightScrollToken) {
+        val controlsStart = 1 + 1 + glassStyleRows.size + 1
+        val sliderStart = controlsStart + 1 + playerControlRows.size
         val targetIndex = when (highlightedSettingId) {
             "visual_accent_palette" -> 0
             "visual_glass_style", "visual_border_glow" -> 1
-            "visual_player_controls" -> 2
-            "visual_timeline_slider" -> 3
+            "visual_player_controls" -> controlsStart
+            "visual_timeline_slider" -> sliderStart
             else -> null
         }
         if (targetIndex != null) {
@@ -5545,13 +5566,14 @@ private fun VisualStylingSettingsSubScreen(
             top = 16.dp,
             bottom = settingsBottomContentPadding()
         ),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.Top,
         modifier = Modifier
             .fillMaxSize()
             .testTag("visual_styling_sub_screen")
     ) {
         // 1. CURATED ACCENT PALETTE
         item {
+            Box(modifier = Modifier.padding(bottom = 16.dp)) {
             SettingsSectionCard(
                 title = "CURATED ACCENT PALETTE",
                 isHighlighted = highlightedSettingId == "visual_accent_palette"
@@ -5609,171 +5631,196 @@ private fun VisualStylingSettingsSubScreen(
                     }
                 }
             }
+            }
         }
 
-        // 2. GLASS SURFACE STYLE & BORDER GLOW
-        item {
-            SettingsSectionCard(
+        // 2. GLASS SURFACE STYLE & BORDER GLOW (lazy per-row inside seamless card segments)
+        item(key = "glass_style_header") {
+            val isGlassHighlighted = highlightedSettingId == "visual_glass_style" || highlightedSettingId == "visual_border_glow"
+            SettingsSectionCardHeader(
                 title = "GLASS SURFACE STYLE & BORDER GLOW",
-                isHighlighted = highlightedSettingId == "visual_glass_style" || highlightedSettingId == "visual_border_glow"
+                isHighlighted = isGlassHighlighted,
+                bottomPadding = 8.dp
             ) {
                 Text(
                     text = "Glass Surface Style",
                     fontSize = 12.sp,
-                    color = TextSecondary,
-                    modifier = Modifier.padding(bottom = 8.dp)
-                )
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    HudGlassStyle.entries.chunked(2).forEach { rowStyles ->
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            rowStyles.forEach { style ->
-                                val selected = settings.hudGlassStyle == style
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(if (selected) OnyxActivePill else NocturneCardElevated)
-                                        .border(
-                                            width = 1.dp,
-                                            color = if (selected) accentColor else NocturneBorder,
-                                            shape = RoundedCornerShape(12.dp)
-                                        )
-                                        .clickable { onUpdate { it.copy(hudGlassStyle = style) } }
-                                        .padding(horizontal = 12.dp, vertical = 9.dp)
-                                        .testTag("glass_style_${style.name.lowercase()}")
-                                ) {
-                                    Text(
-                                        text = style.label,
-                                        fontFamily = SpaceGroteskFontFamily,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        fontSize = 12.sp,
-                                        color = if (selected) TextPrimary else TextSecondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                            if (rowStyles.size == 1) {
-                                Spacer(modifier = Modifier.weight(1f))
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                val safeGlow = settings.glassBorderGlowIntensity.coerceIn(0f, 1f)
-                Row(
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = "Glass Border Glow Intensity",
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.sp,
-                        color = TextPrimary
-                    )
-                    Text(
-                        text = "${(safeGlow * 100f).roundToInt()}%",
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp,
-                        color = accentColor
-                    )
-                }
-                Slider(
-                    value = safeGlow,
-                    onValueChange = { glow ->
-                        onUpdate { it.copy(glassBorderGlowIntensity = glow.coerceIn(0f, 1f)) }
-                    },
-                    valueRange = 0f..1f,
-                    colors = SliderDefaults.colors(
-                        thumbColor = TextPrimary,
-                        activeTrackColor = accentColor,
-                        inactiveTrackColor = TextSecondary.copy(alpha = 0.25f)
-                    ),
-                    modifier = Modifier.testTag("slider_glass_border_glow")
+                    color = TextSecondary
                 )
             }
         }
+        itemsIndexed(
+            items = glassStyleRows,
+            key = { rowIndex, _ -> "glass_style_row_$rowIndex" }
+        ) { rowIndex, rowStyles ->
+            val isGlassHighlighted = highlightedSettingId == "visual_glass_style" || highlightedSettingId == "visual_border_glow"
+            val isLastRow = rowIndex == glassStyleRows.lastIndex
+            SettingsSectionCardSegmentBox(
+                segment = SettingsCardSegment.MIDDLE,
+                isHighlighted = isGlassHighlighted,
+                contentBottomPadding = if (isLastRow) 14.dp else 8.dp
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    rowStyles.forEach { style ->
+                        val selected = settings.hudGlassStyle == style
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (selected) OnyxActivePill else NocturneCardElevated)
+                                .border(
+                                    width = 1.dp,
+                                    color = if (selected) accentColor else NocturneBorder,
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                .clickable { onUpdate { it.copy(hudGlassStyle = style) } }
+                                .padding(horizontal = 12.dp, vertical = 9.dp)
+                                .testTag("glass_style_${style.name.lowercase()}")
+                        ) {
+                            Text(
+                                text = style.label,
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 12.sp,
+                                color = if (selected) TextPrimary else TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    if (rowStyles.size == 1) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+        item(key = "glass_border_glow_footer") {
+            val isGlassHighlighted = highlightedSettingId == "visual_glass_style" || highlightedSettingId == "visual_border_glow"
+            SettingsSectionCardSegmentBox(
+                segment = SettingsCardSegment.BOTTOM,
+                isHighlighted = isGlassHighlighted,
+                contentBottomPadding = 14.dp,
+                outerBottomSpacing = 16.dp
+            ) {
+                val safeGlow = settings.glassBorderGlowIntensity.coerceIn(0f, 1f)
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Glass Border Glow Intensity",
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp,
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = "${(safeGlow * 100f).roundToInt()}%",
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            color = accentColor
+                        )
+                    }
+                    Slider(
+                        value = safeGlow,
+                        onValueChange = { glow ->
+                            onUpdate { it.copy(glassBorderGlowIntensity = glow.coerceIn(0f, 1f)) }
+                        },
+                        valueRange = 0f..1f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = TextPrimary,
+                            activeTrackColor = accentColor,
+                            inactiveTrackColor = TextSecondary.copy(alpha = 0.25f)
+                        ),
+                        modifier = Modifier.testTag("slider_glass_border_glow")
+                    )
+                }
+            }
+        }
 
-        // 3. PLAYER CONTROLS THEME
-        item {
-            SettingsSectionCard(
+        // 3. PLAYER CONTROLS THEME (lazy per-row inside seamless card segments)
+        item(key = "player_controls_header") {
+            SettingsSectionCardHeader(
                 title = "PLAYER CONTROLS THEME",
                 isHighlighted = highlightedSettingId == "visual_player_controls"
+            )
+        }
+        itemsIndexed(
+            items = playerControlRows,
+            key = { rowIndex, _ -> "player_controls_row_$rowIndex" }
+        ) { rowIndex, rowItems ->
+            val isLastRow = rowIndex == playerControlRows.lastIndex
+            SettingsSectionCardSegmentBox(
+                segment = if (isLastRow) SettingsCardSegment.BOTTOM else SettingsCardSegment.MIDDLE,
+                isHighlighted = highlightedSettingId == "visual_player_controls",
+                contentBottomPadding = if (isLastRow) 14.dp else 10.dp,
+                outerBottomSpacing = if (isLastRow) 16.dp else 0.dp
             ) {
-                val styles = PlayerControlsTheme.entries
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    styles.chunked(2).forEach { rowItems ->
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            rowItems.forEach { style ->
-                                val selected = settings.playerControlsTheme == style
-                                PlayerControlsThemePreviewCard(
-                                    style = style,
-                                    selected = selected,
-                                    accentColor = accentColor,
-                                    onClick = { onUpdate { it.copy(playerControlsTheme = style) } },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("player_controls_theme_${style.name.lowercase()}")
-                                )
-                            }
-                            if (rowItems.size == 1) {
-                                Spacer(modifier = Modifier.weight(1f))
-                            }
-                        }
+                    rowItems.forEach { style ->
+                        val selected = settings.playerControlsTheme == style
+                        PlayerControlsThemePreviewCard(
+                            style = style,
+                            selected = selected,
+                            accentColor = accentColor,
+                            onClick = { onUpdate { it.copy(playerControlsTheme = style) } },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("player_controls_theme_${style.name.lowercase()}")
+                        )
+                    }
+                    if (rowItems.size == 1) {
+                        Spacer(modifier = Modifier.weight(1f))
                     }
                 }
             }
         }
 
-        // 4. PLAYER TIMELINE SLIDER
-        item {
-            SettingsSectionCard(
+        // 4. PLAYER TIMELINE SLIDER (lazy per-row inside seamless card segments)
+        item(key = "player_slider_header") {
+            SettingsSectionCardHeader(
                 title = "PLAYER TIMELINE SLIDER",
                 isHighlighted = highlightedSettingId == "visual_timeline_slider"
+            )
+        }
+        itemsIndexed(
+            items = playerSliderRows,
+            key = { rowIndex, _ -> "player_slider_row_$rowIndex" }
+        ) { rowIndex, rowItems ->
+            val isLastRow = rowIndex == playerSliderRows.lastIndex
+            SettingsSectionCardSegmentBox(
+                segment = if (isLastRow) SettingsCardSegment.BOTTOM else SettingsCardSegment.MIDDLE,
+                isHighlighted = highlightedSettingId == "visual_timeline_slider",
+                contentBottomPadding = if (isLastRow) 14.dp else 10.dp,
+                outerBottomSpacing = 0.dp
             ) {
-                val sliderStyles = PlayerSliderTheme.entries
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    sliderStyles.chunked(2).forEach { rowItems ->
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            rowItems.forEach { sliderStyle ->
-                                val selected = settings.playerSliderTheme == sliderStyle
-                                PlayerSliderThemePreviewCard(
-                                    style = sliderStyle,
-                                    selected = selected,
-                                    accentColor = accentColor,
-                                    onClick = { onUpdate { it.copy(playerSliderTheme = sliderStyle) } },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("player_slider_theme_${sliderStyle.name.lowercase()}")
-                                )
-                            }
-                            if (rowItems.size == 1) {
-                                Spacer(modifier = Modifier.weight(1f))
-                            }
-                        }
+                    rowItems.forEach { sliderStyle ->
+                        val selected = settings.playerSliderTheme == sliderStyle
+                        PlayerSliderThemePreviewCard(
+                            style = sliderStyle,
+                            selected = selected,
+                            accentColor = accentColor,
+                            onClick = { onUpdate { it.copy(playerSliderTheme = sliderStyle) } },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("player_slider_theme_${sliderStyle.name.lowercase()}")
+                        )
+                    }
+                    if (rowItems.size == 1) {
+                        Spacer(modifier = Modifier.weight(1f))
                     }
                 }
             }
@@ -5795,7 +5842,13 @@ private fun AboutSettingsSubScreen(
     val context = LocalContext.current
     val onyxTheme = LocalOnyxThemeState.current
     val accentColor = onyxTheme.accentColor
-    var crashLogSnapshot by remember { mutableStateOf(OnyxCrashLogger.readCrashLog(context)) }
+    var crashLogSnapshot by remember { mutableStateOf<com.example.diagnostics.CrashLogSnapshot?>(null) }
+    LaunchedEffect(Unit) {
+        val loaded = withContext(Dispatchers.IO) {
+            OnyxCrashLogger.readCrashLog(context)
+        }
+        crashLogSnapshot = loaded
+    }
     var isDiagnosticsExpanded by remember { mutableStateOf(false) }
     var showLicensesDialog by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
@@ -6763,6 +6816,141 @@ private fun SettingsSectionCard(
         ) {
             content()
         }
+    }
+}
+
+private enum class SettingsCardSegment { TOP, MIDDLE, BOTTOM }
+
+@Composable
+private fun SettingsSectionCardHeader(
+    title: String,
+    subtitle: String? = null,
+    isHighlighted: Boolean = false,
+    bottomPadding: Dp = 0.dp,
+    headerContent: (@Composable () -> Unit)? = null
+) {
+    val onyxTheme = LocalOnyxThemeState.current
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = title,
+            fontFamily = JetBrainsMonoFontFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 11.sp,
+            letterSpacing = 0.8.sp,
+            color = onyxTheme.accentColor,
+            modifier = Modifier.padding(
+                start = 4.dp,
+                bottom = if (subtitle.isNullOrBlank()) 8.dp else 2.dp
+            )
+        )
+        if (!subtitle.isNullOrBlank()) {
+            Text(
+                text = subtitle,
+                fontFamily = InterFontFamily,
+                fontSize = 12.sp,
+                color = TextSecondary,
+                modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
+            )
+        }
+        SettingsSectionCardSegmentBox(
+            segment = SettingsCardSegment.TOP,
+            isHighlighted = isHighlighted,
+            contentBottomPadding = bottomPadding
+        ) {
+            headerContent?.invoke()
+        }
+    }
+}
+
+@Composable
+private fun SettingsSectionCardSegmentBox(
+    segment: SettingsCardSegment,
+    isHighlighted: Boolean = false,
+    contentBottomPadding: Dp = 0.dp,
+    outerBottomSpacing: Dp = 0.dp,
+    content: @Composable () -> Unit
+) {
+    val onyxTheme = LocalOnyxThemeState.current
+    val shape = remember(segment) {
+        when (segment) {
+            SettingsCardSegment.TOP -> RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
+            SettingsCardSegment.MIDDLE -> RoundedCornerShape(0.dp)
+            SettingsCardSegment.BOTTOM -> RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp)
+        }
+    }
+    val bgTint by animateColorAsState(
+        targetValue = if (isHighlighted) onyxTheme.accentColor.copy(alpha = 0.16f) else Color.Transparent,
+        animationSpec = tween(durationMillis = 320),
+        label = "settings_segment_highlight_bg"
+    )
+    val highlightBorderColor by animateColorAsState(
+        targetValue = if (isHighlighted) onyxTheme.accentColor.copy(alpha = 0.85f) else Color.Transparent,
+        animationSpec = tween(durationMillis = 320),
+        label = "settings_segment_highlight_border"
+    )
+    val showBaseBorder = onyxTheme.appThemePalette.isWireframe || onyxTheme.isLightTheme
+    val baseBorderColor = onyxTheme.glassBorderColor.copy(alpha = 0.55f)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = outerBottomSpacing)
+            .clip(shape)
+            .background(onyxTheme.glassSurfaceColor)
+            .background(bgTint)
+            .drawWithCache {
+                val radiusPx = 18.dp.toPx()
+                val baseStrokePx = 0.7.dp.toPx()
+                val highlightStrokePx = 1.5.dp.toPx()
+                val buildSegmentPath: (Float) -> Path = { inset ->
+                    Path().apply {
+                        val w = size.width
+                        val h = size.height
+                        val r = (radiusPx - inset).coerceAtLeast(0f)
+                        when (segment) {
+                            SettingsCardSegment.TOP -> {
+                                moveTo(inset, h)
+                                lineTo(inset, inset + r)
+                                quadraticTo(inset, inset, inset + r, inset)
+                                lineTo(w - inset - r, inset)
+                                quadraticTo(w - inset, inset, w - inset, inset + r)
+                                lineTo(w - inset, h)
+                            }
+                            SettingsCardSegment.MIDDLE -> {
+                                moveTo(inset, 0f)
+                                lineTo(inset, h)
+                                moveTo(w - inset, 0f)
+                                lineTo(w - inset, h)
+                            }
+                            SettingsCardSegment.BOTTOM -> {
+                                moveTo(inset, 0f)
+                                lineTo(inset, h - inset - r)
+                                quadraticTo(inset, h - inset, inset + r, h - inset)
+                                lineTo(w - inset - r, h - inset)
+                                quadraticTo(w - inset, h - inset, w - inset, h - inset - r)
+                                lineTo(w - inset, 0f)
+                            }
+                        }
+                    }
+                }
+                val basePath = if (showBaseBorder) buildSegmentPath(baseStrokePx / 2f) else null
+                val highlightPath = if (highlightBorderColor.alpha > 0.01f) buildSegmentPath(highlightStrokePx / 2f) else null
+                onDrawBehind {
+                    if (basePath != null) {
+                        drawPath(basePath, baseBorderColor, style = Stroke(width = baseStrokePx))
+                    }
+                    if (highlightPath != null) {
+                        drawPath(highlightPath, highlightBorderColor, style = Stroke(width = highlightStrokePx))
+                    }
+                }
+            }
+            .padding(
+                start = 14.dp,
+                end = 14.dp,
+                top = if (segment == SettingsCardSegment.TOP) 14.dp else 0.dp,
+                bottom = contentBottomPadding
+            )
+    ) {
+        content()
     }
 }
 

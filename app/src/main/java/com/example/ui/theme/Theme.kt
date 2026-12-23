@@ -39,6 +39,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import dev.chrisbanes.haze.HazeInputScale
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
@@ -1444,7 +1445,21 @@ fun MyApplicationTheme(
         Brush.verticalGradient(*activePalette.canvasStops.toTypedArray())
     }
 
-    val targetThemeState = remember(globalSettings, activePalette, targetCanvasBrush, animatedDynamicTopColor) {
+    val targetThemeState = remember(
+        globalSettings.baseThemeMode,
+        globalSettings.appUiTheme,
+        globalSettings.accentTheme,
+        globalSettings.hudGlassStyle,
+        globalSettings.glassBorderGlowIntensity,
+        globalSettings.playerControlsTheme,
+        globalSettings.playerSliderTheme,
+        globalSettings.thumbnailCornerStyle,
+        globalSettings.listRowDensity,
+        globalSettings.showFloatingResumeMiniBar,
+        activePalette,
+        targetCanvasBrush,
+        animatedDynamicTopColor
+    ) {
         computeOnyxThemeState(
             settings = globalSettings,
             palette = activePalette,
@@ -1567,22 +1582,7 @@ fun MyApplicationTheme(
     // icons MUST ALWAYS be crisp white across ALL app theme modes (Light, Dark, AMOLED).
     val useDarkStatusBarIcons = !isPlayerOpen && onyxThemeState.isLightTheme
     if (!view.isInEditMode) {
-        SideEffect {
-            val window = (view.context as? Activity)?.window ?: return@SideEffect
-            WindowCompat.setDecorFitsSystemWindows(window, false)
-            @Suppress("DEPRECATION")
-            window.statusBarColor = android.graphics.Color.TRANSPARENT
-            @Suppress("DEPRECATION")
-            window.navigationBarColor = android.graphics.Color.TRANSPARENT
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                window.isStatusBarContrastEnforced = false
-                window.isNavigationBarContrastEnforced = false
-            }
-            val insetsController = WindowCompat.getInsetsController(window, view)
-            insetsController.isAppearanceLightStatusBars = useDarkStatusBarIcons
-            insetsController.isAppearanceLightNavigationBars = useDarkStatusBarIcons
-        }
-        LaunchedEffect(isPlayerOpen, globalSettings.baseThemeMode, view) {
+        LaunchedEffect(view, isPlayerOpen, useDarkStatusBarIcons) {
             val activity = view.context as? ComponentActivity
             val window = (view.context as? Activity)?.window ?: return@LaunchedEffect
             WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -1720,7 +1720,7 @@ private fun buildOnyxBackdropGlassVisuals(
                     backgroundColor = baseColor.copy(alpha = (if (isLight) 0.30f else 0.22f).coerceIn(0f, 1f)),
                     tint = HazeTint(color = baseColor.copy(alpha = liveTintAlpha)),
                     blurRadius = 16.dp.coerceAtLeast(0.dp),
-                    noiseFactor = 0.015f.coerceIn(0f, 1f)
+                    noiseFactor = 0f
                 ),
                 fallbackTint = baseColor.copy(alpha = fallbackAlpha),
                 sheenBrush = sheenBrush,
@@ -1781,7 +1781,7 @@ private fun buildOnyxBackdropGlassVisuals(
                     backgroundColor = baseColor.copy(alpha = (if (isLight) 0.72f else 0.56f).coerceIn(0f, 1f)),
                     tint = HazeTint(color = baseColor.copy(alpha = liveTintAlpha)),
                     blurRadius = 13.dp.coerceAtLeast(0.dp),
-                    noiseFactor = 0.02f.coerceIn(0f, 1f)
+                    noiseFactor = 0f
                 ),
                 fallbackTint = baseColor.copy(alpha = fallbackAlpha),
                 sheenBrush = sheenBrush,
@@ -1833,8 +1833,8 @@ private fun buildOnyxBackdropGlassVisuals(
                 hazeStyle = HazeStyle(
                     backgroundColor = baseColor.copy(alpha = (if (isLight) 0.88f else 0.84f).coerceIn(0f, 1f)),
                     tint = HazeTint(color = baseColor.copy(alpha = liveTintAlpha)),
-                    blurRadius = 28.dp.coerceAtLeast(0.dp),
-                    noiseFactor = 0.06f.coerceIn(0f, 1f)
+                    blurRadius = 18.dp.coerceAtLeast(0.dp),
+                    noiseFactor = 0f
                 ),
                 fallbackTint = baseColor.copy(alpha = fallbackAlpha),
                 sheenBrush = sheenBrush,
@@ -1936,7 +1936,7 @@ private fun buildOnyxBackdropGlassVisuals(
                     backgroundColor = baseColor.copy(alpha = (if (isLight) 0.56f else 0.26f).coerceIn(0f, 1f)),
                     tint = HazeTint(color = baseColor.copy(alpha = liveTintAlpha)),
                     blurRadius = 12.dp,
-                    noiseFactor = 0.015f
+                    noiseFactor = 0f
                 ),
                 fallbackTint = baseColor.copy(alpha = fallbackAlpha),
                 sheenBrush = sheenBrush,
@@ -1988,8 +1988,8 @@ private fun buildOnyxBackdropGlassVisuals(
                 hazeStyle = HazeStyle(
                     backgroundColor = baseColor.copy(alpha = (if (isLight) 0.78f else 0.68f).coerceIn(0f, 1f)),
                     tint = HazeTint(color = baseColor.copy(alpha = liveTintAlpha)),
-                    blurRadius = 20.dp.coerceAtLeast(0.dp),
-                    noiseFactor = 0.04f.coerceIn(0f, 1f)
+                    blurRadius = 16.dp.coerceAtLeast(0.dp),
+                    noiseFactor = 0f
                 ),
                 fallbackTint = baseColor.copy(alpha = fallbackAlpha),
                 sheenBrush = sheenBrush,
@@ -2018,6 +2018,7 @@ fun Modifier.onyxGlassSurface(
     shape: Shape,
     theme: OnyxThemeState = LocalOnyxThemeState.current,
     useLiveBackdropBlur: Boolean = false,
+    blurEnabled: Boolean = true,
     isElevated: Boolean = false,
     isDock: Boolean = false,
     isModal: Boolean = false
@@ -2070,7 +2071,10 @@ fun Modifier.onyxGlassSurface(
                 }
             )
             .clip(shape)
-            .hazeEffect(state = hazeState, style = visuals.hazeStyle)
+            .hazeEffect(state = hazeState, style = visuals.hazeStyle) {
+                inputScale = HazeInputScale.Fixed(0.5f)
+                this.blurEnabled = blurEnabled
+            }
             .background(visuals.sheenBrush)
             .border(visuals.rimWidth, visuals.rimBrush, shape)
     } else {
@@ -2108,7 +2112,20 @@ fun Modifier.onyxPlayerGlassSurface(
             .background(fallbackFill)
             .border(fallbackBorderWidth, fallbackBorderColor, shape)
     }
-    val visuals = buildOnyxBackdropGlassVisuals(theme = theme, isModal = true)
+    val visuals = remember(
+        theme.appUiTheme,
+        theme.glassStyle,
+        theme.baseThemeMode,
+        theme.isLightTheme,
+        theme.accentColor,
+        theme.borderGlowIntensity,
+        theme.appThemePalette.themeAmbientTint,
+        theme.glassElevatedColor,
+        theme.dockBorderColor,
+        theme.dockBorderWidth
+    ) {
+        buildOnyxBackdropGlassVisuals(theme = theme, isModal = true)
+    }
     return this
         .clip(shape)
         .background(visuals.fallbackTint)

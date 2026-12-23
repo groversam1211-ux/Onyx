@@ -1002,21 +1002,24 @@ private fun getOrBuildFolioGeometry(
 internal class FolioShaderBrushHolder {
     private var lastBitmap: ImageBitmap? = null
     private var lastSize: Size = Size.Unspecified
+    private var lastExtraScale: Float = 1f
     private var cachedBrush: ShaderBrush? = null
 
-    fun getOrCreate(bitmap: ImageBitmap?, size: Size): ShaderBrush? {
+    fun getOrCreate(bitmap: ImageBitmap?, size: Size, extraScale: Float = 1f): ShaderBrush? {
         if (bitmap == null) {
             lastBitmap = null
             lastSize = Size.Unspecified
+            lastExtraScale = 1f
             cachedBrush = null
             return null
         }
-        if (bitmap === lastBitmap && size == lastSize) {
+        if (bitmap === lastBitmap && size == lastSize && extraScale == lastExtraScale) {
             return cachedBrush
         }
-        val next = createCroppedImageShaderBrush(bitmap, size)
+        val next = createCroppedImageShaderBrush(bitmap, size, extraScale)
         lastBitmap = bitmap
         lastSize = size
+        lastExtraScale = extraScale
         cachedBrush = next
         return next
     }
@@ -1641,7 +1644,12 @@ internal fun OnyxFolioFolderCard(
         }
 
         // Foreground S-curve glass wall drawn directly via GPU drawPath + ShaderBrush(ImageShader)
-        val density = LocalDensity.current
+        val pureGlassBleedBitmap = if (onyxTheme.isPureGlassActive) {
+            rememberPureGlassBleedBitmap(frontVideo)
+        } else {
+            null
+        }
+        val pureGlassFallbackTint = if (onyxTheme.isLightTheme) Color(0xFFEEF3FA) else Color(0xFF0B0E14)
         Box(
             modifier = Modifier
                 .matchParentSize()
@@ -1667,7 +1675,22 @@ internal fun OnyxFolioFolderCard(
                     )
 
                     onDrawBehind {
-                        if (!onyxTheme.isPureGlassActive) {
+                        if (onyxTheme.isPureGlassActive) {
+                            drawPath(frontFlapPath, color = pureGlassFallbackTint)
+                            val bleedBrush = shaderBrushHolder.getOrCreate(
+                                pureGlassBleedBitmap,
+                                size,
+                                extraScale = 1.14f
+                            )
+                            if (bleedBrush != null) {
+                                drawPath(frontFlapPath, brush = bleedBrush)
+                            }
+                            drawImage(
+                                image = chromeEntry.bitmap,
+                                dstOffset = IntOffset(-chromeEntry.padPx, -chromeEntry.padPx),
+                                dstSize = IntSize(chromeEntry.bitmap.width, chromeEntry.bitmap.height)
+                            )
+                        } else {
                             val blurBrush = shaderBrushHolder.getOrCreate(glowBitmapState.value, size)
                             drawPath(frontFlapPath, color = themeSpec.backBaseColor)
                             if (blurBrush != null) {
@@ -1694,46 +1717,6 @@ internal fun OnyxFolioFolderCard(
                     }
                 }
         ) {
-            if (onyxTheme.isPureGlassActive) {
-                val flapShape = remember(geo, density) {
-                    GenericShape { shapeSize, _ ->
-                        buildFolioFrontFlapContour(shapeSize, density, geo, lipOnly = false)
-                    }
-                }
-                PureGlassBlurredThumbnailLayer(
-                    video = frontVideo,
-                    fallbackTint = if (onyxTheme.isLightTheme) Color(0xFFEEF3FA) else Color(0xFF0B0E14),
-                    modifier = Modifier
-                        .matchParentSize()
-                        .clip(flapShape)
-                )
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .drawWithCache {
-                            val cachedGeo = getOrBuildFolioGeometry(size, this, style, geo)
-                            val chromeEntry = getOrBuildFolioFrontChromeBitmap(
-                                size = size,
-                                density = this,
-                                layoutDirection = layoutDirection,
-                                style = style,
-                                geo = geo,
-                                themeSpec = themeSpec,
-                                themeKey = themeKey,
-                                cachedGeo = cachedGeo,
-                                baseOuterRimColor = baseOuterRimColor,
-                                baseOuterRimWidthDp = baseOuterRimWidthDp
-                            )
-                            onDrawBehind {
-                                drawImage(
-                                    image = chromeEntry.bitmap,
-                                    dstOffset = IntOffset(-chromeEntry.padPx, -chromeEntry.padPx),
-                                    dstSize = IntSize(chromeEntry.bitmap.width, chromeEntry.bitmap.height)
-                                )
-                            }
-                        }
-                )
-            }
             val horizPad = when {
                 isMini -> 8.dp
                 isClassic -> 10.dp
@@ -2103,12 +2086,7 @@ internal fun OnyxGlassPocketUnboundCard(
                 .graphicsLayer {
                     shape = FolioSleeveBackShape
                     clip = true
-                    val press = pressAnim.value
-                    val sel = selectionProgressState.value
-                    val baseShadow = (if (isLight) 2f else 3.5f) + zShadowBoostDp
-                    shadowElevation = (baseShadow + 4.5f * press + 4f * sel).dp.toPx()
-                    ambientShadowColor = Color.Black.copy(alpha = if (isLight) 0.16f else 0.52f)
-                    spotShadowColor = Color.Black.copy(alpha = if (isLight) 0.22f else 0.62f)
+                    shadowElevation = 0f
                 }
                 .background(backPocketBrush)
                 .border(0.75.dp, backCradleBorderColor, FolioSleeveBackShape)
@@ -2138,7 +2116,7 @@ internal fun OnyxGlassPocketUnboundCard(
                 fallbackFill = deckSpec.ghostFarFillColor.copy(alpha = 1f),
                 edgeStrokeColor = if (data.thirdVideo != null) cardEdgeColor else deckSpec.ghostFarBorderColor,
                 dimAlpha = 0.22f,
-                shadowElevationDp = 3.5f,
+                shadowElevationDp = 0f,
                 targetWidthPx = 240,
                 targetHeightPx = 160,
                 pressAnim = pressAnim,
@@ -2158,7 +2136,7 @@ internal fun OnyxGlassPocketUnboundCard(
                 fallbackFill = deckSpec.ghostMidFillColor.copy(alpha = 1f),
                 edgeStrokeColor = if (data.secondVideo != null) cardEdgeColor else deckSpec.ghostMidBorderColor,
                 dimAlpha = 0.11f,
-                shadowElevationDp = 5f,
+                shadowElevationDp = 0f,
                 targetWidthPx = 240,
                 targetHeightPx = 160,
                 pressAnim = pressAnim,
@@ -2178,7 +2156,7 @@ internal fun OnyxGlassPocketUnboundCard(
                 fallbackFill = placeholderBg,
                 edgeStrokeColor = frontEdgeColor,
                 dimAlpha = 0f,
-                shadowElevationDp = 6.5f,
+                shadowElevationDp = 0f,
                 targetWidthPx = 360,
                 targetHeightPx = 240,
                 pressAnim = pressAnim,
@@ -2228,10 +2206,8 @@ internal fun OnyxGlassPocketUnboundCard(
                 .graphicsLayer {
                     shape = FolioSleeveFrontShape
                     clip = true
-                    val press = pressAnim.value
-                    val sel = selectionProgressState.value
                     val baseShadow = (if (isLight) 4f else 6f) + zShadowBoostDp
-                    shadowElevation = (baseShadow + 6.5f * press + 5f * sel).dp.toPx()
+                    shadowElevation = baseShadow.dp.toPx()
                     ambientShadowColor = Color.Black.copy(alpha = if (isLight) 0.17f else 0.50f)
                     spotShadowColor = Color.Black.copy(alpha = if (isLight) 0.24f else 0.65f)
                 }
@@ -2399,7 +2375,7 @@ private fun FolioSleeveTuckedCard(
         .graphicsLayer {
             clip = false
             shape = FolioSleeveCardShape
-            shadowElevation = shadowElevationDp.dp.toPx()
+            shadowElevation = if (shadowElevationDp > 0f) shadowElevationDp.dp.toPx() else 0f
             val press = pressAnim.value.coerceIn(0f, 1.15f)
             val sel = selectionProgressState.value.coerceIn(0f, 1.15f)
             // Continuous 120–144Hz openProgress: 0f rest -> 1f selected -> 1.10f selected+pressed
@@ -2465,7 +2441,13 @@ private fun FolioSleeveTuckedCard(
             dimAlpha = dimAlpha,
             targetWidthPx = targetWidthPx,
             targetHeightPx = targetHeightPx,
-            modifier = cardModifier
+            modifier = cardModifier.then(
+                if (shadowElevationDp <= 0f) {
+                    Modifier.border(0.9.dp, Color.Black.copy(alpha = 0.20f), FolioSleeveCardShape)
+                } else {
+                    Modifier
+                }
+            )
         )
     }
 }
@@ -2680,7 +2662,7 @@ private fun OnyxFolioUnboundCard(
                 fallbackFill = themeSpec.placeholderFarColor.copy(alpha = 1f),
                 edgeStrokeColor = themeSpec.cardBackEdgeStrokeColor,
                 dimAlpha = 0.19f,
-                shadowElevationDp = 3f,
+                shadowElevationDp = 0f,
                 targetWidthPx = 240,
                 targetHeightPx = 160,
                 pressAnim = pressAnim,
@@ -2699,7 +2681,7 @@ private fun OnyxFolioUnboundCard(
                 fallbackFill = themeSpec.placeholderMidColor.copy(alpha = 1f),
                 edgeStrokeColor = themeSpec.cardBackEdgeStrokeColor,
                 dimAlpha = 0.12f,
-                shadowElevationDp = 4.5f,
+                shadowElevationDp = 0f,
                 targetWidthPx = 240,
                 targetHeightPx = 160,
                 pressAnim = pressAnim,
@@ -2718,7 +2700,7 @@ private fun OnyxFolioUnboundCard(
                 fallbackFill = themeSpec.placeholderMidColor.copy(alpha = 1f),
                 edgeStrokeColor = themeSpec.cardEdgeStrokeColor,
                 dimAlpha = 0f,
-                shadowElevationDp = 6f,
+                shadowElevationDp = 0f,
                 targetWidthPx = 360,
                 targetHeightPx = 240,
                 pressAnim = pressAnim,
@@ -2731,7 +2713,12 @@ private fun OnyxFolioUnboundCard(
         }
 
         // Authentic Folio Classic curved/dipped front glass flap with thumbnail-derived metallic tint & specular lip
-        val density = LocalDensity.current
+        val pureGlassBleedBitmap = if (onyxTheme.isPureGlassActive) {
+            rememberPureGlassBleedBitmap(data.frontVideo)
+        } else {
+            null
+        }
+        val pureGlassFallbackTint = if (onyxTheme.isLightTheme) Color(0xFFEEF3FA) else Color(0xFF0B0E14)
         Box(
             modifier = Modifier
                 .zIndex(5f)
@@ -2758,7 +2745,27 @@ private fun OnyxFolioUnboundCard(
                     )
 
                     onDrawBehind {
-                        if (!onyxTheme.isPureGlassActive) {
+                        if (onyxTheme.isPureGlassActive) {
+                            // Layer A — Safe anti-ghosting base filled directly inside S-flap path
+                            drawPath(frontFlapPath, color = onyxTheme.backgroundCanvasColor)
+                            // Layer B — Cached blurred own-thumbnail bleed via ShaderBrush inside flapPath
+                            val bleedBrush = shaderBrushHolder.getOrCreate(
+                                pureGlassBleedBitmap,
+                                size,
+                                extraScale = 1.14f
+                            )
+                            if (bleedBrush != null) {
+                                drawPath(frontFlapPath, brush = bleedBrush)
+                            } else {
+                                drawPath(frontFlapPath, color = pureGlassFallbackTint)
+                            }
+                            // Layer C — Frosted Pure Glass veil + top lip + rim (baked in chromeEntry)
+                            drawImage(
+                                image = chromeEntry.bitmap,
+                                dstOffset = IntOffset(-chromeEntry.padPx, -chromeEntry.padPx),
+                                dstSize = IntSize(chromeEntry.bitmap.width, chromeEntry.bitmap.height)
+                            )
+                        } else {
                             val blurBrush = shaderBrushHolder.getOrCreate(glowBitmapState.value, size)
                             // Guarantee 100% opaque theme-matched base backing underneath frosted sheen so
                             // overlapping cards never ghost or bleed through the front flap.
@@ -2786,55 +2793,6 @@ private fun OnyxFolioUnboundCard(
                     }
                 }
         ) {
-            if (onyxTheme.isPureGlassActive) {
-                val flapShape = remember(geo, density) {
-                    GenericShape { shapeSize, _ ->
-                        buildFolioFrontFlapContour(shapeSize, density, geo, lipOnly = false)
-                    }
-                }
-                // Layer A — Safe Anti-Ghosting Base strictly underneath blurred own-thumbnail
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .clip(flapShape)
-                        .background(onyxTheme.backgroundCanvasColor)
-                )
-                // Layer B — Blurred Own-Thumbnail Color Bleed clipped strictly to curved flap
-                PureGlassBlurredThumbnailLayer(
-                    video = data.frontVideo,
-                    fallbackTint = if (onyxTheme.isLightTheme) Color(0xFFEEF3FA) else Color(0xFF0B0E14),
-                    modifier = Modifier
-                        .matchParentSize()
-                        .clip(flapShape)
-                )
-                // Layer C — Frosted Pure Glass veil + top lip + rim (baked in chromeEntry)
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .drawWithCache {
-                            val cachedGeo = getOrBuildFolioGeometry(size, this, FolioFolderStyle.CLASSIC, geo)
-                            val chromeEntry = getOrBuildFolioFrontChromeBitmap(
-                                size = size,
-                                density = this,
-                                layoutDirection = layoutDirection,
-                                style = FolioFolderStyle.CLASSIC,
-                                geo = geo,
-                                themeSpec = themeSpec,
-                                themeKey = themeKey,
-                                cachedGeo = cachedGeo,
-                                baseOuterRimColor = themeSpec.backRimColor,
-                                baseOuterRimWidthDp = geo.outerRimWidthDp
-                            )
-                            onDrawBehind {
-                                drawImage(
-                                    image = chromeEntry.bitmap,
-                                    dstOffset = IntOffset(-chromeEntry.padPx, -chromeEntry.padPx),
-                                    dstSize = IntSize(chromeEntry.bitmap.width, chromeEntry.bitmap.height)
-                                )
-                            }
-                        }
-                )
-            }
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
@@ -2917,7 +2875,7 @@ private fun FolioUnboundTuckedCard(
     fallbackFill: Color,
     edgeStrokeColor: Color,
     dimAlpha: Float,
-    shadowElevationDp: Float = 4f,
+    shadowElevationDp: Float = 0f,
     targetWidthPx: Int,
     targetHeightPx: Int,
     pressAnim: Animatable<Float, *>,
@@ -2937,10 +2895,17 @@ private fun FolioUnboundTuckedCard(
         modifier = modifier
             .fillMaxWidth(pose.widthFraction)
             .fillMaxHeight(0.64f)
+            .then(
+                if (shadowElevationDp <= 0f) {
+                    Modifier.border(0.9.dp, Color.Black.copy(alpha = 0.22f), shape)
+                } else {
+                    Modifier
+                }
+            )
             .graphicsLayer {
                 clip = false
                 this.shape = shape
-                shadowElevation = shadowElevationDp.dp.toPx()
+                shadowElevation = if (shadowElevationDp > 0f) shadowElevationDp.dp.toPx() else 0f
                 val press = pressAnim.value.coerceIn(0f, 1.15f)
                 val sel = selectionProgressState.value.coerceIn(0f, 1.15f)
                 val pressBoost = 0.55f + (0.10f - 0.55f) * sel.coerceIn(0f, 1f)

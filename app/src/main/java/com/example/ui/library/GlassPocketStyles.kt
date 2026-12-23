@@ -113,7 +113,7 @@ import kotlinx.coroutines.withContext
  * or downgrades any visible full-resolution thumbnail cache, and drawn with GPU bilinear
  * filtering ([FilterQuality.High]) with zero live RenderEffect / Modifier.blur() cost.
  */
-private object PocketColorBleedCache {
+internal object PocketColorBleedCache {
     private const val BLEED_W = 48
     private const val BLEED_H = 32
     private const val BLUR_RADIUS = 3
@@ -128,6 +128,29 @@ private object PocketColorBleedCache {
 
     fun put(bleedKey: String, bitmap: ImageBitmap) {
         synchronized(cache) { cache.put(bleedKey, bitmap) }
+    }
+
+    suspend fun warmForVideo(context: android.content.Context, video: VideoItem?) {
+        if (video == null) return
+        val thumbKey = OnyxThumbnailLoader.thumbKeyFor(video, 320, 180)
+        val bleedKey = bleedKeyFor(thumbKey)
+        if (get(bleedKey) != null) return
+        val src = OnyxThumbnailLoader.getFromRamCache(thumbKey, isVault = false)
+            ?: OnyxThumbnailLoader.loadThumbnail(
+                context = context,
+                video = video,
+                widthPx = 320,
+                heightPx = 180,
+                isVault = false
+            ) ?: return
+        val blurredBleed = withContext(FrostedBlurCache.blurDispatcher) {
+            get(bleedKey) ?: downsampleAndBlur(src)?.also {
+                computeAndCacheAvgColor(bleedKey, it)
+            }
+        }
+        if (blurredBleed != null) {
+            put(bleedKey, blurredBleed)
+        }
     }
 
     fun downsampleAndBlur(source: ImageBitmap): ImageBitmap? {
@@ -376,11 +399,7 @@ internal fun pureGlassTopLipBrush(onyxTheme: OnyxThemeState): Brush {
  * or `RenderEffect` cost during 120Hz–144Hz scrolling and zero change to visible thumbnails.
  */
 @Composable
-internal fun PureGlassBlurredThumbnailLayer(
-    video: VideoItem?,
-    fallbackTint: Color,
-    modifier: Modifier = Modifier
-) {
+internal fun rememberPureGlassBleedBitmap(video: VideoItem?): ImageBitmap? {
     val context = LocalContext.current
     val thumbKey = remember(
         video?.uriString,
@@ -396,7 +415,7 @@ internal fun PureGlassBlurredThumbnailLayer(
     val syncBleed = remember(bleedKey) {
         bleedKey?.let { PocketColorBleedCache.get(it) }
     }
-    val bleedBitmap: ImageBitmap? = if (syncBleed != null) {
+    return if (syncBleed != null) {
         syncBleed
     } else {
         var loadedBleed by remember(bleedKey) { mutableStateOf<ImageBitmap?>(null) }
@@ -407,29 +426,21 @@ internal fun PureGlassBlurredThumbnailLayer(
                     loadedBleed = cachedBleed
                     return@LaunchedEffect
                 }
-                val src = OnyxThumbnailLoader.getFromRamCache(thumbKey, isVault = false)
-                    ?: OnyxThumbnailLoader.loadThumbnail(
-                        context = context,
-                        video = video,
-                        widthPx = 320,
-                        heightPx = 180,
-                        isVault = false
-                    )
-                if (src != null) {
-                    val blurredBleed = withContext(FrostedBlurCache.blurDispatcher) {
-                        PocketColorBleedCache.downsampleAndBlur(src)?.also {
-                            PocketColorBleedCache.computeAndCacheAvgColor(bleedKey, it)
-                        }
-                    }
-                    if (blurredBleed != null) {
-                        PocketColorBleedCache.put(bleedKey, blurredBleed)
-                        loadedBleed = blurredBleed
-                    }
-                }
+                PocketColorBleedCache.warmForVideo(context = context, video = video)
+                loadedBleed = PocketColorBleedCache.get(bleedKey)
             }
         }
         loadedBleed
     }
+}
+
+@Composable
+internal fun PureGlassBlurredThumbnailLayer(
+    video: VideoItem?,
+    fallbackTint: Color,
+    modifier: Modifier = Modifier
+) {
+    val bleedBitmap = rememberPureGlassBleedBitmap(video)
 
     Box(modifier = modifier.background(fallbackTint)) {
         if (bleedBitmap != null) {
@@ -1684,14 +1695,15 @@ private fun rememberTabbedFrontFlapShape(): GenericShape {
  */
 internal fun createCroppedImageShaderBrush(
     bitmap: ImageBitmap,
-    targetSize: Size
+    targetSize: Size,
+    extraScale: Float = 1f
 ): ShaderBrush? {
     if (targetSize.width <= 0f || targetSize.height <= 0f) return null
     val bw = bitmap.width.toFloat()
     val bh = bitmap.height.toFloat()
     if (bw <= 0f || bh <= 0f) return null
     val shader = ImageShader(bitmap, TileMode.Clamp, TileMode.Clamp)
-    val scale = maxOf(targetSize.width / bw, targetSize.height / bh)
+    val scale = maxOf(targetSize.width / bw, targetSize.height / bh) * extraScale
     val dx = (targetSize.width - bw * scale) * 0.5f
     val dy = (targetSize.height - bh * scale) * 0.5f
     val matrix = android.graphics.Matrix()

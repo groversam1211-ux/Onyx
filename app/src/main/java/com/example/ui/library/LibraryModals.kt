@@ -102,6 +102,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -682,7 +683,7 @@ fun OnyxSortAndViewBottomSheet(
                                     },
                                     shape = SortSheetShape
                                 )
-                                .drawBehind {
+                                .drawWithCache {
                                     // Crisp uniform top-edge crystal gloss & specular bevel (zero left-side seam)
                                     val sheen = if (onyxTheme.isLightTheme) {
                                         Brush.verticalGradient(
@@ -697,20 +698,27 @@ fun OnyxSortAndViewBottomSheet(
                                             0.42f to Color.Transparent
                                         )
                                     }
-                                    drawRect(sheen)
                                     val lipAlpha = if (onyxTheme.isLightTheme) 0.92f else 0.56f
-                                    drawLine(
-                                        brush = Brush.horizontalGradient(
-                                            0.00f to Color.Transparent,
-                                            0.10f to Color.White.copy(alpha = lipAlpha * 0.72f),
-                                            0.50f to Color.White.copy(alpha = lipAlpha),
-                                            0.90f to Color.White.copy(alpha = lipAlpha * 0.72f),
-                                            1.00f to Color.Transparent
-                                        ),
-                                        start = Offset(24.dp.toPx(), 0.75.dp.toPx()),
-                                        end = Offset((size.width - 24.dp.toPx()).coerceAtLeast(24.dp.toPx()), 0.75.dp.toPx()),
-                                        strokeWidth = 1.25.dp.toPx()
+                                    val insetPx = 24.dp.toPx()
+                                    val lineY = 0.75.dp.toPx()
+                                    val endX = (size.width - insetPx).coerceAtLeast(insetPx)
+                                    val strokeWidthPx = 1.25.dp.toPx()
+                                    val lipBrush = Brush.horizontalGradient(
+                                        0.00f to Color.Transparent,
+                                        0.10f to Color.White.copy(alpha = lipAlpha * 0.72f),
+                                        0.50f to Color.White.copy(alpha = lipAlpha),
+                                        0.90f to Color.White.copy(alpha = lipAlpha * 0.72f),
+                                        1.00f to Color.Transparent
                                     )
+                                    onDrawBehind {
+                                        drawRect(sheen)
+                                        drawLine(
+                                            brush = lipBrush,
+                                            start = Offset(insetPx, lineY),
+                                            end = Offset(endX, lineY),
+                                            strokeWidth = strokeWidthPx
+                                        )
+                                    }
                                 }
                         } else {
                             Modifier

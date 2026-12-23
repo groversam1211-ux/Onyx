@@ -145,6 +145,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SnackbarData
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -159,7 +160,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -350,6 +353,132 @@ internal val LocalOnyxSubtitleTagLookup = androidx.compose.runtime.compositionLo
     { null }
 }
 
+private class OnyxSubtitleTagRegistry {
+    var showSubtitleTag by mutableStateOf(false)
+    val embeddedTags = androidx.compose.runtime.mutableStateMapOf<String, String>()
+    val manualTags = androidx.compose.runtime.mutableStateMapOf<String, String>()
+    val folderSidecarMaps = androidx.compose.runtime.mutableStateMapOf<String, Map<String, String>>()
+
+    fun resolve(video: VideoItem): String? {
+        if (!showSubtitleTag) return null
+        val videoUri = video.uriString
+        manualTags[videoUri]?.let { return it }
+
+        val videoPath = video.path
+        val parentPath = if (videoPath.isNotBlank()) {
+            val slashIdx = videoPath.lastIndexOf('/')
+            if (slashIdx > 0) videoPath.substring(0, slashIdx) else ""
+        } else {
+            ""
+        }
+        if (parentPath.isNotEmpty()) {
+            val sidecarMap = folderSidecarMaps[parentPath]
+            if (!sidecarMap.isNullOrEmpty()) {
+                val base = com.example.player.OnyxSubtitleTagResolver.videoBaseNameLower(videoPath)
+                    ?: com.example.player.OnyxSubtitleTagResolver.videoBaseNameLower(video.displayName)
+                if (base != null) {
+                    sidecarMap[base]?.let { return it }
+                }
+            }
+        }
+        return embeddedTags[videoUri]
+    }
+}
+
+private fun <K, V> syncSnapshotMap(
+    target: androidx.compose.runtime.snapshots.SnapshotStateMap<K, V>,
+    source: Map<K, V>
+) {
+    if (target.size != source.size) {
+        val toRemove = target.keys.filter { it !in source }
+        for (key in toRemove) {
+            target.remove(key)
+        }
+    } else if (source.isEmpty()) {
+        return
+    } else {
+        val toRemove = target.keys.filter { it !in source }
+        for (key in toRemove) {
+            target.remove(key)
+        }
+    }
+    for ((k, v) in source) {
+        if (target[k] != v) {
+            target[k] = v
+        }
+    }
+}
+
+@Composable
+private fun OnyxSubtitleTagRegistrySync(
+    viewModel: NocturneViewModel,
+    registry: OnyxSubtitleTagRegistry,
+    showSubtitleTag: Boolean
+) {
+    val cachedEmbeddedSubtitleTags by viewModel.cachedEmbeddedSubtitleTags.collectAsState()
+    val manualExternalSubtitleTags by viewModel.manualExternalSubtitleTags.collectAsState()
+    val folderSidecarSubtitleMaps by viewModel.folderSidecarSubtitleMaps.collectAsState()
+
+    SideEffect {
+        registry.showSubtitleTag = showSubtitleTag
+    }
+    LaunchedEffect(cachedEmbeddedSubtitleTags) {
+        syncSnapshotMap(registry.embeddedTags, cachedEmbeddedSubtitleTags)
+    }
+    LaunchedEffect(manualExternalSubtitleTags) {
+        syncSnapshotMap(registry.manualTags, manualExternalSubtitleTags)
+    }
+    LaunchedEffect(folderSidecarSubtitleMaps) {
+        syncSnapshotMap(registry.folderSidecarMaps, folderSidecarSubtitleMaps)
+    }
+}
+
+@Composable
+private fun OnyxIsolatedBottomDockPillHost(
+    tabs: List<BottomTab>,
+    activeTab: BottomTab,
+    showLabels: Boolean,
+    heightPercent: Int,
+    maxWidthPercent: Int,
+    buttonSpacingDp: Int,
+    isInteractableState: State<Boolean>,
+    blurEnabledState: State<Boolean>,
+    onSelectTab: (BottomTab) -> Unit
+) {
+    OnyxBottomNavigationPill(
+        tabs = tabs,
+        activeTab = activeTab,
+        showLabels = showLabels,
+        heightPercent = heightPercent,
+        maxWidthPercent = maxWidthPercent,
+        buttonSpacingDp = buttonSpacingDp,
+        isInteractable = isInteractableState.value,
+        blurEnabled = blurEnabledState.value,
+        onSelectTab = onSelectTab
+    )
+}
+
+@Composable
+private fun OnyxIsolatedSnackbarHost(
+    hostState: SnackbarHostState,
+    isDockBlocked: Boolean,
+    isDockInteractableState: State<Boolean>,
+    fixedDockClearanceDp: Dp,
+    modifier: Modifier = Modifier,
+    snackbar: @Composable (SnackbarData) -> Unit
+) {
+    val bottomPad = if (!isDockBlocked && isDockInteractableState.value) {
+        fixedDockClearanceDp + 2.dp
+    } else {
+        16.dp
+    }
+    SnackbarHost(
+        hostState = hostState,
+        modifier = modifier.padding(start = 16.dp, end = 16.dp, bottom = bottomPad),
+        snackbar = snackbar
+    )
+}
+
 @Composable
 fun NocturneLibraryScreen(
     viewModel: NocturneViewModel
@@ -416,29 +545,14 @@ fun NocturneLibraryScreen(
 
     val currentEngineVideo by viewModel.playerEngine.currentVideo.collectAsState()
     val isEnginePlaying by viewModel.playerEngine.isPlaying.collectAsState()
-    val cachedEmbeddedSubtitleTags by viewModel.cachedEmbeddedSubtitleTags.collectAsState()
-    val manualExternalSubtitleTags by viewModel.manualExternalSubtitleTags.collectAsState()
-    val folderSidecarSubtitleMaps by viewModel.folderSidecarSubtitleMaps.collectAsState()
-    val subtitleTagLookup = remember(
-        globalSettings.showSubtitleTag,
-        cachedEmbeddedSubtitleTags,
-        manualExternalSubtitleTags,
-        folderSidecarSubtitleMaps
-    ) {
-        { video: VideoItem ->
-            if (!globalSettings.showSubtitleTag) {
-                null
-            } else {
-                com.example.player.OnyxSubtitleTagResolver.resolveSubtitleTag(
-                    videoUri = video.uriString,
-                    videoPath = video.path,
-                    displayName = video.displayName,
-                    manualExternalTags = manualExternalSubtitleTags,
-                    folderSidecarMaps = folderSidecarSubtitleMaps,
-                    cachedEmbeddedTags = cachedEmbeddedSubtitleTags
-                )
-            }
-        }
+    val subtitleTagRegistry = remember { OnyxSubtitleTagRegistry() }
+    OnyxSubtitleTagRegistrySync(
+        viewModel = viewModel,
+        registry = subtitleTagRegistry,
+        showSubtitleTag = globalSettings.showSubtitleTag
+    )
+    val subtitleTagLookup: (VideoItem) -> String? = remember(subtitleTagRegistry) {
+        { video: VideoItem -> subtitleTagRegistry.resolve(video) }
     }
 
     // Isolated state holder so toggling the top-right 3-dot overflow menu NEVER recomposes lists or root layout
@@ -806,12 +920,19 @@ fun NocturneLibraryScreen(
     }
 
     var dockBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
-    val isDockInteractable by remember(navBarMode, navBarSizePreview.isOpen) {
+    val isDockInteractableState = remember(navBarMode, navBarSizePreview.isOpen) {
         derivedStateOf {
             val scrollVisible = navBarMode != NavigationBarMode.AUTO_HIDE ||
                 navBarSizePreview.isOpen ||
                 !autoHideController.isBarHidden
             scrollVisible && dockGateAnim.value > 0.6f
+        }
+    }
+    val isDockBlurEnabledState = remember(navBarMode, navBarSizePreview.isOpen) {
+        derivedStateOf {
+            navBarMode != NavigationBarMode.AUTO_HIDE ||
+                navBarSizePreview.isOpen ||
+                autoHideController.hideProgress.value < 0.999f
         }
     }
     val autoHideGestureDensity = LocalDensity.current
@@ -837,7 +958,7 @@ fun NocturneLibraryScreen(
         !topOverflowMenuState.expanded &&
         !isAnyBlockingModalOpen
 
-    val isFabInteractable by remember(navBarMode, navBarSizePreview.isOpen) {
+    val isFabInteractableState = remember(navBarMode, navBarSizePreview.isOpen) {
         derivedStateOf {
             val scrollVisible = navBarMode != NavigationBarMode.AUTO_HIDE ||
                 navBarSizePreview.isOpen ||
@@ -890,7 +1011,7 @@ fun NocturneLibraryScreen(
         // Structurally prevent any descendant inside hazeSource from ever attaching a circular hazeEffect
         CompositionLocalProvider(LocalOnyxHazeState provides null) {
         // Screen-layer FAB state (exact bottom clearance above floating bottom nav pill or system nav bar)
-        val isPlayerOpen by viewModel.isPlayerFullScreenOpen.collectAsState()
+        val isPlayerOpen = isPlayerFullScreenOpen
         val canShowSettingsSearchFab = !isPlayerOpen &&
             !isInAppPipActive &&
             !isSettingsSearchOpen &&
@@ -965,7 +1086,8 @@ fun NocturneLibraryScreen(
                         viewModel = viewModel,
                         resumeTarget = resumeTarget,
                         localCurrentEngineVideo = localCurrentEngineVideo,
-                        isInteractable = isFabInteractable && !isResumeMultiSelectHidden
+                        isInteractableState = isFabInteractableState,
+                        isMultiSelectHidden = isResumeMultiSelectHidden
                     )
                 }
             }
@@ -1002,7 +1124,7 @@ fun NocturneLibraryScreen(
                 ) {
                     OnyxFloatingSettingsSearchFab(
                         onClick = { isSettingsSearchOpen = true },
-                        isInteractable = isFabInteractable
+                        isInteractable = isFabInteractableState.value
                     )
                 }
             }
@@ -1555,7 +1677,7 @@ fun NocturneLibraryScreen(
                     touchSlopPx = autoHideTouchSlopPx,
                     shouldIgnoreDown = { position ->
                         !isHiddenNavMode &&
-                            isDockInteractable &&
+                            isDockInteractableState.value &&
                             dockBoundsInRoot.contains(position)
                     }
                 )
@@ -1939,29 +2061,32 @@ fun NocturneLibraryScreen(
                         if (hasFloatingGlassBottomBar) {
                             Modifier
                         } else {
-                            Modifier.background(
+                            val dockBottomColor = onyxTheme.appThemePalette.canvasGradientBottom
+                            val dockFallbackBrush = remember(dockBottomColor) {
                                 Brush.verticalGradient(
                                     listOf(
                                         Color.Transparent,
-                                        onyxTheme.appThemePalette.canvasGradientBottom.copy(alpha = 0.85f),
-                                        onyxTheme.appThemePalette.canvasGradientBottom
+                                        dockBottomColor.copy(alpha = 0.85f),
+                                        dockBottomColor
                                     )
                                 )
-                            )
+                            }
+                            Modifier.background(dockFallbackBrush)
                         }
                     )
                     .windowInsetsPadding(WindowInsets.navigationBars)
                     .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 5.dp)
             ) {
                 // Customizable 2–5 Tab Floating Bottom Navigation Pill (dynamic slot width + bouncing squircle)
-                OnyxBottomNavigationPill(
+                OnyxIsolatedBottomDockPillHost(
                     tabs = activeBottomTabs,
                     activeTab = activeTab,
                     showLabels = globalSettings.navBarShowLabels,
                     heightPercent = effectiveNavBarHeightPercent,
                     maxWidthPercent = effectiveNavBarMaxWidthPercent,
                     buttonSpacingDp = effectiveNavBarButtonSpacingDp,
-                    isInteractable = isDockInteractable,
+                    isInteractableState = isDockInteractableState,
+                    blurEnabledState = isDockBlurEnabledState,
                     onSelectTab = { tab ->
                         viewModel.onBottomTabClicked(tab)
                     }
@@ -1995,18 +2120,16 @@ fun NocturneLibraryScreen(
         // screen transition layers so they crossfade 1:1 with Home / Settings during Predictive Back.
 
         // 3B-3. THEMED FLOATING UNDO SNACKBAR (Hide Folder / Remove from History)
-        SnackbarHost(
+        OnyxIsolatedSnackbarHost(
             hostState = snackbarHostState,
+            isDockBlocked = isDockBlocked,
+            isDockInteractableState = isDockInteractableState,
+            fixedDockClearanceDp = fixedDockClearanceDp,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .zIndex(3f)
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(
-                    start = 16.dp,
-                    end = 16.dp,
-                    bottom = if (!isDockBlocked && isDockInteractable) fixedDockClearanceDp + 2.dp else 16.dp
-                )
         ) { snackbarData ->
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -2091,16 +2214,39 @@ fun NocturneLibraryScreen(
                     }
                 }
                 val selectedItems = remember(contextVideos, allVideos, selectedVideoUris) {
-                    val source = (contextVideos + allVideos).distinctBy { it.uriString }
-                    source.filter { it.uriString in selectedVideoUris }
+                    if (selectedVideoUris.isEmpty()) {
+                        emptyList()
+                    } else {
+                        val result = ArrayList<VideoItem>(selectedVideoUris.size)
+                        val seen = HashSet<String>(selectedVideoUris.size * 2)
+                        for (item in contextVideos) {
+                            if (item.uriString in selectedVideoUris && seen.add(item.uriString)) {
+                                result.add(item)
+                            }
+                        }
+                        if (result.size < selectedVideoUris.size) {
+                            for (item in allVideos) {
+                                if (item.uriString in selectedVideoUris && seen.add(item.uriString)) {
+                                    result.add(item)
+                                }
+                            }
+                        }
+                        result
+                    }
                 }
-                val allSelected = contextVideos.isNotEmpty() &&
-                    selectedVideoUris.size == contextVideos.size &&
-                    contextVideos.all { it.uriString in selectedVideoUris }
-                val allSelectedAreFavorites = selectedItems.isNotEmpty() &&
-                    selectedItems.all { it.uriString in favoriteVideoUris }
-                val allSelectedPinned = selectedVideoUris.isNotEmpty() &&
-                    selectedVideoUris.all { it in pinnedVideoUris }
+                val allSelected = remember(contextVideos, selectedVideoUris) {
+                    contextVideos.isNotEmpty() &&
+                        selectedVideoUris.size == contextVideos.size &&
+                        contextVideos.all { it.uriString in selectedVideoUris }
+                }
+                val allSelectedAreFavorites = remember(selectedItems, favoriteVideoUris) {
+                    selectedItems.isNotEmpty() &&
+                        selectedItems.all { it.uriString in favoriteVideoUris }
+                }
+                val allSelectedPinned = remember(selectedVideoUris, pinnedVideoUris) {
+                    selectedVideoUris.isNotEmpty() &&
+                        selectedVideoUris.all { it in pinnedVideoUris }
+                }
 
                 MultiSelectBatchActionBar(
                     selectedCount = selectedVideoUris.size,
@@ -2911,7 +3057,8 @@ private fun OnyxLiveResumeFabHost(
     viewModel: NocturneViewModel,
     resumeTarget: VideoItem,
     localCurrentEngineVideo: VideoItem?,
-    isInteractable: Boolean = true,
+    isInteractableState: State<Boolean>,
+    isMultiSelectHidden: Boolean,
     modifier: Modifier = Modifier
 ) {
     val currentEnginePosMs by viewModel.playerEngine.currentPositionMs.collectAsState()
@@ -2928,7 +3075,7 @@ private fun OnyxLiveResumeFabHost(
 
     OnyxFloatingResumeFab(
         progressFraction = liveProgress,
-        isInteractable = isInteractable,
+        isInteractable = isInteractableState.value && !isMultiSelectHidden,
         onClick = {
             // Point 4: Unified resume pipeline guarantees ExoPlayer always prepares & seeks cleanly
             viewModel.reopenActivePlayer()
@@ -4397,12 +4544,16 @@ internal fun OnyxHomeTabContent(
                                     val frontPrefetchH = 240
                                     val backPrefetchW = 240
                                     val backPrefetchH = 160
+                                    val warmPureGlassBleed = onyxTheme.isPureGlassActive
                                     withContext(Dispatchers.IO) {
                                         upcoming.forEach { folder ->
                                             val previews = folder.previewVideos
                                             previews.getOrNull(0)?.let { front ->
                                                 if (OnyxThumbnailLoader.getFromMemory(front, frontPrefetchW, frontPrefetchH, isVault = false) == null) {
                                                     OnyxThumbnailLoader.loadThumbnail(folderContext, front, frontPrefetchW, frontPrefetchH, isVault = false)
+                                                }
+                                                if (warmPureGlassBleed) {
+                                                    PocketColorBleedCache.warmForVideo(folderContext, front)
                                                 }
                                             }
                                             if (folder.videoCount >= 2) {
@@ -4734,12 +4885,16 @@ internal fun OnyxHomeTabContent(
                                         val frontH = if (isMiniFolio) 180 else 240
                                         val backW = if (isMiniFolio) 180 else 240
                                         val backH = if (isMiniFolio) 120 else 160
+                                        val warmPureGlassBleed = onyxTheme.isPureGlassActive
                                         withContext(Dispatchers.IO) {
                                             upcoming.forEach { folder ->
                                                 val previews = folder.previewVideos
                                                 previews.getOrNull(0)?.let { front ->
                                                     if (OnyxThumbnailLoader.getFromMemory(front, frontW, frontH, isVault = false) == null) {
                                                         OnyxThumbnailLoader.loadThumbnail(folderContext, front, frontW, frontH, isVault = false)
+                                                    }
+                                                    if (warmPureGlassBleed) {
+                                                        PocketColorBleedCache.warmForVideo(folderContext, front)
                                                     }
                                                 }
                                                 if (folder.videoCount >= 2) {
@@ -5078,12 +5233,16 @@ internal fun OnyxHomeTabContent(
                                         val frontPrefetchH = 240
                                         val backPrefetchW = 240
                                         val backPrefetchH = 160
+                                        val warmPureGlassBleed = onyxTheme.isPureGlassActive
                                         withContext(Dispatchers.IO) {
                                             upcoming.forEach { folder ->
                                                 val previews = folder.previewVideos
                                                 previews.getOrNull(0)?.let { front ->
                                                     if (OnyxThumbnailLoader.getFromMemory(front, frontPrefetchW, frontPrefetchH, isVault = false) == null) {
                                                         OnyxThumbnailLoader.loadThumbnail(folderContext, front, frontPrefetchW, frontPrefetchH, isVault = false)
+                                                    }
+                                                    if (warmPureGlassBleed) {
+                                                        PocketColorBleedCache.warmForVideo(folderContext, front)
                                                     }
                                                 }
                                                 if (folder.videoCount >= 2) {
@@ -5239,11 +5398,15 @@ internal fun OnyxHomeTabContent(
                                     if (lastFolderIdx >= 0 && lastFolderIdx + 1 < currentFolders.size) {
                                         val endIdx = (lastFolderIdx + 4).coerceAtMost(currentFolders.lastIndex)
                                         val upcoming = currentFolders.subList(lastFolderIdx + 1, endIdx + 1).toList()
+                                        val warmPureGlassBleed = onyxTheme.isPureGlassActive
                                         withContext(Dispatchers.IO) {
                                             upcoming.forEach { folder ->
                                                 folder.latestVideo?.let { front ->
                                                     if (OnyxThumbnailLoader.getFromMemory(front, 320, 240, isVault = false) == null) {
                                                         OnyxThumbnailLoader.loadThumbnail(folderContext, front, 320, 240, isVault = false)
+                                                    }
+                                                    if (warmPureGlassBleed) {
+                                                        PocketColorBleedCache.warmForVideo(folderContext, front)
                                                     }
                                                 }
                                             }

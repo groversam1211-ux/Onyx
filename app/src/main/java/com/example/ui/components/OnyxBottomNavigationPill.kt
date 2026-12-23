@@ -91,6 +91,7 @@ fun OnyxBottomNavigationPill(
     maxWidthPercent: Int = 100,
     buttonSpacingDp: Int = 8,
     isInteractable: Boolean = true,
+    blurEnabled: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val onyxTheme = LocalOnyxThemeState.current
@@ -107,10 +108,11 @@ fun OnyxBottomNavigationPill(
     val innerItemHeight = rawInnerHeightDp.coerceIn(38.dp, (pillHeight - 8.dp).coerceAtLeast(38.dp))
     val outerCornerRadius = pillHeight / 2
     val innerCornerRadius = innerItemHeight / 2
-    val navBarShape = RoundedCornerShape(outerCornerRadius)
-    val innerPillShape = RoundedCornerShape(innerCornerRadius)
-    val safeTabs = remember(tabs) {
-        BottomTab.sanitizeTabs(tabs.map { it.name })
+    val navBarShape = remember(outerCornerRadius) { RoundedCornerShape(outerCornerRadius) }
+    val innerPillShape = remember(innerCornerRadius) { RoundedCornerShape(innerCornerRadius) }
+    val tabNames = remember(tabs) { tabs.map { it.name } }
+    val safeTabs = remember(tabNames) {
+        BottomTab.sanitizeTabs(tabNames)
     }
     val tabCount = safeTabs.size.coerceIn(BottomTab.MIN_ACTIVE_TABS, BottomTab.MAX_ACTIVE_TABS)
     val selectedTabIndex = safeTabs.indexOf(activeTab).coerceIn(0, tabCount - 1)
@@ -149,6 +151,7 @@ fun OnyxBottomNavigationPill(
                 shape = navBarShape,
                 theme = onyxTheme,
                 useLiveBackdropBlur = !isPreview,
+                blurEnabled = blurEnabled,
                 isDock = true
             )
             .padding(horizontal = if (isDenseFiveTabLayout) 6.dp else 8.dp)
