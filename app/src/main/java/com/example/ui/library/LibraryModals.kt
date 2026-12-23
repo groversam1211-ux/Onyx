@@ -2382,7 +2382,17 @@ fun VideoFileInfoDialog(
             DetailLine("Title", video.title)
             DetailLine("Folder", video.bucketName)
             DetailLine("Resolution", "${video.width} × ${video.height} (${video.resolutionBadge})")
-            DetailLine("Frame Rate", "${video.frameRate.roundToInt()} fps")
+            val fpsLabel = if (video.frameRate in 1f..240f) {
+                val rounded = video.frameRate.roundToInt()
+                if (kotlin.math.abs(video.frameRate - rounded) < 0.05f) {
+                    "$rounded fps"
+                } else {
+                    String.format(java.util.Locale.US, "%.2f fps", video.frameRate)
+                }
+            } else {
+                "—"
+            }
+            DetailLine("Frame Rate", fpsLabel)
             DetailLine("Duration", formatDuration(video.durationMs))
             DetailLine("Resume Point", formatDuration(video.lastPositionMs))
             DetailLine("Status", video.watchStatus.label)

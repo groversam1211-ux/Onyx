@@ -20,8 +20,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -33,7 +31,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.CenterDoubleTapAction
-import com.example.model.GestureBarSize
 import com.example.model.GestureCustomizationConfig
 import com.example.model.HorizontalScrubSensitivity
 import com.example.model.HudAutoHideDelay
@@ -47,7 +44,6 @@ import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalOnyxThemeState
 import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.contrastContentColor
-import kotlin.math.roundToInt
 
 @Composable
 fun ControlsAndGesturesRightDrawer(
@@ -323,67 +319,13 @@ fun GestureCustomizationContent(
         }
 
         Spacer(modifier = Modifier.height(10.dp))
-        Text("Volume & Brightness Bar Size", fontFamily = InterFontFamily, fontSize = 12.sp, color = subLabelColor)
-        Spacer(modifier = Modifier.height(6.dp))
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("hub_gesture_bar_size")
-        ) {
-            GestureBarSize.entries.forEach { barSize ->
-                val active = config.gestureBarSize == barSize
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(pillBg(active))
-                        .border(1.dp, pillBorder(active), RoundedCornerShape(10.dp))
-                        .clickable { onUpdateConfig { it.copy(gestureBarSize = barSize) } }
-                        .padding(vertical = 8.dp)
-                        .testTag("hub_gesture_bar_size_${barSize.name.lowercase()}")
-                ) {
-                    Text(
-                        text = barSize.label,
-                        fontFamily = SpaceGroteskFontFamily,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = pillText(active),
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-        Row(
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Swipe Sensitivity", fontFamily = InterFontFamily, fontSize = 12.sp, color = subLabelColor)
-            Text(
-                text = "${config.swipeSensitivityPercent}%",
-                fontFamily = JetBrainsMonoFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 12.sp,
-                color = accentColor
-            )
-        }
-        Slider(
-            value = config.swipeSensitivityPercent.toFloat(),
-            onValueChange = { s -> onUpdateConfig { it.copy(swipeSensitivityPercent = s.roundToInt()) } },
-            valueRange = 50f..200f,
-            colors = SliderDefaults.colors(
-                thumbColor = accentColor,
-                activeTrackColor = accentColor,
-                inactiveTrackColor = onyxTheme.secondaryTextColor.copy(alpha = 0.28f)
-            )
+        Text("Horizontal Swipe Range", fontFamily = InterFontFamily, fontSize = 12.sp, color = subLabelColor)
+        Text(
+            "Full-screen swipe seconds (scaled by Gesture Sensitivity slider)",
+            fontFamily = InterFontFamily,
+            fontSize = 10.sp,
+            color = subLabelColor.copy(alpha = 0.78f)
         )
-
-        Text("Horizontal Scrubbing Sensitivity", fontFamily = InterFontFamily, fontSize = 12.sp, color = subLabelColor)
         Spacer(modifier = Modifier.height(6.dp))
         Row(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -466,8 +408,8 @@ fun GestureCustomizationContent(
 
     HorizontalDivider(color = sectionHairlineColor, thickness = 0.5.dp)
 
-    // 4. HUD & LOCK PREFERENCES
-    SectionTitle("4. HUD & LOCK PREFERENCES")
+    // 4. HUD PREFERENCES
+    SectionTitle("4. HUD PREFERENCES")
     Column(modifier = Modifier.fillMaxWidth()) {
         Text("HUD Auto-Hide Delay", fontFamily = InterFontFamily, fontSize = 12.sp, color = subLabelColor)
         Spacer(modifier = Modifier.height(6.dp))
@@ -497,13 +439,6 @@ fun GestureCustomizationContent(
                 }
             }
         }
-
-        Spacer(modifier = Modifier.height(8.dp))
-        ToggleSettingRow(
-            label = "Double-Tap Back Button to Exit Player",
-            checked = config.doubleTapBackToExit,
-            onCheckedChange = { v -> onUpdateConfig { it.copy(doubleTapBackToExit = v) } }
-        )
     }
 }
 

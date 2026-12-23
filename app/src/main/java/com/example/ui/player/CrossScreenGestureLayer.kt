@@ -711,8 +711,10 @@ fun CrossScreenGestureLayer(
                                 GestureState.HORIZONTAL_SEEK -> {
                                     change.consume()
                                     val safeDur = durationState.coerceAtLeast(1_000L)
-                                    // Point 4 & Point 5: Base full-screen swipe = 180,000ms (3 minutes) * horizontalSeekSensitivity
-                                    val effectiveSeekRangeMs = (180_000f * cfg.horizontalSeekSensitivity.coerceIn(0.5f, 2.5f)).toLong()
+                                    // Base full-screen swipe range driven by Horizontal Swipe Range (Fine 45s / Balanced 90s / Fast 180s)
+                                    // scaled by the fine-tune Horizontal Swipe Seek Sensitivity multiplier (0.5x .. 2.5x).
+                                    val baseSwipeRangeMs = cfg.horizontalScrubSensitivity.fullSwipeDurationMs.toFloat()
+                                    val effectiveSeekRangeMs = (baseSwipeRangeMs * cfg.horizontalSeekSensitivity.coerceIn(0.5f, 2.5f)).toLong()
                                     val msPerPixel = effectiveSeekRangeMs.toFloat() / screenW
                                     scrubPositionFloat = (scrubPositionFloat + delta.x * msPerPixel).coerceIn(0f, safeDur.toFloat())
                                     val clampedTarget = scrubPositionFloat.toLong().coerceIn(0L, safeDur)

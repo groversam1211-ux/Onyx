@@ -452,7 +452,68 @@ class NocturneViewModel @JvmOverloads constructor(
                 refreshSavedMetadataOnItems()
             }
         },
-        eagerInitExoPlayer = !isExternalPlayerOnly
+        eagerInitExoPlayer = !isExternalPlayerOnly,
+        onMetadataHealed = { healedVideo, resolvedDurationMs, resolvedFps ->
+            if (!isExternalPlayerOnly) {
+                viewModelScope.launch(Dispatchers.IO) {
+                    val path = healedVideo.path
+                    if (path.isNotBlank()) {
+                        val file = runCatching { File(path) }.getOrNull()
+                        val diskSize = file?.takeIf { it.exists() && it.isFile }?.length()
+                            ?: healedVideo.sizeBytes
+                        val diskModMs = file?.takeIf { it.exists() && it.isFile }?.lastModified()
+                            ?: (healedVideo.dateModifiedSec * 1000L)
+                        if (diskSize > 0L) {
+                            OnyxVideoMetadataCache.ensureLoaded(application)
+                            OnyxVideoMetadataCache.put(
+                                context = application,
+                                path = path,
+                                sizeBytes = diskSize,
+                                lastModifiedMs = diskModMs,
+                                meta = com.example.data.CachedVideoMeta(
+                                    durationMs = resolvedDurationMs,
+                                    width = healedVideo.width,
+                                    height = healedVideo.height,
+                                    frameRate = resolvedFps
+                                )
+                            )
+                        }
+                    }
+                    withContext(Dispatchers.Main.immediate) {
+                        val targetUri = healedVideo.uri
+                        fun patch(list: List<VideoItem>): List<VideoItem> {
+                            var changed = false
+                            val next = list.map { item ->
+                                if (item.uri == targetUri || (path.isNotBlank() && item.path == path)) {
+                                    if (item.durationMs != resolvedDurationMs || item.frameRate != resolvedFps) {
+                                        changed = true
+                                        item.copy(durationMs = resolvedDurationMs, frameRate = resolvedFps)
+                                    } else item
+                                } else item
+                            }
+                            return if (changed) next else list
+                        }
+                        val n = patch(_normalVideosFlow.value)
+                        val h = patch(_hiddenVideosFlow.value)
+                        val sr = patch(_supplementRegularVideosFlow.value)
+                        val sh = patch(_supplementHiddenVideosFlow.value)
+                        val v = patch(_vaultVideos.value)
+                        val publicChanged = n !== _normalVideosFlow.value ||
+                            h !== _hiddenVideosFlow.value ||
+                            sr !== _supplementRegularVideosFlow.value ||
+                            sh !== _supplementHiddenVideosFlow.value
+                        if (n !== _normalVideosFlow.value) _normalVideosFlow.value = n
+                        if (h !== _hiddenVideosFlow.value) _hiddenVideosFlow.value = h
+                        if (sr !== _supplementRegularVideosFlow.value) _supplementRegularVideosFlow.value = sr
+                        if (sh !== _supplementHiddenVideosFlow.value) _supplementHiddenVideosFlow.value = sh
+                        if (v !== _vaultVideos.value) _vaultVideos.value = v
+                        if (publicChanged) {
+                            refreshSavedMetadataOnItems()
+                        }
+                    }
+                }
+            }
+        }
     )
 
     private val _hasStoragePermission = MutableStateFlow(

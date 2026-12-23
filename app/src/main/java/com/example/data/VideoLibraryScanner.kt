@@ -5,6 +5,8 @@ import android.content.ContentUris
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.media.MediaScannerConnection
 import android.net.Uri
@@ -40,6 +42,8 @@ import com.example.model.SortOrder
 import com.example.model.VideoFolder
 import com.example.model.VideoItem
 import com.example.model.normalizeFolderPath
+import com.example.player.OnyxMp4BoxProber
+import java.util.Arrays
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -260,6 +264,7 @@ class VideoLibraryScanner(
         val enabledExts = globalSettings.enabledFileExtensions
         val deletedUris = prefs.deletedVideoUris
         val vaultHiddenUris = prefs.vaultHiddenUris
+        OnyxVideoMetadataCache.ensureLoaded(context)
         val savedProgressMap = prefs.getAllSavedProgressMap()
         val customTitlesMap = prefs.getCustomVideoTitlesSnapshot()
         val hasCustomTitles = customTitlesMap.isNotEmpty()
@@ -358,6 +363,14 @@ class VideoLibraryScanner(
                     val height = cursor.getInt(heightCol).takeIf { it > 0 } ?: 1080
                     val mime = cursor.getString(mimeCol) ?: "video/mp4"
 
+                    val cachedHeal = OnyxVideoMetadataCache.getLatestByPathAndSize(path, sizeBytes)
+                    val healedDurMs = when {
+                        cachedHeal != null && cachedHeal.durationMs > durationMs + 5_000L -> cachedHeal.durationMs
+                        durationMs <= 0L && cachedHeal != null && cachedHeal.durationMs > 0L -> cachedHeal.durationMs
+                        else -> durationMs
+                    }
+                    val healedFps = cachedHeal?.frameRate?.takeIf { it in 1f..240f } ?: 0f
+
                     val saved = savedProgressMap[uriString]
                     results.add(
                         VideoItem(
@@ -365,13 +378,13 @@ class VideoLibraryScanner(
                             uri = uri,
                             title = title,
                             displayName = displayName,
-                            durationMs = durationMs,
+                            durationMs = healedDurMs,
                             sizeBytes = sizeBytes,
                             dateAddedSec = modSec,
                             dateModifiedSec = modSec,
                             width = width,
                             height = height,
-                            frameRate = 60f,
+                            frameRate = healedFps,
                             bucketId = bucketId,
                             bucketName = bucketName,
                             path = path,
@@ -520,7 +533,7 @@ class VideoLibraryScanner(
             val resolvedHeight = entry.height.takeIf { it > 0 }
                 ?: cachedMeta?.height?.takeIf { it > 0 }
                 ?: 0
-            val resolvedFps = cachedMeta?.frameRate ?: 60f
+            val resolvedFps = cachedMeta?.frameRate?.takeIf { it in 1f..240f } ?: 0f
 
             if (entry.isHeaderLocked && effectivePath.isNotBlank()) {
                 val vaultId = entry.id.ifBlank { File(effectivePath).nameWithoutExtension }
@@ -630,14 +643,15 @@ class VideoLibraryScanner(
         val nextDuration = meta.durationMs.takeIf { it > 0L } ?: video.durationMs
         val nextWidth = meta.width.takeIf { it > 0 } ?: video.width
         val nextHeight = meta.height.takeIf { it > 0 } ?: video.height
-        if (nextDuration == video.durationMs && nextWidth == video.width && nextHeight == video.height) {
+        val nextFps = meta.frameRate.takeIf { it in 1f..240f } ?: video.frameRate
+        if (nextDuration == video.durationMs && nextWidth == video.width && nextHeight == video.height && nextFps == video.frameRate) {
             return@withContext null
         }
         video.copy(
             durationMs = nextDuration,
             width = nextWidth,
             height = nextHeight,
-            frameRate = meta.frameRate.takeIf { it > 0f } ?: video.frameRate
+            frameRate = nextFps
         )
     }
 
@@ -1596,9 +1610,9 @@ class VideoLibraryScanner(
             ?: cachedHidden?.height?.takeIf { it > 0 }
             ?: probed?.height?.takeIf { it > 0 }
             ?: 0
-        val frameRate = cachedPersistent?.frameRate?.takeIf { it > 0f }
-            ?: probed?.frameRate?.takeIf { it > 0f }
-            ?: 60f
+        val frameRate = cachedPersistent?.frameRate?.takeIf { it in 1f..240f }
+            ?: probed?.frameRate?.takeIf { it in 1f..240f }
+            ?: 0f
 
         return VideoItem(
             id = stableId,
@@ -1636,7 +1650,9 @@ class VideoLibraryScanner(
         OnyxVideoMetadataCache.ensureLoaded(context)
         val persistent = OnyxVideoMetadataCache.get(canonical, sizeBytes, lastModifiedMs)
             ?: OnyxVideoMetadataCache.get(file.absolutePath, sizeBytes, lastModifiedMs)
-        val meta = if (persistent != null && persistent.durationMs > 0L && persistent.width > 0 && persistent.height > 0) {
+        val ext = file.extension.lowercase(Locale.US)
+        val cachedAnomalousMp4 = persistent != null && isAnomalousMp4Duration(ext, sizeBytes, persistent.durationMs)
+        val meta = if (persistent != null && !cachedAnomalousMp4 && persistent.durationMs > 0L && persistent.width > 0 && persistent.height > 0) {
             ProbedVideoMeta(
                 sizeBytes = sizeBytes,
                 lastModifiedMs = lastModifiedMs,
@@ -2300,8 +2316,12 @@ class VideoLibraryScanner(
             it.sizeBytes == candidate.sizeBytes && it.lastModifiedMs == candidate.lastModifiedMs
         }
 
+        val cachedAnomalousMp4 = cachedPersistent != null &&
+            isAnomalousMp4Duration(candidate.ext, candidate.sizeBytes, cachedPersistent.durationMs)
         val resolvedMeta = when {
-            cachedPersistent != null && isPlayableProbedMetadata(cachedPersistent.durationMs, cachedPersistent.width, cachedPersistent.height) -> {
+            cachedPersistent != null &&
+                !cachedAnomalousMp4 &&
+                isPlayableProbedMetadata(cachedPersistent.durationMs, cachedPersistent.width, cachedPersistent.height) -> {
                 ProbedVideoMeta(
                     sizeBytes = candidate.sizeBytes,
                     lastModifiedMs = candidate.lastModifiedMs,
@@ -2359,7 +2379,7 @@ class VideoLibraryScanner(
         val stableId = -((fnv1a64("sup:${candidate.canonicalFile}") and Long.MAX_VALUE).coerceAtLeast(1L))
         val width = resolvedMeta.width.takeIf { it > 0 } ?: 1920
         val height = resolvedMeta.height.takeIf { it > 0 } ?: 1080
-        val frameRate = resolvedMeta.frameRate.takeIf { it > 0f } ?: 60f
+        val frameRate = resolvedMeta.frameRate.takeIf { it in 1f..240f } ?: 0f
 
         val video = VideoItem(
             id = stableId,
@@ -2403,9 +2423,9 @@ class VideoLibraryScanner(
         val (width, height) = if (rotation == 90 || rotation == 270) rawH to rawW else rawW to rawH
         val fps = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CAPTURE_FRAMERATE)
-                ?.toFloatOrNull()?.takeIf { it in 1f..240f } ?: 60f
+                ?.toFloatOrNull()?.takeIf { it in 1f..240f } ?: 0f
         } else {
-            60f
+            0f
         }
         return ProbedVideoMeta(
             sizeBytes = sizeBytes,
@@ -2417,6 +2437,64 @@ class VideoLibraryScanner(
         )
     }
 
+    private fun isAnomalousMp4Duration(ext: String, sizeBytes: Long, durationMs: Long): Boolean {
+        val norm = ext.lowercase(Locale.US)
+        if (norm != "mp4" && norm != "m4v" && norm != "mov") return false
+        return durationMs <= 0L || (sizeBytes > 50L * 1024L * 1024L && durationMs < 120_000L)
+    }
+
+    private fun probeMissingFpsViaMediaExtractor(file: File): Float {
+        val extractor = MediaExtractor()
+        return try {
+            extractor.setDataSource(file.absolutePath)
+            var videoTrack = -1
+            var format: MediaFormat? = null
+            for (i in 0 until extractor.trackCount) {
+                val f = extractor.getTrackFormat(i)
+                val mime = f.getString(MediaFormat.KEY_MIME) ?: continue
+                if (mime.startsWith("video/")) {
+                    videoTrack = i
+                    format = f
+                    break
+                }
+            }
+            if (videoTrack < 0 || format == null) return 0f
+            if (format.containsKey(MediaFormat.KEY_FRAME_RATE)) {
+                val fps = runCatching { format.getInteger(MediaFormat.KEY_FRAME_RATE).toFloat() }
+                    .getOrElse { runCatching { format.getFloat(MediaFormat.KEY_FRAME_RATE) }.getOrDefault(0f) }
+                if (fps in 1f..240f) return fps
+            }
+            extractor.selectTrack(videoTrack)
+            val timestamps = LongArray(11)
+            var count = 0
+            while (count < timestamps.size) {
+                val t = extractor.sampleTime
+                if (t < 0L) break
+                timestamps[count++] = t
+                if (!extractor.advance()) break
+            }
+            if (count < 3) return 0f
+            val deltas = LongArray(count - 1)
+            var valid = 0
+            for (i in 0 until count - 1) {
+                val d = timestamps[i + 1] - timestamps[i]
+                if (d in 4_000L..1_000_000L) {
+                    deltas[valid++] = d
+                }
+            }
+            if (valid < 2) return 0f
+            Arrays.sort(deltas, 0, valid)
+            val medianUs = deltas[valid / 2]
+            if (medianUs <= 0L) return 0f
+            val fps = (1_000_000.0 / medianUs.toDouble()).toFloat()
+            if (fps in 1f..240f) fps else 0f
+        } catch (_: Throwable) {
+            0f
+        } finally {
+            runCatching { extractor.release() }
+        }
+    }
+
     private fun probeVideoMetadata(
         file: File,
         sizeBytes: Long,
@@ -2424,7 +2502,7 @@ class VideoLibraryScanner(
     ): ProbedVideoMeta? {
         val retriever = MediaMetadataRetriever()
         var fis: FileInputStream? = null
-        return try {
+        val baseMeta = try {
             var sourceSet = try {
                 val stream = FileInputStream(file)
                 fis = stream
@@ -2446,8 +2524,7 @@ class VideoLibraryScanner(
                     false
                 }
             }
-            if (!sourceSet) return null
-            extractMetadataFromRetriever(retriever, sizeBytes, lastModifiedMs)
+            if (!sourceSet) null else extractMetadataFromRetriever(retriever, sizeBytes, lastModifiedMs)
         } catch (_: Throwable) {
             null
         } finally {
@@ -2459,6 +2536,33 @@ class VideoLibraryScanner(
                 retriever.release()
             } catch (_: Throwable) {
             }
+        } ?: return null
+
+        val ext = file.extension.lowercase(Locale.US)
+        val isMp4Family = ext == "mp4" || ext == "m4v" || ext == "mov"
+        var resolvedDurationMs = baseMeta.durationMs
+        var resolvedFps = baseMeta.frameRate
+        val anomalousMp4 = isAnomalousMp4Duration(ext, sizeBytes, resolvedDurationMs)
+
+        if (isMp4Family && (anomalousMp4 || resolvedFps <= 0f)) {
+            val mp4Probe = runCatching { OnyxMp4BoxProber.probe(file) }.getOrNull()
+            if (mp4Probe != null) {
+                if (anomalousMp4 && mp4Probe.realDurationMs > resolvedDurationMs) {
+                    resolvedDurationMs = mp4Probe.realDurationMs
+                }
+                if (resolvedFps <= 0f && mp4Probe.realFps in 1f..240f) {
+                    resolvedFps = mp4Probe.realFps
+                }
+            }
+        }
+        if (resolvedFps <= 0f) {
+            resolvedFps = probeMissingFpsViaMediaExtractor(file)
+        }
+
+        return if (resolvedDurationMs != baseMeta.durationMs || resolvedFps != baseMeta.frameRate) {
+            baseMeta.copy(durationMs = resolvedDurationMs, frameRate = resolvedFps)
+        } else {
+            baseMeta
         }
     }
 
@@ -2854,7 +2958,7 @@ class VideoLibraryScanner(
                 durationMs = durationMs,
                 width = width,
                 height = height,
-                frameRate = 60f,
+                frameRate = 0f,
                 sizeBytes = sizeBytes,
                 addedSec = nowSec
             )
@@ -2870,7 +2974,7 @@ class VideoLibraryScanner(
                 dateModifiedSec = nowSec,
                 width = width,
                 height = height,
-                frameRate = 60f,
+                frameRate = 0f,
                 bucketId = folderName.lowercase().replace(" ", "_"),
                 bucketName = folderName,
                 path = uri.toString(),

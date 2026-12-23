@@ -9944,14 +9944,13 @@ private fun LiveDecoderTelemetryHud(
             color = NocturneEmerald
         )
         Spacer(modifier = Modifier.height(3.dp))
+        val fpsDisplay = if (telemetry.fps > 0f) {
+            String.format(Locale.US, "%.1f", telemetry.fps)
+        } else {
+            "—"
+        }
         Text(
-            text = String.format(
-                Locale.US,
-                "FPS: %.1f | Drops: %d | Res: %s",
-                telemetry.fps,
-                telemetry.droppedFrames,
-                resolutionBadge
-            ),
+            text = "FPS: $fpsDisplay | Drops: ${telemetry.droppedFrames} | Res: $resolutionBadge",
             fontFamily = JetBrainsMonoFontFamily,
             fontSize = 10.sp,
             color = TextPrimary

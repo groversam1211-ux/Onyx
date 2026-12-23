@@ -1310,7 +1310,7 @@ enum class LibrarySubScreen {
 
 @Immutable
 data class LiveDecoderTelemetry(
-    val fps: Float = 60f,
+    val fps: Float = 0f,
     val droppedFrames: Int = 0,
     val videoCodecName: String = "c2.qti.avc.decoder (HW+)",
     val audioCodecName: String = "c2.android.aac.decoder",

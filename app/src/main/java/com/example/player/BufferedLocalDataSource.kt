@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSourceException
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
 import java.io.EOFException
@@ -45,6 +46,22 @@ class BufferedLocalDataSource(
     private var upstreamEof: Boolean = false
     private var useLocalBuffer: Boolean = false
 
+    private fun isEofOrOutOfRange(error: Throwable): Boolean {
+        var cur: Throwable? = error
+        var depth = 0
+        while (cur != null && depth < 16) {
+            if (cur is EOFException) return true
+            if (cur is DataSourceException && cur.reason == DataSourceException.POSITION_OUT_OF_RANGE) {
+                return true
+            }
+            val next = cur.cause
+            if (next === cur) break
+            cur = next
+            depth++
+        }
+        return false
+    }
+
     override fun addTransferListener(transferListener: TransferListener) {
         delegate.addTransferListener(transferListener)
     }
@@ -64,9 +81,13 @@ class BufferedLocalDataSource(
                 upstreamEof = true
             }
             bytesRemaining
-        } catch (_: EOFException) {
-            upstreamEof = true
-            0L
+        } catch (e: Exception) {
+            if (isEofOrOutOfRange(e)) {
+                upstreamEof = true
+                0L
+            } else {
+                throw e
+            }
         }
     }
 
@@ -99,11 +120,14 @@ class BufferedLocalDataSource(
         if (length >= buffer.size) {
             val bytesRead = try {
                 delegate.read(target, offset, length)
-            } catch (_: EOFException) {
-                upstreamEof = true
-                return C.RESULT_END_OF_INPUT
+            } catch (e: Exception) {
+                if (isEofOrOutOfRange(e)) {
+                    upstreamEof = true
+                    return C.RESULT_END_OF_INPUT
+                }
+                throw e
             }
-            if (bytesRead == C.RESULT_END_OF_INPUT) {
+            if (bytesRead == C.RESULT_END_OF_INPUT || bytesRead == 0) {
                 upstreamEof = true
                 return C.RESULT_END_OF_INPUT
             }
@@ -113,16 +137,20 @@ class BufferedLocalDataSource(
         // 3. Small Read Refill (1–8 byte EBML reads satisfied from one 64 KB upstream read)
         val filled = try {
             delegate.read(buffer, 0, buffer.size)
-        } catch (_: EOFException) {
+        } catch (e: Exception) {
+            if (isEofOrOutOfRange(e)) {
+                upstreamEof = true
+                return C.RESULT_END_OF_INPUT
+            }
+            throw e
+        }
+        if (filled == C.RESULT_END_OF_INPUT || filled == 0) {
             upstreamEof = true
             return C.RESULT_END_OF_INPUT
         }
-        if (filled == C.RESULT_END_OF_INPUT) {
+        if (filled < 0) {
             upstreamEof = true
             return C.RESULT_END_OF_INPUT
-        }
-        if (filled <= 0) {
-            return filled
         }
         bufPos = 0
         bufLimit = filled

@@ -1,11 +1,8 @@
 package com.example.ui.player
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,19 +23,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,7 +44,6 @@ import com.example.ui.components.OnyxSwitch
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.SpaceGroteskFontFamily
 import kotlin.math.abs
-import kotlin.math.roundToInt
 
 /**
  * Borderless, airy Controls & Gestures drawer rendered directly over Onyx's shared transparent
@@ -246,16 +233,14 @@ fun OnyxControlsGesturesContent(
             }
 
             Spacer(modifier = Modifier.height(12.dp))
-            GesturesSensitivitySlider(
-                label = "Swipe Sensitivity",
-                percent = config.swipeSensitivityPercent,
-                onPercentChange = { nextPct ->
-                    onUpdateConfig { it.copy(swipeSensitivityPercent = nextPct) }
-                }
+            GesturesSubLabel("Horizontal Swipe Range")
+            Text(
+                text = "Full-screen swipe seconds (scaled by fine-tune slider)",
+                fontFamily = SpaceGroteskFontFamily,
+                fontSize = 10.5.sp,
+                color = Color.White.copy(alpha = 0.54f),
+                modifier = Modifier.padding(bottom = 6.dp)
             )
-
-            Spacer(modifier = Modifier.height(10.dp))
-            GesturesSubLabel("Horizontal Scrubbing Sensitivity")
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -449,128 +434,5 @@ private fun GesturesToggleRow(
             checked = checked,
             onCheckedChange = onCheckedChange
         )
-    }
-}
-
-@Composable
-private fun GesturesSensitivitySlider(
-    label: String,
-    percent: Int,
-    onPercentChange: (Int) -> Unit
-) {
-    val density = LocalDensity.current
-    val onChange by rememberUpdatedState(onPercentChange)
-    var isDragging by remember { mutableStateOf(false) }
-
-    val thumbRadiusPx = with(density) { 6.5.dp.toPx() }
-    val endInsetPx = with(density) { 8.dp.toPx() }
-    val clampedPercent = percent.coerceIn(50, 200)
-    val fraction = (clampedPercent - 50f) / 150f
-
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 2.dp)
-        ) {
-            Text(
-                text = label,
-                fontFamily = SpaceGroteskFontFamily,
-                fontWeight = FontWeight.Medium,
-                fontSize = 12.sp,
-                color = Color.White.copy(alpha = 0.72f)
-            )
-            Text(
-                text = "${clampedPercent}%",
-                fontFamily = JetBrainsMonoFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 12.sp,
-                color = Color.White
-            )
-        }
-
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(26.dp)
-                .pointerInput(label) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        down.consume()
-                        isDragging = true
-
-                        fun xToPercent(x: Float): Int {
-                            val left = endInsetPx
-                            val right = (size.width.toFloat() - endInsetPx).coerceAtLeast(left + 1f)
-                            val frac = ((x - left) / (right - left)).coerceIn(0f, 1f)
-                            return (50f + frac * 150f).roundToInt().coerceIn(50, 200)
-                        }
-
-                        onChange(xToPercent(down.position.x))
-
-                        try {
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull { it.id == down.id }
-                                if (change == null || !change.pressed) {
-                                    change?.consume()
-                                    break
-                                }
-                                change.consume()
-                                onChange(xToPercent(change.position.x))
-                            }
-                        } finally {
-                            isDragging = false
-                        }
-                    }
-                }
-        ) {
-            val centerY = size.height * 0.5f
-            val trackLeft = endInsetPx
-            val trackRight = (size.width - endInsetPx).coerceAtLeast(trackLeft + 1f)
-            val thumbX = trackLeft + fraction * (trackRight - trackLeft)
-            val railStroke = 3.5.dp.toPx()
-
-            drawLine(
-                color = Color.White.copy(alpha = 0.22f),
-                start = Offset(trackLeft, centerY),
-                end = Offset(trackRight, centerY),
-                strokeWidth = railStroke,
-                cap = StrokeCap.Round
-            )
-
-            if (thumbX - trackLeft > 0.5f) {
-                drawLine(
-                    color = Color.White,
-                    start = Offset(trackLeft, centerY),
-                    end = Offset(thumbX, centerY),
-                    strokeWidth = railStroke,
-                    cap = StrokeCap.Round
-                )
-            }
-
-            val activeThumbRadius = if (isDragging) thumbRadiusPx * 1.18f else thumbRadiusPx
-            if (isDragging) {
-                drawCircle(
-                    color = Color.White.copy(alpha = 0.22f),
-                    radius = activeThumbRadius + 4.dp.toPx(),
-                    center = Offset(thumbX, centerY)
-                )
-            }
-
-            drawCircle(
-                color = Color.Black.copy(alpha = 0.35f),
-                radius = activeThumbRadius + 1.dp.toPx(),
-                center = Offset(thumbX, centerY)
-            )
-
-            drawCircle(
-                color = Color.White,
-                radius = activeThumbRadius,
-                center = Offset(thumbX, centerY)
-            )
-        }
     }
 }

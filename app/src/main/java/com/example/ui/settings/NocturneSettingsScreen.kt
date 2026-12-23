@@ -3338,17 +3338,6 @@ private fun PlayerSettingsSubScreen(
                     testTag = "setting_show_lock_button"
                 )
                 SettingsCheckboxRow(
-                    title = "Remember Brightness Across Sessions",
-                    subtitle = "Persist custom player brightness level across app launches",
-                    checked = settings.rememberBrightnessAcrossSessions,
-                    accentColor = accentColor,
-                    isHighlighted = highlightedSettingId == "player_remember_brightness",
-                    onCheckedChange = { checked ->
-                        onUpdate { it.copy(rememberBrightnessAcrossSessions = checked) }
-                    },
-                    testTag = "setting_remember_brightness"
-                )
-                SettingsCheckboxRow(
                     title = "Seek Preview Card (Instant)",
                     subtitle = "Show instant floating frame preview while dragging and jump cleanly on release",
                     checked = settings.useSeekPreviewCard,

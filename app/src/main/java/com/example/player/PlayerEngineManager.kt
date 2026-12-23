@@ -3,6 +3,7 @@ package com.example.player
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
+import java.io.EOFException
 import java.io.File
 import android.media.AudioManager
 import android.media.MediaExtractor
@@ -36,6 +37,7 @@ import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSourceException
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DecoderCounters
@@ -64,6 +66,7 @@ import androidx.media3.exoplayer.text.TextOutput
 import androidx.media3.exoplayer.text.TextRenderer
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.upstream.DefaultAllocator
+import androidx.media3.exoplayer.video.VideoFrameMetadataListener
 import androidx.media3.exoplayer.video.VideoRendererEventListener
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ExtractorsFactory
@@ -930,7 +933,8 @@ class PlayerEngineManager(
     private val context: Context,
     private val prefs: NocturnePrefs,
     private val onProgressSaved: () -> Unit = {},
-    private val eagerInitExoPlayer: Boolean = true
+    private val eagerInitExoPlayer: Boolean = true,
+    private val onMetadataHealed: (video: VideoItem, resolvedDurationMs: Long, resolvedFps: Float) -> Unit = { _, _, _ -> }
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -966,6 +970,158 @@ class PlayerEngineManager(
     private var fallbackRetryCount: Int = 0
     private var extractionRetryStage: ExtractionRetryStage = ExtractionRetryStage.DEFAULT
     private var hasAttemptedPendingFileUriFallback: Boolean = false
+    private var lastRequestedSeekTargetMs: Long = -1L
+    private var hasAttemptedNearEofRecovery: Boolean = false
+    private var lastHealedMetadataKey: String? = null
+    @Volatile
+    private var probedContainerFps: Float = 0f
+    @Volatile
+    private var lastMeasuredVideoFps: Float = 0f
+    private val framePtsLock = Any()
+    private val framePtsRingUs = LongArray(12)
+    private val frameDeltaScratchUs = LongArray(11)
+    private var framePtsCount: Int = 0
+    private var lastFramePtsUs: Long = C.TIME_UNSET
+
+    private fun resetMeasuredFps() {
+        synchronized(framePtsLock) {
+            framePtsCount = 0
+            lastFramePtsUs = C.TIME_UNSET
+            lastMeasuredVideoFps = 0f
+        }
+    }
+
+    private fun resolveBestVideoFps(formatFps: Float): Float {
+        if (formatFps in 1f..240f) return formatFps
+        val probed = probedContainerFps
+        if (probed in 1f..240f) return probed
+        val measured = lastMeasuredVideoFps
+        if (measured in 1f..240f) return measured
+        val cached = _currentVideo.value?.frameRate ?: 0f
+        if (cached in 1f..240f && kotlin.math.abs(cached - 60f) > 0.05f) return cached
+        return 0f
+    }
+
+    private fun maybeHealCurrentVideoMetadata(resolvedDurationMs: Long, resolvedFps: Float) {
+        val current = _currentVideo.value ?: return
+        if (isNetworkSource(current, activeStreamQuality)) return
+        val validDur = resolvedDurationMs.takeIf { it > 0L } ?: 0L
+        val validFps = resolvedFps.takeIf { it in 1f..240f } ?: 0f
+
+        val durationImproved = validDur > 0L && kotlin.math.abs(validDur - current.durationMs) > 5_000L
+        val fpsImproved = validFps > 0f && (
+            current.frameRate <= 0f ||
+                (kotlin.math.abs(current.frameRate - 60f) < 0.05f && kotlin.math.abs(validFps - 60f) > 0.5f)
+            )
+        if (!durationImproved && !fpsImproved) return
+
+        val nextDur = if (durationImproved) validDur else current.durationMs
+        val nextFps = if (fpsImproved) validFps else current.frameRate
+        val healKey = "${current.uri}|$nextDur|${(nextFps * 100f).toInt()}"
+        if (lastHealedMetadataKey == healKey) return
+        lastHealedMetadataKey = healKey
+
+        _currentVideo.value = current.copy(durationMs = nextDur, frameRate = nextFps)
+        onMetadataHealed(current, nextDur, nextFps)
+    }
+
+    private fun isBenignNearEofIoError(error: PlaybackException): Boolean {
+        if (error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED ||
+            error.errorCode == PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE
+        ) {
+            return true
+        }
+        var cur: Throwable? = error.cause
+        var depth = 0
+        while (cur != null && depth < 16) {
+            if (cur is EOFException) return true
+            if (cur is DataSourceException && cur.reason == DataSourceException.POSITION_OUT_OF_RANGE) {
+                return true
+            }
+            val next = cur.cause
+            if (next === cur) break
+            cur = next
+            depth++
+        }
+        return false
+    }
+
+    private val videoFrameMetadataListener = VideoFrameMetadataListener { presentationTimeUs, _, format, _ ->
+        val fmtFps = format.frameRate
+        if (fmtFps in 1f..240f) {
+            if (lastMeasuredVideoFps != fmtFps) {
+                lastMeasuredVideoFps = fmtFps
+                scope.launch {
+                    _liveTelemetry.value = _liveTelemetry.value.copy(fps = fmtFps)
+                    maybeHealCurrentVideoMetadata(0L, fmtFps)
+                }
+            }
+            return@VideoFrameMetadataListener
+        }
+        var newlyResolvedFps = 0f
+        synchronized(framePtsLock) {
+            if (lastMeasuredVideoFps in 1f..240f && framePtsCount >= framePtsRingUs.size) {
+                return@VideoFrameMetadataListener
+            }
+            val prevPts = lastFramePtsUs
+            if (prevPts != C.TIME_UNSET && presentationTimeUs < prevPts) {
+                // Seek or loop discontinuity: restart measurement window
+                framePtsCount = 0
+                lastFramePtsUs = presentationTimeUs
+                return@VideoFrameMetadataListener
+            }
+            lastFramePtsUs = presentationTimeUs
+            if (prevPts == C.TIME_UNSET) return@VideoFrameMetadataListener
+            val delta = presentationTimeUs - prevPts
+            if (delta <= 0L || delta > 1_000_000L) return@VideoFrameMetadataListener
+
+            if (framePtsCount < framePtsRingUs.size) {
+                framePtsRingUs[framePtsCount++] = presentationTimeUs
+            }
+            if (framePtsCount >= 7) {
+                val deltaCount = framePtsCount - 1
+                var valid = 0
+                for (i in 0 until deltaCount) {
+                    val d = framePtsRingUs[i + 1] - framePtsRingUs[i]
+                    if (d in 4_000L..1_000_000L) {
+                        frameDeltaScratchUs[valid++] = d
+                    }
+                }
+                if (valid >= 6) {
+                    // Zero-allocation insertion sort (valid <= 11)
+                    for (i in 1 until valid) {
+                        val key = frameDeltaScratchUs[i]
+                        var j = i - 1
+                        while (j >= 0 && frameDeltaScratchUs[j] > key) {
+                            frameDeltaScratchUs[j + 1] = frameDeltaScratchUs[j]
+                            j--
+                        }
+                        frameDeltaScratchUs[j + 1] = key
+                    }
+                    val medianUs = frameDeltaScratchUs[valid / 2]
+                    if (medianUs > 0L) {
+                        val candidate = (1_000_000.0 / medianUs.toDouble()).toFloat()
+                        if (candidate in 1f..240f) {
+                            val prevMeasured = lastMeasuredVideoFps
+                            lastMeasuredVideoFps = candidate
+                            if (prevMeasured <= 0f || framePtsCount == framePtsRingUs.size) {
+                                newlyResolvedFps = candidate
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (newlyResolvedFps in 1f..240f) {
+            scope.launch {
+                val best = resolveBestVideoFps(0f)
+                if (best in 1f..240f) {
+                    _liveTelemetry.value = _liveTelemetry.value.copy(fps = best)
+                    maybeHealCurrentVideoMetadata(0L, best)
+                }
+            }
+        }
+    }
 
     // Synchronized Fallback Audio Engine for AC3 / EAC3 / DTS / TrueHD / external audio files
     private var externalAudioPlayer: MediaPlayer? = null
@@ -1684,6 +1840,7 @@ class PlayerEngineManager(
                 val dur = player.duration
                 if (dur != C.TIME_UNSET && dur > 0L) {
                     _durationMs.value = dur
+                    maybeHealCurrentVideoMetadata(resolvedDurationMs = dur, resolvedFps = 0f)
                 }
                 _currentPositionMs.value = player.currentPosition.coerceAtLeast(0L)
                 val hasVideo = player.currentTracks.containsType(C.TRACK_TYPE_VIDEO)
@@ -1768,6 +1925,7 @@ class PlayerEngineManager(
             updateCurrentVideoHdrState(_exoPlayerFlow.value)
             fallbackRetryCount = 0
             hasAttemptedCodecReclamationRecovery = false
+            hasAttemptedNearEofRecovery = false
             clearPlaybackError()
             _hasRenderedFirstFrame.value = true
             _firstFrameRenderedSignal.value = _firstFrameRenderedSignal.value + 1L
@@ -1841,6 +1999,34 @@ class PlayerEngineManager(
             }
             val livePos = _exoPlayerFlow.value?.currentPosition?.takeIf { it > 0L } ?: 0L
             val currentPos = maxOf(livePos, _currentPositionMs.value).coerceAtLeast(0L)
+
+            // Guard against spurious near-EOF IO_UNSPECIFIED / POSITION_OUT_OF_RANGE when scrubbing
+            // or seeking to the final moment (-00:00) of an otherwise healthy, already-loaded video.
+            val knownDurMs = maxOf(
+                _exoPlayerFlow.value?.duration?.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L,
+                _durationMs.value.coerceAtLeast(0L)
+            )
+            val probePosMs = maxOf(currentPos, lastRequestedSeekTargetMs.coerceAtLeast(0L))
+            val hasLoadedValidFile = knownDurMs > 5_000L && (_hasRenderedFirstFrame.value || currentPos > 1_000L)
+            if (!hasAttemptedNearEofRecovery &&
+                hasLoadedValidFile &&
+                probePosMs >= knownDurMs - 3_000L &&
+                isBenignNearEofIoError(error)
+            ) {
+                hasAttemptedNearEofRecovery = true
+                val recoveryPosMs = (knownDurMs - 1_000L).coerceAtLeast(0L)
+                val player = _exoPlayerFlow.value
+                if (player != null) {
+                    clearPlaybackError()
+                    _currentPositionMs.value = recoveryPosMs
+                    player.playWhenReady = false
+                    _playWhenReady.value = false
+                    player.seekTo(recoveryPosMs)
+                    player.prepare()
+                    updateEffectivePlayingState(player)
+                    return
+                }
+            }
 
             // Point 1D.3: If an adaptive MergingMediaSource throws onPlayerError, automatically fall back
             // to the backup muxed progressive MP4 or HLS manifest URL so playback starts smoothly.
@@ -2457,9 +2643,29 @@ class PlayerEngineManager(
         } else {
             baseFactory
         }
-        return SeekableMkvExtractorsFactory(
+        val fmp4AwareDelegate = SeekableFmp4ExtractorsFactory(
             context = context,
             delegate = resolvedDelegate,
+            onFmp4MetadataResolved = { uri, resolvedDurMs, resolvedFps ->
+                scope.launch {
+                    val active = _currentVideo.value ?: return@launch
+                    if (active.uri != uri && resolveFastLocalPlaybackUri(active) != uri) {
+                        return@launch
+                    }
+                    if (resolvedFps in 1f..240f) {
+                        probedContainerFps = resolvedFps
+                        _liveTelemetry.value = _liveTelemetry.value.copy(fps = resolvedFps)
+                    }
+                    if (resolvedDurMs > 0L && resolvedDurMs > _durationMs.value) {
+                        _durationMs.value = resolvedDurMs
+                    }
+                    maybeHealCurrentVideoMetadata(resolvedDurMs, resolvedFps)
+                }
+            }
+        )
+        return SeekableMkvExtractorsFactory(
+            context = context,
+            delegate = fmp4AwareDelegate,
             onPartialMkvSeekMapChanged = { handle ->
                 handlePartialMkvSeekMapChanged(handle)
             }
@@ -2663,6 +2869,7 @@ class PlayerEngineManager(
         assHandler?.init(player)
         player.addListener(playerListener)
         player.addAnalyticsListener(analyticsListener)
+        player.setVideoFrameMetadataListener(videoFrameMetadataListener)
         applyNativeSubtitleTimingToPlayer(player)
         lastAppliedPauseOnAudioFocusLoss = initialGlobalSettings.pauseOnAudioFocusLoss
         lastAppliedPreferredAudioLang = initialGlobalSettings.preferredAudioLanguage
@@ -3043,6 +3250,11 @@ class PlayerEngineManager(
         fallbackRetryCount = 0
         hasAutoFallenBackToSoftwareVideo = false
         hasAttemptedPendingFileUriFallback = false
+        lastRequestedSeekTargetMs = -1L
+        hasAttemptedNearEofRecovery = false
+        lastHealedMetadataKey = null
+        probedContainerFps = 0f
+        resetMeasuredFps()
         extractionRetryStage = initialExtractionRetryStageFor(video, streamQuality)
         parsedExternalSubtitles = emptyList()
         exoNativeCueText = null
@@ -3818,6 +4030,11 @@ class PlayerEngineManager(
         if (warmLoadedVideoUri != video.uri) {
             hasAutoFallenBackToSoftwareVideo = false
             hasAttemptedPendingFileUriFallback = false
+            lastRequestedSeekTargetMs = -1L
+            hasAttemptedNearEofRecovery = false
+            lastHealedMetadataKey = null
+            probedContainerFps = 0f
+            resetMeasuredFps()
             extractionRetryStage = initialExtractionRetryStageFor(video, activeStreamQuality)
             _chapters.value = emptyList()
         } else if (extractionRetryStage == ExtractionRetryStage.ERROR) {
@@ -5013,9 +5230,14 @@ class PlayerEngineManager(
     fun seekTo(positionMs: Long, preferPreviousSync: Boolean = false) {
         clearPendingInitialKeyframeResume()
         val dur = _durationMs.value
-        val bounded = if (dur > 0L) positionMs.coerceIn(0L, dur) else positionMs.coerceAtLeast(0L)
+        val safeMaxMs = if (dur > 1_000L) (dur - 250L).coerceAtLeast(0L) else dur.coerceAtLeast(0L)
+        val bounded = if (dur > 0L) positionMs.coerceIn(0L, safeMaxMs) else positionMs.coerceAtLeast(0L)
         val abActive = isAbLoopBoundsActive()
         val clamped = resolveEffectiveSeekTargetMs(bounded)
+        lastRequestedSeekTargetMs = clamped
+        if (dur > 5_000L && clamped < dur - 3_000L) {
+            hasAttemptedNearEofRecovery = false
+        }
         _currentPositionMs.value = clamped
         updateActiveSubtitleCue(clamped)
         pushCurrentAssVideoTime(positionMsOverride = clamped, forceImmediate = true)
@@ -5058,9 +5280,14 @@ class PlayerEngineManager(
     fun seekQuickSwipe(positionMs: Long, preferPreviousSync: Boolean = false) {
         clearPendingInitialKeyframeResume()
         val dur = _durationMs.value
-        val bounded = if (dur > 0L) positionMs.coerceIn(0L, dur) else positionMs.coerceAtLeast(0L)
+        val safeMaxMs = if (dur > 1_000L) (dur - 250L).coerceAtLeast(0L) else dur.coerceAtLeast(0L)
+        val bounded = if (dur > 0L) positionMs.coerceIn(0L, safeMaxMs) else positionMs.coerceAtLeast(0L)
         val abActive = isAbLoopBoundsActive()
         val clamped = resolveEffectiveSeekTargetMs(bounded)
+        lastRequestedSeekTargetMs = clamped
+        if (dur > 5_000L && clamped < dur - 3_000L) {
+            hasAttemptedNearEofRecovery = false
+        }
         _currentPositionMs.value = clamped
         updateActiveSubtitleCue(clamped)
         pushCurrentAssVideoTime(positionMsOverride = clamped, forceImmediate = true)
@@ -7008,7 +7235,7 @@ class PlayerEngineManager(
         val subList = mutableListOf<TrackItem>()
         var videoCodecLabel = "c2.qti.avc.decoder (${_activeDecoder.value.badge})"
         var audioCodecLabel = "c2.android.aac.decoder"
-        var detectedFps = 60f
+        var detectedFps = 0f
         var detectedBitrateKbps = 8450
 
         tracks.groups.forEachIndexed { groupIdx, group ->
@@ -7127,12 +7354,16 @@ class PlayerEngineManager(
             .map { it.item }
         _audioTracks.value = audioList
         _subtitleTracks.value = subList
+        val resolvedFps = resolveBestVideoFps(detectedFps)
         _liveTelemetry.value = _liveTelemetry.value.copy(
-            fps = detectedFps,
+            fps = resolvedFps,
             videoCodecName = activeVideoDecoderName?.let { "$it (${classifyVideoDecoderHwSwTag(it)})" } ?: videoCodecLabel,
             audioCodecName = activeAudioDecoderName ?: audioCodecLabel,
             videoBitrateKbps = detectedBitrateKbps
         )
+        if (resolvedFps in 1f..240f) {
+            maybeHealCurrentVideoMetadata(0L, resolvedFps)
+        }
     }
 
     private fun updateTelemetrySnapshot(player: ExoPlayer) {
@@ -7142,7 +7373,10 @@ class PlayerEngineManager(
             player.bufferedPosition,
             _partialDownloadedTimeMs.value ?: 0L
         )
+        val currentFormatFps = player.videoFormat?.frameRate ?: 0f
+        val bestFps = resolveBestVideoFps(currentFormatFps)
         _liveTelemetry.value = _liveTelemetry.value.copy(
+            fps = bestFps,
             bufferedDurationMs = (effectiveBufferedPos - player.currentPosition).coerceAtLeast(0L),
             ramAllocatedMb = usedMb
         )
@@ -7793,6 +8027,10 @@ class PlayerEngineManager(
             } catch (_: Exception) {
             }
             try {
+                oldPlayer.clearVideoFrameMetadataListener(videoFrameMetadataListener)
+            } catch (_: Exception) {
+            }
+            try {
                 oldPlayer.removeListener(playerListener)
             } catch (_: Exception) {
             }
@@ -7816,6 +8054,11 @@ class PlayerEngineManager(
         activeVideoDecoderName = null
         activeAudioDecoderName = null
         totalDroppedVideoFrames = 0L
+        lastRequestedSeekTargetMs = -1L
+        hasAttemptedNearEofRecovery = false
+        lastHealedMetadataKey = null
+        probedContainerFps = 0f
+        resetMeasuredFps()
         _chapters.value = emptyList()
         clearBitmapCueState()
         _hasRenderedFirstFrame.value = false
