@@ -1894,8 +1894,8 @@ class NocturnePrefs(context: Context) {
                 hideStatusBarInPlayerControls = prefs.getBoolean("onyx_hide_status_bar_in_player", false),
                 showScreenLockButton = prefs.getBoolean("stage3_set_show_lock_btn", true),
                 rememberBrightnessAcrossSessions = prefs.getBoolean("onyx_rem_state_screen_brightness", false),
-                fastKeyframeScrubbing = true, // Legacy UI toggle removed; keep fast keyframe scrubbing active
-                useSeekPreviewCard = true, // Legacy UI toggle removed; keep preview card flag true
+                fastKeyframeScrubbing = prefs.getBoolean("stage3_set_fast_scrub", true),
+                useSeekPreviewCard = prefs.getBoolean("onyx_use_seek_preview_card", true),
                 showChaptersOnPlayer = prefs.getBoolean("onyx_show_chapters_on_player", true),
                 resumeMode = ResumeMode.entries.find { it.name == resumeRaw } ?: ResumeMode.RESUME_AUTOMATICALLY,
                 enabledAspectRatios = savedAspectRatios,

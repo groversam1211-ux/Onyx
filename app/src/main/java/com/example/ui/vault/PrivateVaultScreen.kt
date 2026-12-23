@@ -571,7 +571,7 @@ fun PrivateVaultScreen(
                                                     haptic.performSelectionToggleHaptic()
                                                     toggleSelection()
                                                 } else {
-                                                    onPlayVaultVideo(video, vaultVideos)
+                                                    onPlayVaultVideo(video, visibleVaultVideos)
                                                 }
                                             },
                                             onLongClick = {
@@ -703,7 +703,7 @@ fun PrivateVaultScreen(
                                                         },
                                                         onClick = {
                                                             showCardMenu = false
-                                                            onPlayVaultVideo(video, vaultVideos)
+                                                            onPlayVaultVideo(video, visibleVaultVideos)
                                                         }
                                                     )
                                                     DropdownMenuItem(
@@ -874,7 +874,7 @@ fun PrivateVaultScreen(
                                                         haptic.performSelectionToggleHaptic()
                                                         toggleSelection()
                                                     } else {
-                                                        onPlayVaultVideo(video, vaultVideos)
+                                                        onPlayVaultVideo(video, visibleVaultVideos)
                                                     }
                                                 },
                                                 onLongClick = {
@@ -1006,7 +1006,7 @@ fun PrivateVaultScreen(
                                                         },
                                                         onClick = {
                                                             showRowMenu = false
-                                                            onPlayVaultVideo(video, vaultVideos)
+                                                            onPlayVaultVideo(video, visibleVaultVideos)
                                                         }
                                                     )
                                                     DropdownMenuItem(

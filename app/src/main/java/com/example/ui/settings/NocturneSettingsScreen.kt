@@ -133,6 +133,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -1736,15 +1737,35 @@ private fun AppUiThemePreviewCard(
     val isPreviewLight = previewPalette.isLightPalette
     val previewInk = if (isPreviewLight) Color(0xFF111318) else Color.White
 
-    val cardBackground = when {
+    val lastCardIsLight = remember { mutableStateOf(onyxTheme.isLightTheme) }
+    val cardPolarityChanged = lastCardIsLight.value != onyxTheme.isLightTheme
+    SideEffect {
+        lastCardIsLight.value = onyxTheme.isLightTheme
+    }
+    val cardColorAnimSpec = if (cardPolarityChanged) {
+        androidx.compose.animation.core.snap<Color>()
+    } else {
+        tween<Color>(durationMillis = 240, easing = FastOutSlowInEasing)
+    }
+    val targetCardBackground = when {
         selected && onyxTheme.appThemePalette.isWireframe ->
             if (onyxTheme.isLightTheme) Color(0x0D111318) else Color(0x0DFFFFFF)
         selected -> OnyxActivePill
         onyxTheme.appThemePalette.isWireframe ->
-            if (onyxTheme.isLightTheme) Color.Transparent else Color(0x05FFFFFF)
+            if (onyxTheme.isLightTheme) Color.White.copy(alpha = 0f) else Color(0x05FFFFFF)
         else -> onyxTheme.glassElevatedColor
     }
-    val selectedBorderColor = if (onyxTheme.isLightTheme) onyxTheme.accentColor else Color.White
+    val cardBackground by animateColorAsState(
+        targetValue = targetCardBackground,
+        animationSpec = cardColorAnimSpec,
+        label = "appUiThemePreviewCardBg"
+    )
+    val targetSelectedBorderColor = if (onyxTheme.isLightTheme) onyxTheme.accentColor else Color.White
+    val selectedBorderColor by animateColorAsState(
+        targetValue = targetSelectedBorderColor,
+        animationSpec = cardColorAnimSpec,
+        label = "appUiThemePreviewCardSelectedBorder"
+    )
     val previewBoxBorderColor = when {
         isPreviewLight && previewPalette.isWireframe -> Color(0x55111318)
         isPreviewLight && previewPalette.isGlassTheme -> Color(0x381B2433)
@@ -3198,6 +3219,8 @@ private fun PlayerSettingsSubScreen(
             highlightedSettingId in setOf(
                 "player_lock_button",
                 "player_remember_brightness",
+                "player_seek_preview_card",
+                "player_fast_keyframe",
                 "player_double_tap_back",
                 "player_show_chapters",
                 "player_gesture_bar_size",
@@ -3334,6 +3357,28 @@ private fun PlayerSettingsSubScreen(
                         onUpdate { it.copy(showScreenLockButton = checked) }
                     },
                     testTag = "setting_show_lock_button"
+                )
+                SettingsCheckboxRow(
+                    title = "Seek Preview Card (Instant)",
+                    subtitle = "Show instant floating frame preview while dragging and jump cleanly on release",
+                    checked = settings.useSeekPreviewCard,
+                    accentColor = accentColor,
+                    isHighlighted = highlightedSettingId == "player_seek_preview_card",
+                    onCheckedChange = { checked ->
+                        onUpdate { it.copy(useSeekPreviewCard = checked) }
+                    },
+                    testTag = "setting_use_seek_preview_card"
+                )
+                SettingsCheckboxRow(
+                    title = "Fast Keyframe Scrubbing",
+                    subtitle = "Snap to nearest keyframe for instant scrubbing (turn off for exact frame accuracy)",
+                    checked = settings.fastKeyframeScrubbing,
+                    accentColor = accentColor,
+                    isHighlighted = highlightedSettingId == "player_fast_keyframe",
+                    onCheckedChange = { checked ->
+                        onUpdate { it.copy(fastKeyframeScrubbing = checked) }
+                    },
+                    testTag = "setting_fast_keyframe_scrubbing"
                 )
                 SettingsCheckboxRow(
                     title = "Double-tap the back button",
@@ -8913,6 +8958,22 @@ private val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         breadcrumb = "Settings › Player & Gestures",
         category = SettingsCategory.PLAYER,
         keywords = listOf("brightness", "remember", "persist", "screen", "dim", "luminance")
+    ),
+    SettingsSearchItem(
+        id = "player_seek_preview_card",
+        title = "Seek Preview Card (Instant)",
+        subtitle = "Show floating thumbnail frame preview while dragging the timeline seekbar",
+        breadcrumb = "Settings › Player & Gestures",
+        category = SettingsCategory.PLAYER,
+        keywords = listOf("seek", "preview", "thumbnail", "card", "scrub", "scrubbing", "slider", "frame")
+    ),
+    SettingsSearchItem(
+        id = "player_fast_keyframe",
+        title = "Fast Keyframe Scrubbing",
+        subtitle = "Snap to nearest keyframe for instant scrubbing vs exact frame accuracy",
+        breadcrumb = "Settings › Player & Gestures",
+        category = SettingsCategory.PLAYER,
+        keywords = listOf("keyframe", "fast", "seek", "scrub", "scrubbing", "exact", "frame")
     ),
     SettingsSearchItem(
         id = "player_double_tap_back",

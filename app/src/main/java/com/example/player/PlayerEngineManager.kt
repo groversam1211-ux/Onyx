@@ -145,6 +145,64 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
+internal fun quantizePlaybackSpeed(speed: Float): Float {
+    if (!speed.isFinite()) return 1.0f
+    return ((speed * 20f).roundToInt() / 20f).coerceIn(0.1f, 5.0f)
+}
+
+internal fun isolateScopedQueue(
+    rawQueue: List<VideoItem>,
+    targetVideo: VideoItem?,
+    isVaultItem: (VideoItem) -> Boolean
+): List<VideoItem> {
+    if (rawQueue.isEmpty()) {
+        return if (targetVideo != null) listOf(targetVideo) else emptyList()
+    }
+    if (targetVideo == null) return rawQueue
+    val targetIsVault = isVaultItem(targetVideo)
+    val isolated = if (targetIsVault) {
+        rawQueue.filter(isVaultItem)
+    } else {
+        rawQueue.filterNot(isVaultItem)
+    }
+    return when {
+        isolated.isEmpty() -> listOf(targetVideo)
+        isolated.any { it.uri == targetVideo.uri } -> isolated
+        else -> listOf(targetVideo) + isolated
+    }
+}
+
+internal fun resolveSequentialNextQueueIndex(
+    queueSize: Int,
+    currentIdx: Int,
+    loopMode: LoopMode
+): Int? {
+    if (queueSize <= 0) return null
+    val safeIdx = currentIdx.coerceIn(0, queueSize - 1)
+    if (queueSize <= 1) {
+        return if (loopMode == LoopMode.LOOP_FOLDER) 0 else null
+    }
+    val candidate = safeIdx + 1
+    return if (candidate > queueSize - 1) {
+        if (loopMode == LoopMode.LOOP_FOLDER) 0 else null
+    } else {
+        candidate
+    }
+}
+
+internal fun resolveSequentialPreviousQueueIndex(
+    queueSize: Int,
+    currentIdx: Int,
+    loopMode: LoopMode
+): Int? {
+    if (queueSize <= 0) return null
+    val safeIdx = currentIdx.coerceIn(0, queueSize - 1)
+    if (loopMode == LoopMode.LOOP_FOLDER && safeIdx == 0 && queueSize > 1) {
+        return queueSize - 1
+    }
+    return (safeIdx - 1).coerceAtLeast(0)
+}
+
 /**
  * Tracks unplayed indices and played history strictly within the active playback queue
  * so Shuffle never repeats immediately, never jumps outside the scoped queue (Search results,
@@ -2920,8 +2978,8 @@ class PlayerEngineManager(
         val uriStr = video.uri.toString()
         val path = video.path
         val locked = prefs.lockedVaultUris
-        return uriStr.contains("/.onyx_vault/") ||
-            path.contains("/.onyx_vault/") ||
+        return com.example.data.OnyxVaultHeaderLock.isVaultPath(uriStr) ||
+            com.example.data.OnyxVaultHeaderLock.isVaultPath(path) ||
             uriStr in locked ||
             (path.isNotBlank() && path in locked)
     }
@@ -2973,27 +3031,20 @@ class PlayerEngineManager(
 
     private fun setScopedPlaylistQueue(rawQueue: List<VideoItem>, currentVideo: VideoItem?) {
         val targetVideo = currentVideo ?: _currentVideo.value
-        val sanitizedQueue = when {
-            rawQueue.isEmpty() -> if (targetVideo != null) listOf(targetVideo) else emptyList()
-            targetVideo != null -> {
-                val targetIsVault = isVaultVideo(targetVideo)
-                val isolated = if (targetIsVault) {
-                    rawQueue.filter { isVaultVideo(it) }
-                } else {
-                    rawQueue.filterNot { isVaultVideo(it) }
-                }
-                when {
-                    isolated.isEmpty() -> listOf(targetVideo)
-                    isolated.any { it.uri == targetVideo.uri } -> isolated
-                    else -> listOf(targetVideo) + isolated
-                }
-            }
-            else -> rawQueue
-        }
+        val sanitizedQueue = isolateScopedQueue(
+            rawQueue = rawQueue,
+            targetVideo = targetVideo,
+            isVaultItem = ::isVaultVideo
+        )
         _playlistQueue.value = sanitizedQueue
         val keys = sanitizedQueue.map { it.uri.toString() }
         val activeIdx = targetVideo?.let { vid -> sanitizedQueue.indexOfFirst { it.uri == vid.uri } } ?: -1
         shuffleTracker.syncQueue(keys, activeIdx)
+    }
+
+    fun clearPlaylistQueue() {
+        _playlistQueue.value = emptyList()
+        shuffleTracker.syncQueue(emptyList(), -1)
     }
 
     private fun hasQueueNext(): Boolean {
@@ -4495,6 +4546,7 @@ class PlayerEngineManager(
         _isPlaying.value = false
         _isEffectivelyPlaying.value = false
         _currentVideo.value = null
+        clearPlaylistQueue()
         activeStreamQuality = null
         fallbackStreamQualities = emptyList()
         OnyxMediaSessionBridge.stopSessionService(context, owner = this, clearActivePlayer = false)
@@ -5434,7 +5486,7 @@ class PlayerEngineManager(
     }
 
     fun setPlaybackSpeed(speed: Float) {
-        val rounded = ((speed * 10f).roundToInt() / 10f).coerceIn(0.1f, 5.0f)
+        val rounded = quantizePlaybackSpeed(speed)
         baseUserPlaybackSpeed = rounded
         val rem = prefs.globalSettings.rememberState
         if (rem.playbackSpeedPerVideo) {
@@ -7000,14 +7052,7 @@ class PlayerEngineManager(
         }
         val currentUri = _currentVideo.value?.uri
         val currentIdx = queue.indexOfFirst { it.uri == currentUri }.coerceAtLeast(0)
-        val nextIdx = if (queue.size <= 1) {
-            if (_loopMode.value == LoopMode.LOOP_FOLDER) {
-                0
-            } else {
-                if (fromAutoAdvance) _isPlaying.value = false
-                return
-            }
-        } else if (_isShuffleEnabled.value) {
+        val nextIdx = if (_isShuffleEnabled.value && queue.size > 1) {
             val allowRefill = (_loopMode.value == LoopMode.LOOP_FOLDER) || !fromAutoAdvance
             val picked = shuffleTracker.nextShuffledIndex(
                 queueKeys = queue.map { it.uri.toString() },
@@ -7021,17 +7066,16 @@ class PlayerEngineManager(
             }
             picked
         } else {
-            val candidate = currentIdx + 1
-            if (candidate > queue.lastIndex) {
-                if (_loopMode.value == LoopMode.LOOP_FOLDER) {
-                    0
-                } else {
-                    if (fromAutoAdvance) _isPlaying.value = false
-                    return
-                }
-            } else {
-                candidate
+            val resolved = resolveSequentialNextQueueIndex(
+                queueSize = queue.size,
+                currentIdx = currentIdx,
+                loopMode = _loopMode.value
+            )
+            if (resolved == null) {
+                if (fromAutoAdvance) _isPlaying.value = false
+                return
             }
+            resolved
         }
         // Spec 3: Reset speed to 1.0f when advancing to next video
         loadAndPlayVideo(
@@ -7054,17 +7098,17 @@ class PlayerEngineManager(
             shuffleTracker.previousShuffledIndex(
                 queueKeys = queue.map { it.uri.toString() },
                 currentIdx = currentIdx
-            ) ?: if (_loopMode.value == LoopMode.LOOP_FOLDER) {
-                (currentIdx - 1 + queue.size) % queue.size
-            } else {
-                (currentIdx - 1).coerceAtLeast(0)
-            }
+            ) ?: resolveSequentialPreviousQueueIndex(
+                queueSize = queue.size,
+                currentIdx = currentIdx,
+                loopMode = _loopMode.value
+            ) ?: return
         } else {
-            if (_loopMode.value == LoopMode.LOOP_FOLDER && currentIdx == 0 && queue.size > 1) {
-                queue.lastIndex
-            } else {
-                (currentIdx - 1).coerceAtLeast(0)
-            }
+            resolveSequentialPreviousQueueIndex(
+                queueSize = queue.size,
+                currentIdx = currentIdx,
+                loopMode = _loopMode.value
+            ) ?: return
         }
         loadAndPlayVideo(
             video = queue[prevIdx],

@@ -152,8 +152,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -299,6 +297,7 @@ import com.example.ui.components.onyxAutoHideGestureObserver
 import com.example.ui.components.onyxDockClearanceAboveNavBarDp
 import com.example.ui.components.onyxDockPillHeightDp
 import com.example.ui.components.performSelectionToggleHaptic
+import com.example.ui.components.OnyxPullToRefreshBox
 import com.example.ui.components.OnyxReducedMotionSync
 import com.example.ui.components.drawInsetRoundedSelectionBackdrop
 import com.example.ui.components.rememberOnyxAutoHideScrollController
@@ -1487,7 +1486,7 @@ fun NocturneLibraryScreen(
                                     onVerifyRecoveryPhrase = { phrase -> viewModel.attemptUnlockVaultWithRecovery(phrase) },
                                     onLockVaultImmediately = { viewModel.lockVaultImmediately() },
                                     onPlayVaultVideo = { video, queue ->
-                                        viewModel.openVideoInPlayer(video, queue)
+                                        viewModel.openVideoInPlayer(video, queue, preserveExplicitQueue = true)
                                     },
                                     onRestoreVideoToPublic = { video ->
                                         viewModel.restoreVideosFromPrivateVault(listOf(video.uri.toString()))
@@ -1769,7 +1768,7 @@ fun NocturneLibraryScreen(
                                     onVerifyRecoveryPhrase = { phrase -> viewModel.attemptUnlockVaultWithRecovery(phrase) },
                                     onLockVaultImmediately = { viewModel.lockVaultImmediately() },
                                     onPlayVaultVideo = { video, queue ->
-                                        viewModel.openVideoInPlayer(video, queue)
+                                        viewModel.openVideoInPlayer(video, queue, preserveExplicitQueue = true)
                                     },
                                     onRestoreVideoToPublic = { video ->
                                         viewModel.restoreVideosFromPrivateVault(listOf(video.uri.toString()))
@@ -4281,19 +4280,10 @@ internal fun OnyxHomeTabContent(
                     onSortAndViewClick = onSortAndViewClick,
                     onMoreClick = onMoreClick
                 )
-                PullToRefreshBox(
+                OnyxPullToRefreshBox(
                     isRefreshing = isRefreshing,
                     onRefresh = onPullToRefresh,
                     state = folderPullRefreshState,
-                    indicator = {
-                        PullToRefreshDefaults.Indicator(
-                            state = folderPullRefreshState,
-                            isRefreshing = isRefreshing,
-                            containerColor = onyxTheme.glassElevatedColor,
-                            color = onyxTheme.accentColor,
-                            modifier = Modifier.align(Alignment.TopCenter)
-                        )
-                    },
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
@@ -4417,19 +4407,10 @@ internal fun OnyxHomeTabContent(
                     }
                 }
 
-                PullToRefreshBox(
+                OnyxPullToRefreshBox(
                     isRefreshing = isRefreshing,
                     onRefresh = onPullToRefresh,
                     state = branchPullRefreshState,
-                    indicator = {
-                        PullToRefreshDefaults.Indicator(
-                            state = branchPullRefreshState,
-                            isRefreshing = isRefreshing,
-                            containerColor = onyxTheme.glassElevatedColor,
-                            color = onyxTheme.accentColor,
-                            modifier = Modifier.align(Alignment.TopCenter)
-                        )
-                    },
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
@@ -6411,19 +6392,10 @@ private fun OnyxAllVideosTabContent(
         return
     }
     val pullRefreshState = rememberPullToRefreshState()
-    PullToRefreshBox(
+    OnyxPullToRefreshBox(
         isRefreshing = isRefreshing,
         onRefresh = onPullToRefresh,
         state = pullRefreshState,
-        indicator = {
-            PullToRefreshDefaults.Indicator(
-                state = pullRefreshState,
-                isRefreshing = isRefreshing,
-                containerColor = onyxTheme.glassElevatedColor,
-                color = onyxTheme.accentColor,
-                modifier = Modifier.align(Alignment.TopCenter)
-            )
-        },
         modifier = Modifier
             .fillMaxSize()
             .testTag("all_videos_tab_content")

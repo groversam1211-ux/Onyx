@@ -3871,6 +3871,7 @@ class NocturneViewModel @JvmOverloads constructor(
         // Frame 0: Immediately exit player UI and restore Vault state without blocking
         _isPlayerFullScreenOpen.value = false
         if (_isPlayingFromVault.value) {
+            playerEngine.clearPlaylistQueue()
             _isVaultUnlocked.value = true
             _isPlayingFromVault.value = false
         }

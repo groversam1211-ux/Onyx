@@ -10,8 +10,11 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -22,23 +25,37 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp as lerpDp
 import androidx.core.view.WindowCompat
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.abs
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.withTimeoutOrNull
 import dev.chrisbanes.haze.HazeInputScale
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
@@ -1319,38 +1336,67 @@ private class ThemeTransitionHolder(
     var latestState: OnyxThemeState
 )
 
-private fun blendAppThemePalette(
+internal fun lerpColorNoDarken(start: Color, stop: Color, fraction: Float): Color {
+    if (fraction <= 0f) return start
+    if (fraction >= 1f) return stop
+    return when {
+        start.alpha <= 0.001f && stop.alpha > 0.001f ->
+            lerp(stop.copy(alpha = 0f), stop, fraction)
+        stop.alpha <= 0.001f && start.alpha > 0.001f ->
+            lerp(start, start.copy(alpha = 0f), fraction)
+        else -> lerp(start, stop, fraction)
+    }
+}
+
+private fun sampleGradientAt(stops: List<Pair<Float, Color>>, offset: Float): Color {
+    if (stops.isEmpty()) return Color.Black
+    if (offset <= stops.first().first) return stops.first().second
+    if (offset >= stops.last().first) return stops.last().second
+    for (i in 0 until stops.lastIndex) {
+        val (pos0, col0) = stops[i]
+        val (pos1, col1) = stops[i + 1]
+        if (offset in pos0..pos1) {
+            val span = pos1 - pos0
+            val localT = if (span > 0.0001f) ((offset - pos0) / span).coerceIn(0f, 1f) else 1f
+            return lerpColorNoDarken(col0, col1, localT)
+        }
+    }
+    return stops.last().second
+}
+
+internal fun blendAppThemePalette(
     from: AppThemePalette,
     to: AppThemePalette,
     fraction: Float
 ): AppThemePalette {
     if (fraction <= 0f) return from
     if (fraction >= 1f) return to
-    val bgTop = lerp(from.canvasGradientTop, to.canvasGradientTop, fraction)
-    val bgMid = lerp(from.canvasGradientMid, to.canvasGradientMid, fraction)
-    val bgLower = lerp(from.canvasGradientLower, to.canvasGradientLower, fraction)
-    val bgBottom = lerp(from.canvasGradientBottom, to.canvasGradientBottom, fraction)
-    val stops = to.canvasStops
-    val blendedStops = when (stops.size) {
-        4 -> listOf(
-            stops[0].first to bgTop,
-            stops[1].first to bgMid,
-            stops[2].first to bgLower,
-            stops[3].first to bgBottom
-        )
-        2 -> listOf(
-            stops[0].first to bgTop,
-            stops[1].first to bgBottom
-        )
-        else -> stops.mapIndexed { idx, (pos, _) ->
-            val color = when {
-                idx == 0 -> bgTop
-                idx == stops.lastIndex -> bgBottom
-                idx == 1 -> bgMid
-                else -> bgLower
-            }
-            pos to color
+    val bgTop = lerpColorNoDarken(from.canvasGradientTop, to.canvasGradientTop, fraction)
+    val bgMid = lerpColorNoDarken(from.canvasGradientMid, to.canvasGradientMid, fraction)
+    val bgLower = lerpColorNoDarken(from.canvasGradientLower, to.canvasGradientLower, fraction)
+    val bgBottom = lerpColorNoDarken(from.canvasGradientBottom, to.canvasGradientBottom, fraction)
+    val unifiedOffsets = buildList {
+        from.canvasStops.forEach { add(it.first) }
+        to.canvasStops.forEach { add(it.first) }
+    }.sorted().fold(mutableListOf<Float>()) { acc, offset ->
+        if (acc.isEmpty() || abs(offset - acc.last()) > 0.001f) {
+            acc.add(offset)
         }
+        acc
+    }
+    val blendedStops = if (unifiedOffsets.size >= 2) {
+        unifiedOffsets.map { pos ->
+            pos to lerpColorNoDarken(
+                sampleGradientAt(from.canvasStops, pos),
+                sampleGradientAt(to.canvasStops, pos),
+                fraction
+            )
+        }
+    } else {
+        listOf(
+            0f to bgTop,
+            1f to bgBottom
+        )
     }
     return to.copy(
         canvasGradientTop = bgTop,
@@ -1358,18 +1404,21 @@ private fun blendAppThemePalette(
         canvasGradientLower = bgLower,
         canvasGradientBottom = bgBottom,
         canvasStops = blendedStops,
-        surfaceCard = lerp(from.surfaceCard, to.surfaceCard, fraction),
-        surfaceElevated = lerp(from.surfaceElevated, to.surfaceElevated, fraction),
-        modalSurface = lerp(from.modalSurface, to.modalSurface, fraction),
-        surfaceBorder = lerp(from.surfaceBorder, to.surfaceBorder, fraction),
-        dockBorderColor = lerp(from.dockBorderColor, to.dockBorderColor, fraction),
-        badgeFill = lerp(from.badgeFill, to.badgeFill, fraction),
-        badgeBorder = lerp(from.badgeBorder, to.badgeBorder, fraction),
-        dockActivePill = lerp(from.dockActivePill, to.dockActivePill, fraction),
-        dockActivePillBorder = lerp(from.dockActivePillBorder, to.dockActivePillBorder, fraction),
-        primaryText = lerp(from.primaryText, to.primaryText, fraction),
-        secondaryText = lerp(from.secondaryText, to.secondaryText, fraction),
-        themeAmbientTint = lerp(from.themeAmbientTint, to.themeAmbientTint, fraction)
+        surfaceCard = lerpColorNoDarken(from.surfaceCard, to.surfaceCard, fraction),
+        surfaceElevated = lerpColorNoDarken(from.surfaceElevated, to.surfaceElevated, fraction),
+        modalSurface = lerpColorNoDarken(from.modalSurface, to.modalSurface, fraction),
+        surfaceBorder = lerpColorNoDarken(from.surfaceBorder, to.surfaceBorder, fraction),
+        borderWidthDp = from.borderWidthDp + (to.borderWidthDp - from.borderWidthDp) * fraction,
+        dockBorderColor = lerpColorNoDarken(from.dockBorderColor, to.dockBorderColor, fraction),
+        dockBorderWidthDp = from.dockBorderWidthDp + (to.dockBorderWidthDp - from.dockBorderWidthDp) * fraction,
+        badgeFill = lerpColorNoDarken(from.badgeFill, to.badgeFill, fraction),
+        badgeBorder = lerpColorNoDarken(from.badgeBorder, to.badgeBorder, fraction),
+        badgeBorderWidthDp = from.badgeBorderWidthDp + (to.badgeBorderWidthDp - from.badgeBorderWidthDp) * fraction,
+        dockActivePill = lerpColorNoDarken(from.dockActivePill, to.dockActivePill, fraction),
+        dockActivePillBorder = lerpColorNoDarken(from.dockActivePillBorder, to.dockActivePillBorder, fraction),
+        primaryText = lerpColorNoDarken(from.primaryText, to.primaryText, fraction),
+        secondaryText = lerpColorNoDarken(from.secondaryText, to.secondaryText, fraction),
+        themeAmbientTint = lerpColorNoDarken(from.themeAmbientTint, to.themeAmbientTint, fraction)
     )
 }
 
@@ -1385,23 +1434,26 @@ private fun blendOnyxThemeState(
     return to.copy(
         appThemePalette = blendedPalette,
         canvasBackgroundBrush = blendedBrush,
-        backgroundCanvasColor = lerp(from.backgroundCanvasColor, to.backgroundCanvasColor, fraction),
-        accentColor = lerp(from.accentColor, to.accentColor, fraction),
-        cinemaSafeAccent = lerp(from.cinemaSafeAccent, to.cinemaSafeAccent, fraction),
-        onAccentColor = lerp(from.onAccentColor, to.onAccentColor, fraction),
-        glassSurfaceColor = lerp(from.glassSurfaceColor, to.glassSurfaceColor, fraction),
-        glassElevatedColor = lerp(from.glassElevatedColor, to.glassElevatedColor, fraction),
-        modalSurfaceColor = lerp(from.modalSurfaceColor, to.modalSurfaceColor, fraction),
-        glassBorderColor = lerp(from.glassBorderColor, to.glassBorderColor, fraction),
-        dockBorderColor = lerp(from.dockBorderColor, to.dockBorderColor, fraction),
-        activeTabPillColor = lerp(from.activeTabPillColor, to.activeTabPillColor, fraction),
-        activeTabPillBorderColor = lerp(from.activeTabPillBorderColor, to.activeTabPillBorderColor, fraction),
-        badgeFillColor = lerp(from.badgeFillColor, to.badgeFillColor, fraction),
-        badgeBorderColor = lerp(from.badgeBorderColor, to.badgeBorderColor, fraction),
-        primaryTextColor = lerp(from.primaryTextColor, to.primaryTextColor, fraction),
-        secondaryTextColor = lerp(from.secondaryTextColor, to.secondaryTextColor, fraction),
-        mutedTextColor = lerp(from.mutedTextColor, to.mutedTextColor, fraction),
-        hairlineDividerColor = lerp(from.hairlineDividerColor, to.hairlineDividerColor, fraction)
+        backgroundCanvasColor = lerpColorNoDarken(from.backgroundCanvasColor, to.backgroundCanvasColor, fraction),
+        accentColor = lerpColorNoDarken(from.accentColor, to.accentColor, fraction),
+        cinemaSafeAccent = lerpColorNoDarken(from.cinemaSafeAccent, to.cinemaSafeAccent, fraction),
+        onAccentColor = lerpColorNoDarken(from.onAccentColor, to.onAccentColor, fraction),
+        glassSurfaceColor = lerpColorNoDarken(from.glassSurfaceColor, to.glassSurfaceColor, fraction),
+        glassElevatedColor = lerpColorNoDarken(from.glassElevatedColor, to.glassElevatedColor, fraction),
+        modalSurfaceColor = lerpColorNoDarken(from.modalSurfaceColor, to.modalSurfaceColor, fraction),
+        glassBorderWidth = lerpDp(from.glassBorderWidth, to.glassBorderWidth, fraction),
+        glassBorderColor = lerpColorNoDarken(from.glassBorderColor, to.glassBorderColor, fraction),
+        dockBorderWidth = lerpDp(from.dockBorderWidth, to.dockBorderWidth, fraction),
+        dockBorderColor = lerpColorNoDarken(from.dockBorderColor, to.dockBorderColor, fraction),
+        activeTabPillColor = lerpColorNoDarken(from.activeTabPillColor, to.activeTabPillColor, fraction),
+        activeTabPillBorderColor = lerpColorNoDarken(from.activeTabPillBorderColor, to.activeTabPillBorderColor, fraction),
+        badgeFillColor = lerpColorNoDarken(from.badgeFillColor, to.badgeFillColor, fraction),
+        badgeBorderColor = lerpColorNoDarken(from.badgeBorderColor, to.badgeBorderColor, fraction),
+        badgeBorderWidth = lerpDp(from.badgeBorderWidth, to.badgeBorderWidth, fraction),
+        primaryTextColor = lerpColorNoDarken(from.primaryTextColor, to.primaryTextColor, fraction),
+        secondaryTextColor = lerpColorNoDarken(from.secondaryTextColor, to.secondaryTextColor, fraction),
+        mutedTextColor = lerpColorNoDarken(from.mutedTextColor, to.mutedTextColor, fraction),
+        hairlineDividerColor = lerpColorNoDarken(from.hairlineDividerColor, to.hairlineDividerColor, fraction)
     )
 }
 
@@ -1491,29 +1543,89 @@ fun MyApplicationTheme(
             latestState = targetThemeState
         )
     }
+    var activeKey by remember { mutableStateOf(transitionKey) }
     val transitionSpec = remember {
         tween<Float>(durationMillis = 240, easing = FastOutSlowInEasing)
     }
+    val polarityDissolveSpec = remember {
+        tween<Float>(durationMillis = 220, easing = FastOutSlowInEasing)
+    }
+    val captureLayer = rememberGraphicsLayer()
+    var capturePending by remember { mutableStateOf(false) }
+    val captureRecordedOnce = remember { AtomicBoolean(false) }
+    val captureCompleteSignal = remember { Channel<Unit>(Channel.CONFLATED) }
+    var overlaySnapshot by remember { mutableStateOf<ImageBitmap?>(null) }
+    val overlayAlpha = remember { Animatable(0f) }
 
     LaunchedEffect(transitionKey, reducedMotion) {
         if (reducedMotion) {
+            capturePending = false
+            overlaySnapshot = null
+            overlayAlpha.snapTo(0f)
             transitionHolder.lastKey = transitionKey
             transitionHolder.fromState = targetThemeState
             transitionHolder.latestState = targetThemeState
+            activeKey = transitionKey
             transitionProgress.snapTo(1f)
-        } else if (transitionKey != transitionHolder.lastKey) {
-            transitionHolder.fromState = transitionHolder.latestState
-            transitionHolder.lastKey = transitionKey
-            transitionProgress.snapTo(0f)
-            transitionProgress.animateTo(
-                targetValue = 1f,
-                animationSpec = transitionSpec
-            )
-            transitionHolder.fromState = transitionHolder.latestState
+            return@LaunchedEffect
+        }
+        if (transitionKey != transitionHolder.lastKey) {
+            val isPolarityFlip = transitionHolder.latestState.isLightTheme != targetThemeState.isLightTheme
+            if (isPolarityFlip) {
+                try {
+                    captureCompleteSignal.tryReceive()
+                    captureRecordedOnce.set(false)
+                    capturePending = true
+                    withTimeoutOrNull(120L) {
+                        captureCompleteSignal.receive()
+                    }
+                    capturePending = false
+                    val capturedBitmap = if (captureRecordedOnce.get()) {
+                        runCatching { captureLayer.toImageBitmap() }.getOrNull()
+                    } else {
+                        null
+                    }
+                    if (capturedBitmap != null) {
+                        overlaySnapshot = capturedBitmap
+                        overlayAlpha.snapTo(1f)
+                    } else {
+                        overlaySnapshot = null
+                        overlayAlpha.snapTo(0f)
+                    }
+                    transitionHolder.lastKey = transitionKey
+                    transitionHolder.fromState = targetThemeState
+                    transitionHolder.latestState = targetThemeState
+                    transitionProgress.snapTo(1f)
+                    activeKey = transitionKey
+                    if (capturedBitmap != null) {
+                        withFrameNanos { }
+                        overlayAlpha.animateTo(
+                            targetValue = 0f,
+                            animationSpec = polarityDissolveSpec
+                        )
+                        overlaySnapshot = null
+                    }
+                } finally {
+                    capturePending = false
+                }
+            } else {
+                capturePending = false
+                overlaySnapshot = null
+                overlayAlpha.snapTo(0f)
+                transitionHolder.fromState = transitionHolder.latestState
+                transitionHolder.lastKey = transitionKey
+                activeKey = transitionKey
+                transitionProgress.snapTo(0f)
+                transitionProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = transitionSpec
+                )
+                transitionHolder.fromState = transitionHolder.latestState
+            }
         }
     }
 
-    val isPendingSwitch = !reducedMotion && transitionKey != transitionHolder.lastKey
+    val isPendingSwitch = !reducedMotion && transitionKey != activeKey
     val rawTransitionProgress = if (reducedMotion) 1f else transitionProgress.value
     val onyxThemeState = when {
         isPendingSwitch -> transitionHolder.latestState
@@ -1668,9 +1780,41 @@ fun MyApplicationTheme(
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
-            typography = activeTypography,
-            content = content
-        )
+            typography = activeTypography
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .drawWithContent {
+                            if (capturePending && captureRecordedOnce.compareAndSet(false, true)) {
+                                captureLayer.record {
+                                    this@drawWithContent.drawContent()
+                                }
+                                drawLayer(captureLayer)
+                                captureCompleteSignal.trySend(Unit)
+                            } else {
+                                drawContent()
+                            }
+                        }
+                ) {
+                    content()
+                }
+                val snapshot = overlaySnapshot
+                if (snapshot != null) {
+                    Image(
+                        bitmap = snapshot,
+                        contentDescription = null,
+                        contentScale = ContentScale.FillBounds,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                alpha = overlayAlpha.value.coerceIn(0f, 1f)
+                            }
+                    )
+                }
+            }
+        }
     }
 }
 

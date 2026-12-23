@@ -343,7 +343,7 @@ fun PlaybackSpeedDialog(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         rowPresets.forEach { preset ->
-                            val active = kotlin.math.abs(currentSpeed - preset) < 0.025f
+                            val active = isSpeedPresetActive(currentSpeed, preset)
                             val labelText = formatSpeedLabel(preset)
                             Box(
                                 contentAlignment = Alignment.Center,
@@ -622,12 +622,18 @@ fun PlayerNetworkStreamDialog(
     }
 }
 
+fun isSpeedPresetActive(currentSpeed: Float, preset: Float): Boolean {
+    if (!currentSpeed.isFinite() || !preset.isFinite()) return false
+    return kotlin.math.abs(currentSpeed - preset) < 0.005f
+}
+
 fun formatSpeedLabel(speed: Float): String {
-    val rounded2 = (speed * 100f).roundToInt()
+    val safe = if (speed.isFinite()) speed else 1.0f
+    val rounded2 = (safe * 100f).roundToInt()
     return if (rounded2 % 10 == 0) {
-        String.format(Locale.US, "%.1fx", speed)
+        String.format(Locale.US, "%.1fx", safe)
     } else {
-        String.format(Locale.US, "%.2fx", speed)
+        String.format(Locale.US, "%.2fx", safe)
     }
 }
 

@@ -167,7 +167,7 @@ fun MorePowerGridRightDrawer(
                 id = "playback_speed",
                 label = "Speed",
                 icon = Icons.Default.Speed,
-                badgeText = String.format(Locale.US, "%.1fx", playbackSpeed),
+                badgeText = formatSpeedLabel(playbackSpeed),
                 onClick = onOpenPlaybackSpeed
             ),
             PowerGridItem(

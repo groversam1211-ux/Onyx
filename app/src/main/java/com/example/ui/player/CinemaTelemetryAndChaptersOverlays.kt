@@ -132,7 +132,7 @@ private fun StatsForNerdsOverlayCard(
         "%.1fs",
         (stats.bufferedAheadMs.coerceAtLeast(0L) / 1000f)
     )
-    val speedLabel = String.format(Locale.US, "%.2fx", stats.playbackSpeed)
+    val speedLabel = formatSpeedLabel(stats.playbackSpeed)
 
     Column(
         verticalArrangement = Arrangement.spacedBy(4.dp),

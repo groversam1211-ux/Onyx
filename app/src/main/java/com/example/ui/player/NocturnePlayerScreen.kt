@@ -5355,7 +5355,7 @@ fun NocturnePlayerScreen(
                             val curIdx = speeds.indexOfFirst { kotlin.math.abs(it - gestureConfig.longPressSpeedMultiplier) < 0.05f }
                             val nextSpeed = speeds[(curIdx + 1) % speeds.size]
                             viewModel.updateGestureConfig { it.copy(longPressSpeedMultiplier = nextSpeed) }
-                            playerEngine.showGlassToast("Long-Press Speed FF: ${nextSpeed}X")
+                            playerEngine.showGlassToast("Long-Press Speed FF: ${formatSpeedLabel(nextSpeed)}")
                         },
                         onOpenEqualizer = { activeRightDrawer = ActiveRightDrawer.PRO_EQUALIZER },
                         onOpenSubtitleStyle = { activeRightDrawer = ActiveRightDrawer.SUBTITLE },
@@ -5902,7 +5902,7 @@ fun NocturnePlayerScreen(
                     contentSpacing = 5.dp
                 ) { pillTokens ->
                     Text(
-                        text = String.format(Locale.US, "%.1fx Speed", gestureConfig.longPressSpeedMultiplier),
+                        text = "${formatSpeedLabel(gestureConfig.longPressSpeedMultiplier)} Speed",
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 12.sp,

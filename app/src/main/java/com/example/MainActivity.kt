@@ -805,11 +805,12 @@ class MainActivity : ComponentActivity() {
                 isPlayerOpen = isPlayerOpen
             ) {
                 val rootOnyxTheme = LocalOnyxThemeState.current
-                // Root container background is pure #000000 from the very first composition frame
+                val rootBackingColor = if (isPlayerOpen) Color(0xFF000000) else rootOnyxTheme.backgroundCanvasColor
+                // Root container background matches active theme polarity outside the player (pure #000000 inside player)
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color(0xFF000000))
+                        .background(if (isPlayerOpen || !isSplashFinished) Color(0xFF000000) else rootBackingColor)
                 ) {
                     // Plain Compose Box (never a Material Surface wrapper) so SurfaceView punch-through is never blocked
                     Box(
@@ -828,7 +829,8 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                             .then(
-                                if (isPlayerOpen || isSplashFinished) Modifier.background(Color(0xFF000000))
+                                if (isPlayerOpen) Modifier.background(Color(0xFF000000))
+                                else if (isSplashFinished) Modifier.background(rootBackingColor)
                                 else Modifier.background(rootOnyxTheme.canvasBackgroundBrush)
                             )
                     ) {
