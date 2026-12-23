@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import android.view.SurfaceView
 import android.webkit.CookieManager
 import androidx.annotation.OptIn
@@ -1842,7 +1843,11 @@ class PlayerEngineManager(
                     _durationMs.value = dur
                     maybeHealCurrentVideoMetadata(resolvedDurationMs = dur, resolvedFps = 0f)
                 }
-                _currentPositionMs.value = player.currentPosition.coerceAtLeast(0L)
+                val readyPosMs = player.currentPosition.coerceAtLeast(0L)
+                if (dur != C.TIME_UNSET && dur > 5_000L && readyPosMs < dur - 15_000L) {
+                    hasAttemptedNearEofRecovery = false
+                }
+                _currentPositionMs.value = readyPosMs
                 val hasVideo = player.currentTracks.containsType(C.TRACK_TYPE_VIDEO)
                 _hasVideoTrack.value = hasVideo
                 if (hasVideo && !_hasRenderedFirstFrame.value) {
@@ -1925,7 +1930,15 @@ class PlayerEngineManager(
             updateCurrentVideoHdrState(_exoPlayerFlow.value)
             fallbackRetryCount = 0
             hasAttemptedCodecReclamationRecovery = false
-            hasAttemptedNearEofRecovery = false
+            val renderedPlayer = _exoPlayerFlow.value
+            val renderedDurMs = maxOf(
+                renderedPlayer?.duration?.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L,
+                _durationMs.value.coerceAtLeast(0L)
+            )
+            val renderedPosMs = renderedPlayer?.currentPosition?.takeIf { it >= 0L } ?: _currentPositionMs.value
+            if (renderedDurMs <= 5_000L || renderedPosMs < renderedDurMs - 15_000L) {
+                hasAttemptedNearEofRecovery = false
+            }
             clearPlaybackError()
             _hasRenderedFirstFrame.value = true
             _firstFrameRenderedSignal.value = _firstFrameRenderedSignal.value + 1L
@@ -1990,42 +2003,66 @@ class PlayerEngineManager(
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            clearScrubbingStateAndTolerance(_exoPlayerFlow.value)
+            val player = _exoPlayerFlow.value
+            Log.e(
+                "OnyxPlayer",
+                "onPlayerError code=${error.errorCodeName} pos=${player?.currentPosition ?: -1L} buf=${player?.bufferedPosition ?: -1L} dur=${player?.duration ?: -1L} loop=${_loopMode.value}",
+                error
+            )
+            clearScrubbingStateAndTolerance(player)
             val mappedError = mapPlaybackError(error)
             val current = _currentVideo.value
             if (current == null) {
                 reportPlaybackError(mappedError)
                 return
             }
-            val livePos = _exoPlayerFlow.value?.currentPosition?.takeIf { it > 0L } ?: 0L
+            val livePos = player?.currentPosition?.takeIf { it > 0L } ?: 0L
             val currentPos = maxOf(livePos, _currentPositionMs.value).coerceAtLeast(0L)
 
-            // Guard against spurious near-EOF IO_UNSPECIFIED / POSITION_OUT_OF_RANGE when scrubbing
-            // or seeking to the final moment (-00:00) of an otherwise healthy, already-loaded video.
+            // Clean end-of-playback fallback if a benign tail IO_UNSPECIFIED / EOFException
+            // ever bypasses the extractor tail-EOF guards. Never re-prepare at -00:01,
+            // never cycle decoders, and never surface "Unable to Play Video".
             val knownDurMs = maxOf(
-                _exoPlayerFlow.value?.duration?.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L,
+                player?.duration?.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L,
                 _durationMs.value.coerceAtLeast(0L)
             )
+            val bufferedPosMs = player?.bufferedPosition?.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L
             val probePosMs = maxOf(currentPos, lastRequestedSeekTargetMs.coerceAtLeast(0L))
             val hasLoadedValidFile = knownDurMs > 5_000L && (_hasRenderedFirstFrame.value || currentPos > 1_000L)
+            val isNearTail = bufferedPosMs >= knownDurMs - 15_000L || probePosMs >= knownDurMs - 10_000L
             if (!hasAttemptedNearEofRecovery &&
                 hasLoadedValidFile &&
-                probePosMs >= knownDurMs - 3_000L &&
+                isNearTail &&
                 isBenignNearEofIoError(error)
             ) {
                 hasAttemptedNearEofRecovery = true
-                val recoveryPosMs = (knownDurMs - 1_000L).coerceAtLeast(0L)
-                val player = _exoPlayerFlow.value
-                if (player != null) {
-                    clearPlaybackError()
-                    _currentPositionMs.value = recoveryPosMs
-                    player.playWhenReady = false
-                    _playWhenReady.value = false
-                    player.seekTo(recoveryPosMs)
-                    player.prepare()
-                    updateEffectivePlayingState(player)
-                    return
+                clearPlaybackError()
+                when (_loopMode.value) {
+                    LoopMode.LOOP_ONE -> {
+                        if (player != null) {
+                            _currentPositionMs.value = 0L
+                            player.seekTo(0L)
+                            player.playWhenReady = true
+                            _playWhenReady.value = true
+                            player.prepare()
+                            updateEffectivePlayingState(player)
+                        }
+                    }
+                    LoopMode.LOOP_FOLDER -> {
+                        handlePlaybackEnded()
+                    }
+                    LoopMode.OFF -> {
+                        handlePlaybackEnded()
+                        if (!_isPlaying.value) {
+                            player?.playWhenReady = false
+                            _playWhenReady.value = false
+                            if (player != null) {
+                                updateEffectivePlayingState(player)
+                            }
+                        }
+                    }
                 }
+                return
             }
 
             // Point 1D.3: If an adaptive MergingMediaSource throws onPlayerError, automatically fall back

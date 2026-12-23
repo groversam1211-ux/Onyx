@@ -3198,8 +3198,6 @@ private fun PlayerSettingsSubScreen(
             highlightedSettingId in setOf(
                 "player_lock_button",
                 "player_remember_brightness",
-                "player_seek_preview_card",
-                "player_fast_keyframe",
                 "player_double_tap_back",
                 "player_show_chapters",
                 "player_gesture_bar_size",
@@ -3336,28 +3334,6 @@ private fun PlayerSettingsSubScreen(
                         onUpdate { it.copy(showScreenLockButton = checked) }
                     },
                     testTag = "setting_show_lock_button"
-                )
-                SettingsCheckboxRow(
-                    title = "Seek Preview Card (Instant)",
-                    subtitle = "Show instant floating frame preview while dragging and jump cleanly on release",
-                    checked = settings.useSeekPreviewCard,
-                    accentColor = accentColor,
-                    isHighlighted = highlightedSettingId == "player_seek_preview_card",
-                    onCheckedChange = { checked ->
-                        onUpdate { it.copy(useSeekPreviewCard = checked) }
-                    },
-                    testTag = "setting_use_seek_preview_card"
-                )
-                SettingsCheckboxRow(
-                    title = "Fast Keyframe Scrubbing",
-                    subtitle = "Snap to nearest keyframe for instant scrubbing (turn off for exact frame accuracy)",
-                    checked = settings.fastKeyframeScrubbing,
-                    accentColor = accentColor,
-                    isHighlighted = highlightedSettingId == "player_fast_keyframe",
-                    onCheckedChange = { checked ->
-                        onUpdate { it.copy(fastKeyframeScrubbing = checked) }
-                    },
-                    testTag = "setting_fast_keyframe_scrubbing"
                 )
                 SettingsCheckboxRow(
                     title = "Double-tap the back button",
@@ -8937,22 +8913,6 @@ private val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         breadcrumb = "Settings › Player & Gestures",
         category = SettingsCategory.PLAYER,
         keywords = listOf("brightness", "remember", "persist", "screen", "dim", "luminance")
-    ),
-    SettingsSearchItem(
-        id = "player_seek_preview_card",
-        title = "Seek Preview Card (Instant)",
-        subtitle = "Show floating thumbnail frame preview while dragging the timeline seekbar",
-        breadcrumb = "Settings › Player & Gestures",
-        category = SettingsCategory.PLAYER,
-        keywords = listOf("seek", "preview", "thumbnail", "card", "scrub", "scrubbing", "slider", "frame")
-    ),
-    SettingsSearchItem(
-        id = "player_fast_keyframe",
-        title = "Fast Keyframe Scrubbing",
-        subtitle = "Snap to nearest keyframe for instant scrubbing vs exact frame accuracy",
-        breadcrumb = "Settings › Player & Gestures",
-        category = SettingsCategory.PLAYER,
-        keywords = listOf("keyframe", "fast", "seek", "scrub", "scrubbing", "exact", "frame")
     ),
     SettingsSearchItem(
         id = "player_double_tap_back",

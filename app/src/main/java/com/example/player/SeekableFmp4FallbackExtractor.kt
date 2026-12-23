@@ -2,6 +2,7 @@ package com.example.player
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.DataReader
@@ -19,6 +20,7 @@ import androidx.media3.extractor.SniffFailure
 import androidx.media3.extractor.TrackOutput
 import androidx.media3.extractor.mp4.FragmentedMp4Extractor
 import androidx.media3.extractor.text.SubtitleParser
+import java.io.EOFException
 import java.util.Arrays
 
 /**
@@ -110,6 +112,12 @@ internal class SeekableFmp4ExtractorWrapper(
     @Volatile
     private var repairedSeekMapEmitted = false
 
+    @Volatile
+    private var hasEmittedSeekMap = false
+
+    @Volatile
+    private var hasDeliveredMediaSample = false
+
     private fun getOrProbe(): Mp4BoxProbeResult? {
         if (probeAttempted) return cachedProbe
         synchronized(this) {
@@ -128,7 +136,41 @@ internal class SeekableFmp4ExtractorWrapper(
         delegate.init(object : ExtractorOutput {
             override fun track(id: Int, type: Int): TrackOutput {
                 val raw = output.track(id, type)
-                if (type != C.TRACK_TYPE_VIDEO) return raw
+                if (type != C.TRACK_TYPE_VIDEO) {
+                    return object : TrackOutput {
+                        override fun format(format: Format) = raw.format(format)
+
+                        override fun sampleData(
+                            input: DataReader,
+                            length: Int,
+                            allowEndOfInput: Boolean,
+                            sampleDataPart: Int
+                        ): Int {
+                            hasDeliveredMediaSample = true
+                            return raw.sampleData(input, length, allowEndOfInput, sampleDataPart)
+                        }
+
+                        override fun sampleData(
+                            data: ParsableByteArray,
+                            length: Int,
+                            sampleDataPart: Int
+                        ) {
+                            hasDeliveredMediaSample = true
+                            raw.sampleData(data, length, sampleDataPart)
+                        }
+
+                        override fun sampleMetadata(
+                            timeUs: Long,
+                            flags: Int,
+                            size: Int,
+                            offset: Int,
+                            cryptoData: TrackOutput.CryptoData?
+                        ) {
+                            hasDeliveredMediaSample = true
+                            raw.sampleMetadata(timeUs, flags, size, offset, cryptoData)
+                        }
+                    }
+                }
                 return object : TrackOutput {
                     override fun format(format: Format) {
                         val isVideo = format.sampleMimeType?.startsWith("video/") == true
@@ -149,13 +191,19 @@ internal class SeekableFmp4ExtractorWrapper(
                         length: Int,
                         allowEndOfInput: Boolean,
                         sampleDataPart: Int
-                    ): Int = raw.sampleData(input, length, allowEndOfInput, sampleDataPart)
+                    ): Int {
+                        hasDeliveredMediaSample = true
+                        return raw.sampleData(input, length, allowEndOfInput, sampleDataPart)
+                    }
 
                     override fun sampleData(
                         data: ParsableByteArray,
                         length: Int,
                         sampleDataPart: Int
-                    ) = raw.sampleData(data, length, sampleDataPart)
+                    ) {
+                        hasDeliveredMediaSample = true
+                        raw.sampleData(data, length, sampleDataPart)
+                    }
 
                     override fun sampleMetadata(
                         timeUs: Long,
@@ -163,13 +211,17 @@ internal class SeekableFmp4ExtractorWrapper(
                         size: Int,
                         offset: Int,
                         cryptoData: TrackOutput.CryptoData?
-                    ) = raw.sampleMetadata(timeUs, flags, size, offset, cryptoData)
+                    ) {
+                        hasDeliveredMediaSample = true
+                        raw.sampleMetadata(timeUs, flags, size, offset, cryptoData)
+                    }
                 }
             }
 
             override fun endTracks() = output.endTracks()
 
             override fun seekMap(seekMap: SeekMap) {
+                hasEmittedSeekMap = true
                 if (repairedSeekMapEmitted) {
                     // Prevent subsequent partial `sidx` updates from overwriting the full-file SeekMap
                     return
@@ -194,16 +246,38 @@ internal class SeekableFmp4ExtractorWrapper(
     }
 
     override fun read(input: ExtractorInput, seekPosition: PositionHolder): Int =
-        delegate.read(input, seekPosition)
+        try {
+            delegate.read(input, seekPosition)
+        } catch (eof: EOFException) {
+            val upstreamEof = (input as? FastBufferedExtractorInput)?.hasReachedUpstreamEof == true
+            val length = input.length
+            val isAtPhysicalTail = upstreamEof ||
+                (length != C.LENGTH_UNSET.toLong() && input.position >= length - TAIL_EOF_WINDOW_BYTES)
+            if (hasEmittedSeekMap && hasDeliveredMediaSample && isAtPhysicalTail) {
+                Log.w(
+                    TAG,
+                    "Tail EOF at pos=${input.position}/$length; ending fMP4 stream cleanly"
+                )
+                Extractor.RESULT_END_OF_INPUT
+            } else {
+                throw eof
+            }
+        }
 
     override fun seek(position: Long, timeUs: Long) = delegate.seek(position, timeUs)
 
-    override fun release() = delegate.release()
+    override fun release() {
+        hasEmittedSeekMap = false
+        hasDeliveredMediaSample = false
+        delegate.release()
+    }
 
     override fun getUnderlyingImplementation(): Extractor = delegate.underlyingImplementation
 
     companion object {
+        private const val TAG = "SeekableFmp4Fallback"
         private const val REPAIR_THRESHOLD_US = 5_000_000L
+        private const val TAIL_EOF_WINDOW_BYTES = 4L * 1024L * 1024L
     }
 }
 

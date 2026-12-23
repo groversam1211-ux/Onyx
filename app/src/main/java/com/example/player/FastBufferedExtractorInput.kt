@@ -27,6 +27,13 @@ internal class FastBufferedExtractorInput(
     private var bufPeekPos: Int = 0
     private var bufEnd: Int = 0
     private var position: Long = delegate.position
+    private var _hasReachedUpstreamEof: Boolean = false
+
+    val hasReachedUpstreamEof: Boolean
+        get() = _hasReachedUpstreamEof
+
+    val expectedDelegatePosition: Long
+        get() = position + (bufEnd - bufReadPos).toLong()
 
     private fun copyBytes(src: ByteArray, srcPos: Int, dst: ByteArray, dstPos: Int, length: Int) {
         if (length == 1) {
@@ -56,9 +63,17 @@ internal class FastBufferedExtractorInput(
         bufReadPos = 0
         bufPeekPos = 0
         bufEnd = 0
-        val filled = delegate.read(buf, 0, buf.size)
+        val filled = try {
+            delegate.read(buf, 0, buf.size)
+        } catch (e: EOFException) {
+            _hasReachedUpstreamEof = true
+            throw e
+        }
         if (filled > 0) {
+            _hasReachedUpstreamEof = false
             bufEnd = filled
+        } else if (filled == C.RESULT_END_OF_INPUT) {
+            _hasReachedUpstreamEof = true
         }
         return filled
     }
@@ -97,14 +112,23 @@ internal class FastBufferedExtractorInput(
         ensurePeekCapacity(minBytesFromPeekPos)
         while ((bufEnd - bufPeekPos) < minBytesFromPeekPos) {
             val space = buf.size - bufEnd
-            val read = delegate.read(buf, bufEnd, space)
+            val read = try {
+                delegate.read(buf, bufEnd, space)
+            } catch (e: EOFException) {
+                _hasReachedUpstreamEof = true
+                throw e
+            }
             if (read == C.RESULT_END_OF_INPUT || read == 0) {
+                if (read == C.RESULT_END_OF_INPUT) {
+                    _hasReachedUpstreamEof = true
+                }
                 if (allowEndOfInput) {
                     return false
                 }
                 throw EOFException()
             }
             if (read > 0) {
+                _hasReachedUpstreamEof = false
                 bufEnd += read
             }
         }
@@ -127,9 +151,17 @@ internal class FastBufferedExtractorInput(
             bufReadPos = 0
             bufPeekPos = 0
             bufEnd = 0
-            val read = delegate.read(target, offset, length)
+            val read = try {
+                delegate.read(target, offset, length)
+            } catch (e: EOFException) {
+                _hasReachedUpstreamEof = true
+                throw e
+            }
             if (read > 0) {
+                _hasReachedUpstreamEof = false
                 position += read.toLong()
+            } else if (read == C.RESULT_END_OF_INPUT) {
+                _hasReachedUpstreamEof = true
             }
             return read
         }
@@ -174,14 +206,23 @@ internal class FastBufferedExtractorInput(
                     bufReadPos = 0
                     bufPeekPos = 0
                     bufEnd = 0
-                    val got = delegate.read(target, offset + totalRead, remaining)
+                    val got = try {
+                        delegate.read(target, offset + totalRead, remaining)
+                    } catch (e: EOFException) {
+                        _hasReachedUpstreamEof = true
+                        throw e
+                    }
                     if (got == C.RESULT_END_OF_INPUT || got == 0) {
+                        if (got == C.RESULT_END_OF_INPUT) {
+                            _hasReachedUpstreamEof = true
+                        }
                         if (totalRead == 0 && allowEndOfInput) {
                             return false
                         }
                         throw EOFException()
                     }
                     if (got > 0) {
+                        _hasReachedUpstreamEof = false
                         position += got.toLong()
                         totalRead += got
                     }
@@ -226,9 +267,17 @@ internal class FastBufferedExtractorInput(
         bufReadPos = 0
         bufPeekPos = 0
         bufEnd = 0
-        val skipped = delegate.skip(length)
+        val skipped = try {
+            delegate.skip(length)
+        } catch (e: EOFException) {
+            _hasReachedUpstreamEof = true
+            throw e
+        }
         if (skipped > 0) {
+            _hasReachedUpstreamEof = false
             position += skipped.toLong()
+        } else if (skipped == C.RESULT_END_OF_INPUT) {
+            _hasReachedUpstreamEof = true
         }
         return skipped
     }
@@ -250,12 +299,21 @@ internal class FastBufferedExtractorInput(
         }
         val remaining = length - totalSkipped
         val allowEof = (totalSkipped == 0) && allowEndOfInput
-        val ok = delegate.skipFully(remaining, allowEof)
+        val ok = try {
+            delegate.skipFully(remaining, allowEof)
+        } catch (e: EOFException) {
+            _hasReachedUpstreamEof = true
+            throw e
+        }
         if (!ok) {
+            _hasReachedUpstreamEof = true
             if (allowEof) {
                 return false
             }
             throw EOFException()
+        }
+        if (remaining > 0) {
+            _hasReachedUpstreamEof = false
         }
         position += remaining.toLong()
         return true
@@ -278,13 +336,20 @@ internal class FastBufferedExtractorInput(
         }
         ensurePeekCapacity(minOf(length, buf.size))
         val space = buf.size - bufEnd
-        val read = delegate.read(buf, bufEnd, space)
+        val read = try {
+            delegate.read(buf, bufEnd, space)
+        } catch (e: EOFException) {
+            _hasReachedUpstreamEof = true
+            throw e
+        }
         if (read == C.RESULT_END_OF_INPUT) {
+            _hasReachedUpstreamEof = true
             return C.RESULT_END_OF_INPUT
         }
         if (read <= 0) {
             return read
         }
+        _hasReachedUpstreamEof = false
         bufEnd += read
         val toCopy = minOf(length, bufEnd - bufPeekPos)
         copyBytes(buf, bufPeekPos, target, offset, toCopy)
@@ -342,6 +407,7 @@ internal class FastBufferedExtractorInput(
         bufReadPos = 0
         bufPeekPos = 0
         bufEnd = 0
+        _hasReachedUpstreamEof = false
         this.position = position
         delegate.setRetryPosition(position, e)
     }

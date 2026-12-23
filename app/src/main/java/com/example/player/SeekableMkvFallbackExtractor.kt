@@ -4,8 +4,12 @@ import android.content.Context
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.C
+import androidx.media3.common.DataReader
+import androidx.media3.common.Format
+import androidx.media3.common.util.ParsableByteArray
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.extractor.Extractor
 import androidx.media3.extractor.ExtractorInput
@@ -17,6 +21,7 @@ import androidx.media3.extractor.SeekPoint
 import androidx.media3.extractor.SniffFailure
 import androidx.media3.extractor.TrackOutput
 import androidx.media3.extractor.text.SubtitleParser
+import java.io.EOFException
 import java.io.File
 import java.io.FileInputStream
 import java.nio.ByteBuffer
@@ -138,6 +143,12 @@ internal class SeekableMkvFallbackExtractor(
     private var lastRawInput: ExtractorInput? = null
     private var bufferedInput: FastBufferedExtractorInput? = null
 
+    @Volatile
+    private var hasEmittedSeekMap: Boolean = false
+
+    @Volatile
+    private var hasDeliveredMediaSample: Boolean = false
+
     override fun sniff(input: ExtractorInput): Boolean = delegate.sniff(input)
 
     override fun getSniffFailureDetails(): List<SniffFailure> = delegate.sniffFailureDetails
@@ -148,12 +159,46 @@ internal class SeekableMkvFallbackExtractor(
                 if (type == C.TRACK_TYPE_VIDEO && videoTrackNumber <= 0 && id > 0) {
                     videoTrackNumber = id
                 }
-                return output.track(id, type)
+                val raw = output.track(id, type)
+                return object : TrackOutput {
+                    override fun format(format: Format) = raw.format(format)
+
+                    override fun sampleData(
+                        input: DataReader,
+                        length: Int,
+                        allowEndOfInput: Boolean,
+                        sampleDataPart: Int
+                    ): Int {
+                        hasDeliveredMediaSample = true
+                        return raw.sampleData(input, length, allowEndOfInput, sampleDataPart)
+                    }
+
+                    override fun sampleData(
+                        data: ParsableByteArray,
+                        length: Int,
+                        sampleDataPart: Int
+                    ) {
+                        hasDeliveredMediaSample = true
+                        raw.sampleData(data, length, sampleDataPart)
+                    }
+
+                    override fun sampleMetadata(
+                        timeUs: Long,
+                        flags: Int,
+                        size: Int,
+                        offset: Int,
+                        cryptoData: TrackOutput.CryptoData?
+                    ) {
+                        hasDeliveredMediaSample = true
+                        raw.sampleMetadata(timeUs, flags, size, offset, cryptoData)
+                    }
+                }
             }
 
             override fun endTracks() = output.endTracks()
 
             override fun seekMap(seekMap: SeekMap) {
+                hasEmittedSeekMap = true
                 if (seekMap.isSeekable) {
                     if (activePartialSeekMap != null) {
                         clearActivePartialSeekMap(notifyListener = true)
@@ -190,15 +235,35 @@ internal class SeekableMkvFallbackExtractor(
     }
 
     override fun read(input: ExtractorInput, seekPosition: PositionHolder): Int {
-        val activeInput = if (input === lastRawInput && bufferedInput != null) {
-            bufferedInput!!
+        val existing = bufferedInput
+        val activeInput = if (
+            input === lastRawInput &&
+            existing != null &&
+            input.position == existing.expectedDelegatePosition
+        ) {
+            existing
         } else {
             FastBufferedExtractorInput(input).also {
                 lastRawInput = input
                 bufferedInput = it
             }
         }
-        return delegate.read(activeInput, seekPosition)
+        return try {
+            delegate.read(activeInput, seekPosition)
+        } catch (eof: EOFException) {
+            val length = input.length
+            val isAtPhysicalTail = activeInput.hasReachedUpstreamEof ||
+                (length != C.LENGTH_UNSET.toLong() && activeInput.position >= length - TAIL_EOF_WINDOW_BYTES)
+            if (hasEmittedSeekMap && hasDeliveredMediaSample && isAtPhysicalTail) {
+                Log.w(
+                    TAG,
+                    "Tail EOF at pos=${activeInput.position}/$length; ending stream cleanly"
+                )
+                Extractor.RESULT_END_OF_INPUT
+            } else {
+                throw eof
+            }
+        }
     }
 
     override fun seek(position: Long, timeUs: Long) {
@@ -210,6 +275,8 @@ internal class SeekableMkvFallbackExtractor(
     override fun release() {
         lastRawInput = null
         bufferedInput = null
+        hasEmittedSeekMap = false
+        hasDeliveredMediaSample = false
         try {
             clearActivePartialSeekMap(notifyListener = true)
         } finally {
@@ -230,6 +297,11 @@ internal class SeekableMkvFallbackExtractor(
         } else if (notifyListener) {
             onPartialMkvSeekMapChanged?.invoke(null)
         }
+    }
+
+    companion object {
+        private const val TAG = "SeekableMkvFallback"
+        private const val TAIL_EOF_WINDOW_BYTES = 4L * 1024L * 1024L
     }
 }
 

@@ -268,13 +268,27 @@ fun mapPlaybackError(error: PlaybackException): OnyxMappedPlaybackError {
         }
     }
 
-    val rawCauseMessage = error.cause?.message?.trim()?.takeIf { it.isNotEmpty() }
+    val rootCause = generateSequence<Throwable>(error.cause) { cur ->
+        val next = cur.cause
+        if (next === cur) null else next
+    }.take(16).lastOrNull()
+    val rootCauseClass = rootCause?.javaClass?.simpleName?.takeIf { it.isNotBlank() }
+    val rawCauseMessage = rootCause?.message?.trim()?.takeIf { it.isNotEmpty() }
+        ?: error.cause?.message?.trim()?.takeIf { it.isNotEmpty() }
         ?: error.message?.trim()?.takeIf { it.isNotEmpty() }
     val technicalDetails = buildString {
         append(error.errorCodeName)
-        if (!rawCauseMessage.isNullOrBlank() && rawCauseMessage != error.errorCodeName) {
+        val causeLine = when {
+            !rootCauseClass.isNullOrBlank() &&
+                !rawCauseMessage.isNullOrBlank() &&
+                rawCauseMessage != error.errorCodeName -> "$rootCauseClass: $rawCauseMessage"
+            !rootCauseClass.isNullOrBlank() -> rootCauseClass
+            !rawCauseMessage.isNullOrBlank() && rawCauseMessage != error.errorCodeName -> rawCauseMessage
+            else -> null
+        }
+        if (!causeLine.isNullOrBlank()) {
             append("\n")
-            append(rawCauseMessage.take(360))
+            append(causeLine.take(360))
         }
     }
 
