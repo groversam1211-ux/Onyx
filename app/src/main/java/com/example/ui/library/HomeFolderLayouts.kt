@@ -1009,8 +1009,8 @@ internal fun PocketPrimaryFrontCard(
             .clip(shape)
             .background(spec.cardFallbackBg)
             .border(
-                width = if (isSelected) 1.6.dp else spec.frontBorderWidth,
-                color = if (isSelected) accentColor else spec.frontBorderColor,
+                width = spec.frontBorderWidth,
+                color = spec.frontBorderColor,
                 shape = shape
             )
     ) {

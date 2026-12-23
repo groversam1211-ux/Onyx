@@ -7,6 +7,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -1548,7 +1549,7 @@ fun MyApplicationTheme(
         tween<Float>(durationMillis = 240, easing = FastOutSlowInEasing)
     }
     val polarityDissolveSpec = remember {
-        tween<Float>(durationMillis = 220, easing = FastOutSlowInEasing)
+        tween<Float>(durationMillis = 340, easing = CubicBezierEasing(0.35f, 0.0f, 0.25f, 1.0f))
     }
     val captureLayer = rememberGraphicsLayer()
     var capturePending by remember { mutableStateOf(false) }

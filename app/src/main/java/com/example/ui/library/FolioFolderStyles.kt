@@ -1135,7 +1135,12 @@ private fun getOrBuildFolioFrontChromeBitmap(
             drawPath(frontFlapPath, brush = bottomDepthBrush)
             drawPath(lipPath, color = themeSpec.frostInnerLipGlowColor, style = innerGlowStroke)
             drawPath(lipPath, brush = themeSpec.frostLipSpecularBrush, style = specularLipStroke)
-            drawPath(backTabPath, color = baseOuterRimColor, style = outerRimStroke)
+            // Keep only the lower perimeter overlapped by the front flap in the foreground bitmap;
+            // the upper tab/shoulder rim renders in the background pass so rising selected thumbnails
+            // never show the backwall stroke cutting across their faces.
+            clipPath(frontFlapPath) {
+                drawPath(backTabPath, color = baseOuterRimColor, style = outerRimStroke)
+            }
         }
     }
 
@@ -1454,6 +1459,7 @@ internal fun OnyxFolioFolderCard(
             .drawWithCache {
                 val cachedGeo = getOrBuildFolioGeometry(size, this, style, geo)
                 val backTabPath = cachedGeo.backTabPath
+                val outerRimStroke = Stroke(width = baseOuterRimWidthDp.dp.toPx())
                 val backStroke = Stroke(width = 1.dp.toPx())
                 val back3Path = cachedGeo.back3Path
                 val back3Pivot = cachedGeo.back3Pivot
@@ -1475,6 +1481,7 @@ internal fun OnyxFolioFolderCard(
                         drawPath(backTabPath, brush = blurBrush)
                         drawPath(backTabPath, brush = themeSpec.backWashOverlay)
                     }
+                    drawPath(backTabPath, color = baseOuterRimColor, style = outerRimStroke)
 
                     val showCanvasBack3 = latestShowCanvasBack3.value
                     val showCanvasMid2 = latestShowCanvasMid2.value
@@ -2026,7 +2033,6 @@ internal fun OnyxGlassPocketUnboundCard(
     }
     val titleColor = if (isLight) onyxTheme.primaryTextColor else Color(0xFFF6F7FB)
     val subtitleColor = if (isLight) onyxTheme.secondaryTextColor else Color(0xFFBFC5D2)
-    val selectedLipColor = if (isLight) accentColor else lerp(accentColor, Color.White, 0.20f)
 
     Box(
         modifier = Modifier
@@ -2224,28 +2230,24 @@ internal fun OnyxGlassPocketUnboundCard(
                 .drawWithCache {
                     val outerOutline = FolioSleeveFrontShape.createOutline(size, layoutDirection, this)
                     val rimStroke = Stroke(width = (if (isPureGlass) 1.25.dp else 0.75.dp).toPx() * 2f)
-                    val selStroke = Stroke(width = 1.5.dp.toPx() * 2f)
+                    val selStroke = Stroke(width = 1.8.dp.toPx())
                     val lipY = 0.75.dp.toPx()
                     val lipInset = 12.dp.toPx()
                     val lipStrokePx = 1.15.dp.toPx()
                     onDrawWithContent {
                         drawContent()
-                        val sel = selectionProgressState.value.coerceIn(0f, 1f)
-                        if (sel < 0.999f) {
-                            if (pureRimBrush != null) {
-                                drawOutline(
-                                    outline = outerOutline,
-                                    brush = pureRimBrush,
-                                    alpha = 1f - sel,
-                                    style = rimStroke
-                                )
-                            } else {
-                                drawOutline(
-                                    outline = outerOutline,
-                                    color = sleevePerimeterColor.copy(alpha = sleevePerimeterColor.alpha * (1f - sel)),
-                                    style = rimStroke
-                                )
-                            }
+                        if (pureRimBrush != null) {
+                            drawOutline(
+                                outline = outerOutline,
+                                brush = pureRimBrush,
+                                style = rimStroke
+                            )
+                        } else {
+                            drawOutline(
+                                outline = outerOutline,
+                                color = sleevePerimeterColor,
+                                style = rimStroke
+                            )
                         }
                         // Tactile specular top lip highlight
                         drawLine(
@@ -2255,10 +2257,11 @@ internal fun OnyxGlassPocketUnboundCard(
                             strokeWidth = lipStrokePx,
                             cap = StrokeCap.Round
                         )
+                        val sel = selectionProgressState.value.coerceIn(0f, 1f)
                         if (sel > 0.001f) {
                             drawOutline(
                                 outline = outerOutline,
-                                color = selectedLipColor.copy(alpha = (if (isLight) 0.78f else 0.90f) * sel),
+                                color = accentColor.copy(alpha = sel),
                                 style = selStroke
                             )
                         }
@@ -2613,6 +2616,7 @@ private fun OnyxFolioUnboundCard(
             .drawWithCache {
                 val cachedGeo = getOrBuildFolioGeometry(size, this, FolioFolderStyle.CLASSIC, geo)
                 val backTabPath = cachedGeo.backTabPath
+                val outerRimStroke = Stroke(width = geo.outerRimWidthDp.dp.toPx())
                 val isLight = onyxTheme.isLightTheme
                 val shadowAlpha = when {
                     baseZIndex > 0.5f -> if (isLight) 0.16f else 0.44f
@@ -2633,6 +2637,7 @@ private fun OnyxFolioUnboundCard(
                         drawPath(backTabPath, brush = blurBrush)
                         drawPath(backTabPath, brush = themeSpec.backWashOverlay)
                     }
+                    drawPath(backTabPath, color = themeSpec.backRimColor, style = outerRimStroke)
                 }
             }
             .testTag("folder_folio_${data.bucketId}")

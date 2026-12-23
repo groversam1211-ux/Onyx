@@ -1334,7 +1334,7 @@ internal fun UiAndThemesSettingsSubScreen(
                         .padding(4.dp)
                 ) {
                     AppBaseThemeMode.entries.forEach { mode ->
-                        val selected = settings.baseThemeMode == mode
+                        val selected = onyxTheme.baseThemeMode == mode
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center,
@@ -1415,7 +1415,7 @@ internal fun UiAndThemesSettingsSubScreen(
                         val selected = settings.appUiTheme == theme
                         AppUiThemePreviewCard(
                             theme = theme,
-                            baseThemeMode = settings.baseThemeMode,
+                            baseThemeMode = onyxTheme.baseThemeMode,
                             selected = selected,
                             dynamicCinemaAmbientColor = onyxTheme.dynamicCinemaAmbientColor,
                             onClick = {
