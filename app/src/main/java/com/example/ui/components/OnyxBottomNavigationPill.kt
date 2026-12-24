@@ -80,8 +80,8 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-private const val DOCK_PILL_SPRING_DAMPING = 0.72f
-private const val DOCK_PILL_SPRING_STIFFNESS = 420f
+private const val DOCK_PILL_SPRING_DAMPING = 0.76f
+private const val DOCK_PILL_SPRING_STIFFNESS = 340f
 private const val DOCK_PILL_MAX_STRETCH_X = 0.15f
 private const val DOCK_PILL_MAX_SQUASH_Y = 0.06f
 private const val DOCK_PILL_DRAG_LIFT = 0.04f
@@ -276,6 +276,11 @@ fun OnyxBottomNavigationPill(
             val slotWidthDp = ((maxWidth - totalSpacingDp) / tabCount).coerceAtLeast(24.dp)
             val slotWidthPx = with(density) { slotWidthDp.toPx() }
             val slotStepPx = with(density) { (slotWidthDp + effectiveSpacingDp).toPx() }
+            val outerHorizontalPaddingPx = with(density) {
+                (if (isDenseFiveTabLayout) 6.dp else 8.dp).toPx()
+            }
+            val edgeSafetyPx = with(density) { 1.dp.toPx() }
+            val totalTrackWidthPx = slotWidthPx + (tabCount - 1) * slotStepPx
 
             // Layer 1 (Background): Single shared active-tab squircle pill gliding on the GPU
             Box(
@@ -302,8 +307,19 @@ fun OnyxBottomNavigationPill(
                             0f
                         }
                         val liftScale = 1f + (dragLiftProgress * DOCK_PILL_DRAG_LIFT)
+                        val pillLeftPx = pos * slotStepPx
+                        val roomLeftPx = (pillLeftPx + outerHorizontalPaddingPx - edgeSafetyPx).coerceAtLeast(0f)
+                        val roomRightPx = ((totalTrackWidthPx - (pillLeftPx + slotWidthPx)) + outerHorizontalPaddingPx - edgeSafetyPx)
+                            .coerceAtLeast(0f)
+                        val minEdgeRoomPx = minOf(roomLeftPx, roomRightPx)
+                        val edgeSafeMaxScaleX = if (slotWidthPx > 0f) {
+                            1f + (2f * minEdgeRoomPx / slotWidthPx)
+                        } else {
+                            1f
+                        }
+                        val desiredScaleX = (1f + (dropletEnergy * DOCK_PILL_MAX_STRETCH_X)) * liftScale
                         transformOrigin = TransformOrigin.Center
-                        scaleX = (1f + (dropletEnergy * DOCK_PILL_MAX_STRETCH_X)) * liftScale
+                        scaleX = minOf(desiredScaleX, edgeSafeMaxScaleX)
                         scaleY = (1f - (dropletEnergy * DOCK_PILL_MAX_SQUASH_Y)) * liftScale
                     }
                     .clip(innerPillShape)

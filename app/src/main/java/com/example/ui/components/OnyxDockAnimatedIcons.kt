@@ -235,7 +235,12 @@ fun OnyxDockAnimatedIcon(
         .then(semanticMod)
         .graphicsLayer {
             val p = progress.value
-            val bounceScale = if (isSelected && triggerKey > 0 && p in 0.001f..0.999f) {
+            val bounceScale = if (
+                tab != BottomTab.FAVORITES &&
+                isSelected &&
+                triggerKey > 0 &&
+                p in 0.001f..0.999f
+            ) {
                 lerpKeyframes(
                     p,
                     0.00f to 0.90f,
@@ -433,7 +438,7 @@ private fun SearchAnimatedIcon(
                 val handleStart = Offset(15.2f * s, 15.2f * s)
                 val handleEnd = Offset(20.0f * s, 20.0f * s)
                 val lensStrokeUnselected = Stroke(width = 1.85f * s, cap = StrokeCap.Round)
-                val lensStrokeSelected = Stroke(width = 2.15f * s, cap = StrokeCap.Round)
+                val lensStrokeSelected = Stroke(width = 2.40f * s, cap = StrokeCap.Round)
                 val glintStroke = Stroke(width = 1.65f * s, cap = StrokeCap.Round)
                 val glintInset = 2.15f * s
                 val glintRectSize = Size((lensRadius - glintInset) * 2f, (lensRadius - glintInset) * 2f)
@@ -460,13 +465,13 @@ private fun SearchAnimatedIcon(
                             color = if (presence > 0.5f) lerp(baseInk, focalColor, presence * 0.25f) else baseInk,
                             start = handleStart,
                             end = handleEnd,
-                            strokeWidth = (1.95f + presence * 0.35f) * s,
+                            strokeWidth = (1.95f + presence * 0.45f) * s,
                             cap = StrokeCap.Round
                         )
                         scale(scale = lensPop, pivot = lensCenter) {
                             if (presence > 0.02f) {
                                 drawCircle(
-                                    color = focalColor.copy(alpha = 0.16f * presence),
+                                    color = baseInk.copy(alpha = 0.11f * presence),
                                     radius = lensRadius,
                                     center = lensCenter
                                 )
@@ -521,13 +526,14 @@ private fun HistoryAnimatedIcon(
                 val arcTopLeft = Offset(center.x - arcRadius, center.y - arcRadius)
                 val arcSize = Size(arcRadius * 2f, arcRadius * 2f)
                 val baseArcStroke = Stroke(width = 1.85f * s, cap = StrokeCap.Round)
-                val activeArcStroke = Stroke(width = 2.05f * s, cap = StrokeCap.Round)
+                val activeArcStroke = Stroke(width = 2.20f * s, cap = StrokeCap.Round)
                 val arrowPath = Path().apply {
                     moveTo(3.4f * s, 7.1f * s)
                     lineTo(4.05f * s, 11.45f * s)
                     lineTo(8.3f * s, 10.75f * s)
                 }
                 val arrowStroke = Stroke(width = 1.85f * s, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                val activeArrowStroke = Stroke(width = 2.15f * s, cap = StrokeCap.Round, join = StrokeJoin.Round)
                 onDrawBehind {
                     val p = progressState.value
                     val activeBurst = presence > 0.01f && p in 0.001f..0.999f
@@ -537,6 +543,15 @@ private fun HistoryAnimatedIcon(
                     val minuteRot = if (activeBurst) {
                         -180f * (1f - DockEaseOutBack.transform(((p - 0.05f) / 0.90f).coerceIn(0f, 1f)))
                     } else 0f
+
+                    // Subtle inner clock-dial fill matching active dock visual weight
+                    if (presence > 0.02f) {
+                        drawCircle(
+                            color = baseInk.copy(alpha = 0.11f * presence),
+                            radius = arcRadius,
+                            center = center
+                        )
+                    }
 
                     // Outer rewind arc + arrowhead whipping counter-clockwise
                     rotate(degrees = arcRotation, pivot = center) {
@@ -549,7 +564,11 @@ private fun HistoryAnimatedIcon(
                             size = arcSize,
                             style = if (presence > 0.5f) activeArcStroke else baseArcStroke
                         )
-                        drawPath(arrowPath, color = baseInk, style = arrowStroke)
+                        drawPath(
+                            arrowPath,
+                            color = baseInk,
+                            style = if (presence > 0.5f) activeArrowStroke else arrowStroke
+                        )
                     }
 
                     // Hour hand (steady anchor)
@@ -943,7 +962,7 @@ private fun AllVideosAnimatedIcon(
 }
 
 // ---------------------------------------------------------------------------
-// 8. FAVORITES — Heart (double-beat pulse + inner highlight + top-right spark)
+// 8. FAVORITES — Heart (self-contained double-heartbeat + clipped diagonal sheen)
 // ---------------------------------------------------------------------------
 @Composable
 private fun FavoritesAnimatedIcon(
@@ -994,12 +1013,25 @@ private fun FavoritesAnimatedIcon(
                     close()
                 }
                 val heartStroke = Stroke(width = 1.85f * s, join = StrokeJoin.Round)
-                val lobeGlowBrush = Brush.radialGradient(
-                    colors = listOf(Color.White.copy(alpha = 0.44f), Color.Transparent),
-                    center = Offset(8.8f * s, 8.2f * s),
-                    radius = 5.4f * s
+                val sheenBaseColor = if (focalColor.luminance() > 0.72f) {
+                    Color(0xFF334155)
+                } else {
+                    Color.White
+                }
+                val sheenMaxAlpha = if (focalColor.luminance() > 0.72f) 0.28f else 0.48f
+                val sheenWidth = 10.0f * s
+                val sheenHeight = 28.0f * s
+                val sheenTopLeft = Offset(center.x - sheenWidth * 0.5f, center.y - sheenHeight * 0.5f)
+                val sheenSize = Size(sheenWidth, sheenHeight)
+                val sheenBrush = Brush.linearGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        sheenBaseColor.copy(alpha = sheenMaxAlpha),
+                        Color.Transparent
+                    ),
+                    start = Offset(sheenTopLeft.x, center.y),
+                    end = Offset(sheenTopLeft.x + sheenWidth, center.y)
                 )
-                val sparkOrigin = Offset(19.6f * s, 4.4f * s)
                 onDrawBehind {
                     val p = progressState.value
                     val activeBurst = presence > 0.01f && p in 0.001f..0.999f
@@ -1007,46 +1039,49 @@ private fun FavoritesAnimatedIcon(
                         lerpKeyframes(
                             p,
                             0.00f to 1.00f,
-                            0.20f to 1.22f,
-                            0.42f to 0.94f,
-                            0.66f to 1.06f,
+                            0.18f to 1.20f,
+                            0.40f to 0.93f,
+                            0.64f to 1.08f,
                             1.00f to 1.00f
                         )
                     } else 1f
+                    val tiltDeg = if (activeBurst) {
+                        lerpKeyframes(
+                            p,
+                            0.00f to 0f,
+                            0.22f to -5f,
+                            0.58f to 3f,
+                            1.00f to 0f
+                        )
+                    } else 0f
                     val fillColor = lerp(baseInk, focalColor, presence)
 
-                    scale(scale = beatScale, pivot = center) {
-                        if (presence > 0.02f) {
-                            drawPath(heartPath, color = fillColor.copy(alpha = presence), style = Fill)
-                            clipPath(heartPath) {
-                                drawRect(brush = lobeGlowBrush, alpha = presence * 0.85f)
+                    rotate(degrees = tiltDeg, pivot = center) {
+                        scale(scale = beatScale, pivot = center) {
+                            if (presence > 0.02f) {
+                                drawPath(heartPath, color = fillColor.copy(alpha = presence), style = Fill)
+                                if (activeBurst && p in 0.12f..0.82f) {
+                                    val sp = ((p - 0.12f) / 0.70f).coerceIn(0f, 1f)
+                                    val sheenAlpha = sin(sp * PI).toFloat().coerceIn(0f, 1f) * presence
+                                    val travel = (sp * 2f - 1f) * 11.5f * s
+                                    clipPath(heartPath) {
+                                        translate(left = travel, top = -travel * 0.85f) {
+                                            rotate(degrees = -36f, pivot = center) {
+                                                drawRect(
+                                                    brush = sheenBrush,
+                                                    topLeft = sheenTopLeft,
+                                                    size = sheenSize,
+                                                    alpha = sheenAlpha
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            if (presence < 0.98f) {
+                                drawPath(heartPath, color = baseInk, style = heartStroke)
                             }
                         }
-                        if (presence < 0.98f) {
-                            drawPath(heartPath, color = baseInk, style = heartStroke)
-                        }
-                    }
-
-                    // Minimalist top-right accent spark that blooms and fades out cleanly
-                    if (activeBurst && p in 0.14f..0.88f) {
-                        val sp = ((p - 0.14f) / 0.74f).coerceIn(0f, 1f)
-                        val sparkAlpha = sin(sp * PI).toFloat().coerceIn(0f, 1f)
-                        val ray = (1.6f + sp * 1.4f) * s
-                        val sparkColor = focalColor.copy(alpha = sparkAlpha)
-                        drawLine(
-                            color = sparkColor,
-                            start = Offset(sparkOrigin.x - ray, sparkOrigin.y),
-                            end = Offset(sparkOrigin.x + ray, sparkOrigin.y),
-                            strokeWidth = 1.35f * s,
-                            cap = StrokeCap.Round
-                        )
-                        drawLine(
-                            color = sparkColor,
-                            start = Offset(sparkOrigin.x, sparkOrigin.y - ray),
-                            end = Offset(sparkOrigin.x, sparkOrigin.y + ray),
-                            strokeWidth = 1.35f * s,
-                            cap = StrokeCap.Round
-                        )
                     }
                 }
             }
