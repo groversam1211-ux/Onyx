@@ -129,7 +129,8 @@ fun OnyxBottomNavigationPill(
     val onyxTheme = LocalOnyxThemeState.current
     val haptic = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
-    val animationsEnabled = rememberSystemAnimationsEnabled()
+    val systemAnimationsEnabled = rememberSystemAnimationsEnabled()
+    val animationsEnabled = onyxTheme.enableNavBarAnimations && systemAnimationsEnabled
 
     val clampedHeightPercent = heightPercent.coerceIn(75, 130)
     val clampedMaxWidthPercent = maxWidthPercent.coerceIn(65, 100)
@@ -228,11 +229,11 @@ fun OnyxBottomNavigationPill(
                 shape = navBarShape,
                 theme = onyxTheme,
                 useLiveBackdropBlur = !isPreview,
-                blurEnabled = blurEnabled,
+                blurEnabled = blurEnabled && onyxTheme.enableBackdropBlur,
                 isDock = true
             )
             .then(
-                if (onyxTheme.appUiTheme == AppUiTheme.PURE_GLASS) {
+                if (onyxTheme.appUiTheme == AppUiTheme.PURE_GLASS && onyxTheme.enableBackdropBlur) {
                     val isLight = onyxTheme.isLightTheme
                     val glow = onyxTheme.borderGlowIntensity
                     val topSheenBrush = remember(isLight, glow) {
@@ -494,6 +495,7 @@ fun OnyxBottomNavigationPill(
                                     isLightTheme = onyxTheme.isLightTheme,
                                     triggerKey = tabTriggerKey,
                                     arrivalDelayMs = tabArrivalDelay,
+                                    animationsEnabled = animationsEnabled,
                                     contentDescription = tab.label,
                                     modifier = Modifier.size(iconSize)
                                 )
@@ -521,6 +523,7 @@ fun OnyxBottomNavigationPill(
                                 isLightTheme = onyxTheme.isLightTheme,
                                 triggerKey = tabTriggerKey,
                                 arrivalDelayMs = tabArrivalDelay,
+                                animationsEnabled = animationsEnabled,
                                 contentDescription = tab.label,
                                 modifier = Modifier.size(iconSize)
                             )

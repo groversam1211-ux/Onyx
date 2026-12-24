@@ -1854,6 +1854,9 @@ class NocturnePrefs(context: Context) {
                 ),
                 customFontFileName = prefs.getString("onyx_custom_font_file_v1", "")?.trim().orEmpty(),
                 customFontDisplayName = prefs.getString("onyx_custom_font_name_v1", "")?.trim().orEmpty(),
+                enableBackdropBlur = prefs.getBoolean(KEY_PERF_ENABLE_BACKDROP_BLUR, true),
+                enableNavBarAnimations = prefs.getBoolean(KEY_PERF_ENABLE_NAV_BAR_ANIMATIONS, true),
+                enableFolderEffects = prefs.getBoolean(KEY_PERF_ENABLE_FOLDER_EFFECTS, true),
                 newTagPeriod = NewTagPeriod.entries.find { it.name == newTagRaw } ?: NewTagPeriod.DAYS_7,
                 hiddenFolderBucketIds = hiddenFolders,
                 hiddenFolderPaths = hiddenFolderPaths,
@@ -2002,6 +2005,9 @@ class NocturnePrefs(context: Context) {
                 .putString("onyx_app_font_preset_v1", value.appFontPreset.name)
                 .putString("onyx_custom_font_file_v1", value.customFontFileName.trim())
                 .putString("onyx_custom_font_name_v1", value.customFontDisplayName.trim())
+                .putBoolean(KEY_PERF_ENABLE_BACKDROP_BLUR, value.enableBackdropBlur)
+                .putBoolean(KEY_PERF_ENABLE_NAV_BAR_ANIMATIONS, value.enableNavBarAnimations)
+                .putBoolean(KEY_PERF_ENABLE_FOLDER_EFFECTS, value.enableFolderEffects)
                 .putString("stage3_set_new_tag", value.newTagPeriod.name)
                 .putStringSet("stage3_set_hidden_folders", value.hiddenFolderBucketIds)
                 .putStringSet("onyx_hidden_folder_paths_v1", value.hiddenFolderPaths)
@@ -2761,6 +2767,9 @@ class NocturnePrefs(context: Context) {
     private fun progressKey(uriString: String): String = "video_progress_${uriString.hashCode()}"
 
     companion object {
+        internal const val KEY_PERF_ENABLE_BACKDROP_BLUR = "onyx_perf_enable_backdrop_blur_v1"
+        internal const val KEY_PERF_ENABLE_NAV_BAR_ANIMATIONS = "onyx_perf_enable_nav_bar_animations_v1"
+        internal const val KEY_PERF_ENABLE_FOLDER_EFFECTS = "onyx_perf_enable_folder_effects_v1"
         private const val PREFS_NAME = "nocturne_prefs"
         private const val KEY_SHOW_STARTUP_ANIMATION_FAST = "onyx_show_startup_animation_fast"
         private const val KEY_DECODER_MODE = "default_decoder_mode"

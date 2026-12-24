@@ -829,7 +829,8 @@ class UiThemesScrollCrashTest {
                     onUpdate = {},
                     onOpenNavigationBar = {},
                     onOpenVisualStyling = {},
-                    onOpenAppFont = {}
+                    onOpenAppFont = {},
+                    onOpenPerformanceEffects = {}
                 )
             }
         }

@@ -1019,6 +1019,63 @@ enum class AppFontPreset(
     }
 }
 
+enum class PerformanceEffectsPreset(
+    val label: String,
+    val enableBackdropBlur: Boolean,
+    val enableNavBarAnimations: Boolean,
+    val enableFolderEffects: Boolean
+) {
+    FULL(
+        label = "Full",
+        enableBackdropBlur = true,
+        enableNavBarAnimations = true,
+        enableFolderEffects = true
+    ),
+    BALANCED(
+        label = "Balanced",
+        enableBackdropBlur = false,
+        enableNavBarAnimations = true,
+        enableFolderEffects = false
+    ),
+    LITE(
+        label = "Lite",
+        enableBackdropBlur = false,
+        enableNavBarAnimations = false,
+        enableFolderEffects = false
+    );
+
+    companion object {
+        fun resolve(
+            enableBackdropBlur: Boolean,
+            enableNavBarAnimations: Boolean,
+            enableFolderEffects: Boolean
+        ): PerformanceEffectsPreset? = entries.firstOrNull {
+            it.enableBackdropBlur == enableBackdropBlur &&
+                it.enableNavBarAnimations == enableNavBarAnimations &&
+                it.enableFolderEffects == enableFolderEffects
+        }
+
+        fun summarySubtitle(
+            enableBackdropBlur: Boolean,
+            enableNavBarAnimations: Boolean,
+            enableFolderEffects: Boolean
+        ): String {
+            return when (resolve(enableBackdropBlur, enableNavBarAnimations, enableFolderEffects)) {
+                FULL -> "Full • All blur & animations"
+                BALANCED -> "Balanced • Blur & folder effects off"
+                LITE -> "Lite • Maximum speed"
+                null -> {
+                    val enabledCount =
+                        (if (enableBackdropBlur) 1 else 0) +
+                            (if (enableNavBarAnimations) 1 else 0) +
+                            (if (enableFolderEffects) 1 else 0)
+                    "Custom • $enabledCount of 3 enabled"
+                }
+            }
+        }
+    }
+}
+
 @Immutable
 data class NocturneGlobalSettings(
     // UI & Themes settings
@@ -1043,6 +1100,9 @@ data class NocturneGlobalSettings(
     val appFontPreset: AppFontPreset = AppFontPreset.DEFAULT,
     val customFontFileName: String = "",
     val customFontDisplayName: String = "",
+    val enableBackdropBlur: Boolean = true,
+    val enableNavBarAnimations: Boolean = true,
+    val enableFolderEffects: Boolean = true,
 
     // A. Settings -> List & Metadata Customization
     val highlightLastMediaInFolder: Boolean = true,
@@ -1285,6 +1345,7 @@ enum class SettingsCategory(val title: String, val subtitle: String) {
     NAVIGATION_BAR("Navigation Bar", "Customize bottom dock tabs"),
     VISUAL_STYLING("Visual Styling", "Accent colors, glass surfaces & player HUD appearance"),
     APP_FONT("App Font", "Built-in typefaces & custom .ttf / .otf import"),
+    PERFORMANCE_EFFECTS("Performance & Effects", "Live blur, dock animations & folder depth effects"),
     LIST("List & Scanner", "Metadata badges, folders, NEW tag period & scanner extensions"),
     PLAYER("Player & Gestures", "Orientation, cutout, resume mode, gestures & scrubbing"),
     BACKGROUND_PIP("Background & PiP", "Auto-switch behavior, System PiP, resizable popup & smooth fade"),

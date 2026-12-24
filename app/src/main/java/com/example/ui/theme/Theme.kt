@@ -1021,7 +1021,10 @@ data class OnyxThemeState(
     val rowVideoThumbWidth: Dp = 96.dp,
     val rowFolderThumbWidth: Dp = 72.dp,
     val showFloatingResumeMiniBar: Boolean = true,
-    val dynamicCinemaAmbientColor: Color = Color(DEFAULT_DYNAMIC_CINEMA_COLOR_ARGB)
+    val dynamicCinemaAmbientColor: Color = Color(DEFAULT_DYNAMIC_CINEMA_COLOR_ARGB),
+    val enableBackdropBlur: Boolean = true,
+    val enableNavBarAnimations: Boolean = true,
+    val enableFolderEffects: Boolean = true
 ) {
     val isPureGlassActive: Boolean
         get() = appUiTheme == AppUiTheme.PURE_GLASS || glassStyle == HudGlassStyle.PURE_GLASS
@@ -1408,7 +1411,10 @@ fun computeOnyxThemeState(
         rowVideoThumbWidth = settings.listRowDensity.videoThumbWidthDp.dp,
         rowFolderThumbWidth = settings.listRowDensity.folderThumbWidthDp.dp,
         showFloatingResumeMiniBar = settings.showFloatingResumeMiniBar,
-        dynamicCinemaAmbientColor = dynamicCinemaAmbientColor
+        dynamicCinemaAmbientColor = dynamicCinemaAmbientColor,
+        enableBackdropBlur = settings.enableBackdropBlur,
+        enableNavBarAnimations = settings.enableNavBarAnimations,
+        enableFolderEffects = settings.enableFolderEffects
     )
 }
 
@@ -1610,6 +1616,9 @@ fun MyApplicationTheme(
         globalSettings.thumbnailCornerStyle,
         globalSettings.listRowDensity,
         globalSettings.showFloatingResumeMiniBar,
+        globalSettings.enableBackdropBlur,
+        globalSettings.enableNavBarAnimations,
+        globalSettings.enableFolderEffects,
         activePalette,
         targetCanvasBrush,
         animatedDynamicTopColor
@@ -2450,6 +2459,57 @@ private fun buildOnyxBackdropGlassVisuals(
  *   foreground icons/text), plus vertical sheen and hairline rim gradient respecting
  *   Glass Border Glow Intensity.
  */
+fun resolveSolidFallbackSurfaceColor(
+    theme: OnyxThemeState,
+    isModal: Boolean = false,
+    isDock: Boolean = false,
+    isElevated: Boolean = false
+): Color {
+    val isLight = theme.isLightTheme
+    val isAmoled = theme.baseThemeMode == AppBaseThemeMode.AMOLED
+    val palette = theme.appThemePalette
+    if (theme.isPureGlassActive) {
+        return when {
+            isLight && (isModal || isDock || isElevated) -> Color(0xFFFFFFFF)
+            isLight -> Color(0xFFF6F8FC)
+            isAmoled && (isModal || isDock || isElevated) -> Color(0xFF0B0E14)
+            isAmoled -> Color(0xFF080A0F)
+            isModal || isDock || isElevated -> Color(0xFF121824)
+            else -> Color(0xFF0E131D)
+        }
+    }
+    if (palette.isWireframe) {
+        return when {
+            isModal -> theme.modalSurfaceColor
+            isDock || isElevated -> theme.glassElevatedColor
+            else -> theme.glassSurfaceColor
+        }
+    }
+    return when {
+        isModal -> theme.modalSurfaceColor.copy(alpha = 1f)
+        isDock || isElevated -> palette.surfaceElevated.copy(alpha = 1f)
+        else -> palette.surfaceCard.copy(alpha = 1f)
+    }
+}
+
+fun resolveSolidFallbackBorderColor(theme: OnyxThemeState): Color {
+    if (theme.isPureGlassActive) {
+        return when {
+            theme.isLightTheme -> Color(0xFF1B2433).copy(alpha = 0.14f)
+            theme.baseThemeMode == AppBaseThemeMode.AMOLED -> Color.White.copy(alpha = 0.14f)
+            else -> Color.White.copy(alpha = 0.16f)
+        }
+    }
+    if (theme.appThemePalette.isWireframe) {
+        return theme.glassBorderColor
+    }
+    return if (theme.isLightTheme) {
+        theme.appThemePalette.surfaceBorder.copy(alpha = 0.85f)
+    } else {
+        theme.appThemePalette.surfaceBorder.copy(alpha = 0.65f)
+    }
+}
+
 @Composable
 fun Modifier.onyxGlassSurface(
     shape: Shape,
@@ -2463,6 +2523,19 @@ fun Modifier.onyxGlassSurface(
     val useFloatingBackdrop = theme.isPureGlassActive ||
         theme.glassStyle.isBackdropGlass ||
         (isDock && theme.glassStyle == HudGlassStyle.SIMPLE_LIQUID_GLASS)
+    if (!theme.enableBackdropBlur && useFloatingBackdrop && !theme.appThemePalette.isWireframe) {
+        val solidFill = resolveSolidFallbackSurfaceColor(
+            theme = theme,
+            isModal = isModal,
+            isDock = isDock,
+            isElevated = isElevated
+        )
+        val flatBorder = resolveSolidFallbackBorderColor(theme)
+        return this
+            .clip(shape)
+            .background(solidFill)
+            .border(1.dp, flatBorder, shape)
+    }
     if (!useFloatingBackdrop) {
         val fill = when {
             isModal -> theme.modalSurfaceColor
@@ -2479,9 +2552,9 @@ fun Modifier.onyxGlassSurface(
 
     // Keep live backdrop blur strictly off full-screen/sliding modal sheets in Pure Glass
     // to prevent left-edge recession sampling seams and per-frame slide re-blurring.
-    val allowLiveBlur = useLiveBackdropBlur && !(isModal && theme.isPureGlassActive)
+    val allowLiveBlur = theme.enableBackdropBlur && useLiveBackdropBlur && !(isModal && theme.isPureGlassActive)
     val hazeState = if (allowLiveBlur) LocalOnyxHazeState.current else null
-    val isPureGlassLightOuterHairline = theme.isPureGlassActive && theme.isLightTheme && !isModal
+    val isPureGlassLightOuterHairline = theme.isPureGlassActive && theme.isLightTheme && !isModal && theme.enableBackdropBlur
     val visuals = remember(
         theme.appUiTheme,
         theme.glassStyle,
@@ -2548,6 +2621,12 @@ fun Modifier.onyxPlayerGlassSurface(
             .clip(shape)
             .background(fallbackFill)
             .border(fallbackBorderWidth, fallbackBorderColor, shape)
+    }
+    if (!theme.enableBackdropBlur && !theme.appThemePalette.isWireframe) {
+        return this
+            .clip(shape)
+            .background(resolveSolidFallbackSurfaceColor(theme = theme, isModal = true))
+            .border(1.dp, resolveSolidFallbackBorderColor(theme), shape)
     }
     val visuals = remember(
         theme.appUiTheme,

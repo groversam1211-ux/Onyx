@@ -2669,7 +2669,8 @@ class NocturneViewModel @JvmOverloads constructor(
             SettingsCategory.BACKGROUND_PIP -> backgroundPipSettingsParent
             SettingsCategory.NAVIGATION_BAR,
             SettingsCategory.VISUAL_STYLING,
-            SettingsCategory.APP_FONT -> SettingsCategory.UI_THEMES
+            SettingsCategory.APP_FONT,
+            SettingsCategory.PERFORMANCE_EFFECTS -> SettingsCategory.UI_THEMES
             SettingsCategory.SUBTITLE_FONT -> SettingsCategory.SUBTITLE
             SettingsCategory.ROOT -> SettingsCategory.ROOT
             else -> SettingsCategory.ROOT
@@ -2689,7 +2690,8 @@ class NocturneViewModel @JvmOverloads constructor(
             }
             SettingsCategory.NAVIGATION_BAR,
             SettingsCategory.VISUAL_STYLING,
-            SettingsCategory.APP_FONT -> {
+            SettingsCategory.APP_FONT,
+            SettingsCategory.PERFORMANCE_EFFECTS -> {
                 _activeSettingsCategory.value = SettingsCategory.UI_THEMES
                 true
             }
@@ -6658,6 +6660,28 @@ class NocturneViewModel @JvmOverloads constructor(
     // ========================================================================
     // STAGE 3: GLOBAL SETTINGS SUITE UPDATERS
     // ========================================================================
+
+    fun setEnableBackdropBlur(enabled: Boolean) {
+        updateGlobalSettings { it.copy(enableBackdropBlur = enabled) }
+    }
+
+    fun setEnableNavBarAnimations(enabled: Boolean) {
+        updateGlobalSettings { it.copy(enableNavBarAnimations = enabled) }
+    }
+
+    fun setEnableFolderEffects(enabled: Boolean) {
+        updateGlobalSettings { it.copy(enableFolderEffects = enabled) }
+    }
+
+    fun applyPerformanceEffectsPreset(preset: com.example.model.PerformanceEffectsPreset) {
+        updateGlobalSettings {
+            it.copy(
+                enableBackdropBlur = preset.enableBackdropBlur,
+                enableNavBarAnimations = preset.enableNavBarAnimations,
+                enableFolderEffects = preset.enableFolderEffects
+            )
+        }
+    }
 
     fun updateGlobalSettings(transform: (NocturneGlobalSettings) -> NocturneGlobalSettings) {
         val prev = _globalSettings.value

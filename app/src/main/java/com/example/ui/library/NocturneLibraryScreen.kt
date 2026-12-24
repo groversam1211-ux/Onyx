@@ -336,6 +336,8 @@ import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.contrastContentColor
 import com.example.ui.theme.onyxGlassSurface
 import com.example.ui.theme.onyxPureGlassCanvasBackdrop
+import com.example.ui.theme.resolveSolidFallbackBorderColor
+import com.example.ui.theme.resolveSolidFallbackSurfaceColor
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import com.example.ui.toolkit.BackgroundMusicModeScreen
@@ -927,11 +929,13 @@ fun NocturneLibraryScreen(
             scrollVisible && dockGateAnim.value > 0.6f
         }
     }
-    val isDockBlurEnabledState = remember(navBarMode, navBarSizePreview.isOpen) {
+    val isDockBlurEnabledState = remember(navBarMode, navBarSizePreview.isOpen, onyxTheme.enableBackdropBlur) {
         derivedStateOf {
-            navBarMode != NavigationBarMode.AUTO_HIDE ||
-                navBarSizePreview.isOpen ||
-                autoHideController.hideProgress.value < 0.999f
+            onyxTheme.enableBackdropBlur && (
+                navBarMode != NavigationBarMode.AUTO_HIDE ||
+                    navBarSizePreview.isOpen ||
+                    autoHideController.hideProgress.value < 0.999f
+                )
         }
     }
     val autoHideGestureDensity = LocalDensity.current
@@ -967,7 +971,7 @@ fun NocturneLibraryScreen(
     }
 
     CompositionLocalProvider(
-        LocalOnyxHazeState provides hazeState,
+        LocalOnyxHazeState provides if (onyxTheme.enableBackdropBlur && hasFloatingGlassBottomBar) hazeState else null,
         LocalOnyxDockBottomClearance provides dockBottomClearance,
         LocalOnyxAutoHideScrollController provides autoHideController
     ) {
@@ -1004,7 +1008,7 @@ fun NocturneLibraryScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .then(
-                    if (hasFloatingGlassBottomBar) Modifier.hazeSource(state = hazeState) else Modifier
+                    if (hasFloatingGlassBottomBar && onyxTheme.enableBackdropBlur) Modifier.hazeSource(state = hazeState) else Modifier
                 )
         ) {
         // Structurally prevent any descendant inside hazeSource from ever attaching a circular hazeEffect
@@ -4525,7 +4529,7 @@ internal fun OnyxHomeTabContent(
                                     val frontPrefetchH = 240
                                     val backPrefetchW = 240
                                     val backPrefetchH = 160
-                                    val warmPureGlassBleed = onyxTheme.isPureGlassActive
+                                    val warmPureGlassBleed = onyxTheme.isPureGlassActive && onyxTheme.enableFolderEffects
                                     withContext(Dispatchers.IO) {
                                         upcoming.forEach { folder ->
                                             val previews = folder.previewVideos
@@ -4866,7 +4870,7 @@ internal fun OnyxHomeTabContent(
                                         val frontH = if (isMiniFolio) 180 else 240
                                         val backW = if (isMiniFolio) 180 else 240
                                         val backH = if (isMiniFolio) 120 else 160
-                                        val warmPureGlassBleed = onyxTheme.isPureGlassActive
+                                        val warmPureGlassBleed = onyxTheme.isPureGlassActive && onyxTheme.enableFolderEffects
                                         withContext(Dispatchers.IO) {
                                             upcoming.forEach { folder ->
                                                 val previews = folder.previewVideos
@@ -5198,7 +5202,7 @@ internal fun OnyxHomeTabContent(
                                         val frontPrefetchH = 240
                                         val backPrefetchW = 240
                                         val backPrefetchH = 160
-                                        val warmPureGlassBleed = onyxTheme.isPureGlassActive
+                                        val warmPureGlassBleed = onyxTheme.isPureGlassActive && onyxTheme.enableFolderEffects
                                         withContext(Dispatchers.IO) {
                                             upcoming.forEach { folder ->
                                                 val previews = folder.previewVideos
@@ -5363,7 +5367,7 @@ internal fun OnyxHomeTabContent(
                                     if (lastFolderIdx >= 0 && lastFolderIdx + 1 < currentFolders.size) {
                                         val endIdx = (lastFolderIdx + 4).coerceAtMost(currentFolders.lastIndex)
                                         val upcoming = currentFolders.subList(lastFolderIdx + 1, endIdx + 1).toList()
-                                        val warmPureGlassBleed = onyxTheme.isPureGlassActive
+                                        val warmPureGlassBleed = onyxTheme.isPureGlassActive && onyxTheme.enableFolderEffects
                                         withContext(Dispatchers.IO) {
                                             upcoming.forEach { folder ->
                                                 folder.latestVideo?.let { front ->
@@ -5883,28 +5887,39 @@ private fun OnyxBorderlessFolderRow(
     val pureCardShape = remember { RoundedCornerShape(16.dp) }
     val pureRimBrush = remember(
         isPureGlass,
+        onyxTheme.enableBackdropBlur,
         isLightTheme,
         onyxTheme.baseThemeMode,
         onyxTheme.borderGlowIntensity,
         onyxTheme.accentColor
     ) {
-        if (isPureGlass) pureGlassDirectionalRimBrush(onyxTheme) else null
+        if (isPureGlass && onyxTheme.enableBackdropBlur) pureGlassDirectionalRimBrush(onyxTheme) else null
     }
     Column(modifier = Modifier.fillMaxWidth()) {
         Box(
-            modifier = if (isPureGlass && pureRimBrush != null) {
+            modifier = if (isPureGlass) {
+                val cardBg = if (onyxTheme.enableBackdropBlur) {
+                    onyxTheme.glassSurfaceColor
+                } else {
+                    resolveSolidFallbackSurfaceColor(onyxTheme)
+                }
+                val cardBorderModifier = if (pureRimBrush != null) {
+                    Modifier.border(1.0.dp, pureRimBrush, pureCardShape)
+                } else {
+                    Modifier.border(1.0.dp, resolveSolidFallbackBorderColor(onyxTheme), pureCardShape)
+                }
                 Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 3.5.dp)
                     .graphicsLayer { alpha = dimAlphaState.value }
                     .clip(pureCardShape)
-                    .background(onyxTheme.glassSurfaceColor)
-                    .border(1.0.dp, pureRimBrush, pureCardShape)
+                    .background(cardBg)
+                    .then(cardBorderModifier)
             } else {
                 Modifier.fillMaxWidth()
             }
         ) {
-            if (isPureGlass) {
+            if (isPureGlass && onyxTheme.enableFolderEffects) {
                 PureGlassRowAmbientWash(
                     video = latestVideo,
                     isLight = isLightTheme,
@@ -7323,27 +7338,38 @@ internal fun OnyxBorderlessVideoRow(
     val pureCardShape = remember { RoundedCornerShape(16.dp) }
     val pureRimBrush = remember(
         isPureGlass,
+        onyxTheme.enableBackdropBlur,
         isLightTheme,
         onyxTheme.baseThemeMode,
         onyxTheme.borderGlowIntensity,
         onyxTheme.accentColor
     ) {
-        if (isPureGlass) pureGlassDirectionalRimBrush(onyxTheme) else null
+        if (isPureGlass && onyxTheme.enableBackdropBlur) pureGlassDirectionalRimBrush(onyxTheme) else null
     }
     Box(
-        modifier = if (isPureGlass && pureRimBrush != null) {
+        modifier = if (isPureGlass) {
+            val cardBg = if (onyxTheme.enableBackdropBlur) {
+                onyxTheme.glassSurfaceColor
+            } else {
+                resolveSolidFallbackSurfaceColor(onyxTheme)
+            }
+            val cardBorderModifier = if (pureRimBrush != null) {
+                Modifier.border(1.0.dp, pureRimBrush, pureCardShape)
+            } else {
+                Modifier.border(1.0.dp, resolveSolidFallbackBorderColor(onyxTheme), pureCardShape)
+            }
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 3.5.dp)
                 .graphicsLayer { alpha = dimAlphaState.value }
                 .clip(pureCardShape)
-                .background(onyxTheme.glassSurfaceColor)
-                .border(1.0.dp, pureRimBrush, pureCardShape)
+                .background(cardBg)
+                .then(cardBorderModifier)
         } else {
             Modifier.fillMaxWidth()
         }
     ) {
-        if (isPureGlass) {
+        if (isPureGlass && onyxTheme.enableFolderEffects) {
             PureGlassRowAmbientWash(
                 video = video,
                 isLight = isLightTheme,
@@ -8579,26 +8605,37 @@ private fun OnyxHistoryVideoRow(
     val pureCardShape = remember { RoundedCornerShape(16.dp) }
     val pureRimBrush = remember(
         isPureGlass,
+        onyxTheme.enableBackdropBlur,
         onyxTheme.isLightTheme,
         onyxTheme.baseThemeMode,
         onyxTheme.borderGlowIntensity,
         onyxTheme.accentColor
     ) {
-        if (isPureGlass) pureGlassDirectionalRimBrush(onyxTheme) else null
+        if (isPureGlass && onyxTheme.enableBackdropBlur) pureGlassDirectionalRimBrush(onyxTheme) else null
     }
     Box(
-        modifier = if (isPureGlass && pureRimBrush != null) {
+        modifier = if (isPureGlass) {
+            val cardBg = if (onyxTheme.enableBackdropBlur) {
+                onyxTheme.glassSurfaceColor
+            } else {
+                resolveSolidFallbackSurfaceColor(onyxTheme)
+            }
+            val cardBorderModifier = if (pureRimBrush != null) {
+                Modifier.border(1.0.dp, pureRimBrush, pureCardShape)
+            } else {
+                Modifier.border(1.0.dp, resolveSolidFallbackBorderColor(onyxTheme), pureCardShape)
+            }
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 3.5.dp)
                 .clip(pureCardShape)
-                .background(onyxTheme.glassSurfaceColor)
-                .border(1.0.dp, pureRimBrush, pureCardShape)
+                .background(cardBg)
+                .then(cardBorderModifier)
         } else {
             Modifier.fillMaxWidth()
         }
     ) {
-        if (isPureGlass) {
+        if (isPureGlass && onyxTheme.enableFolderEffects) {
             PureGlassRowAmbientWash(
                 video = video,
                 isLight = onyxTheme.isLightTheme,
@@ -8895,19 +8932,25 @@ private fun OnyxSearchTabContent(
         ) {
             val searchPillPureRimBrush = remember(
                 onyxTheme.isPureGlassActive,
+                onyxTheme.enableBackdropBlur,
                 onyxTheme.isLightTheme,
                 onyxTheme.baseThemeMode,
                 onyxTheme.borderGlowIntensity,
                 onyxTheme.accentColor
             ) {
-                if (onyxTheme.isPureGlassActive) pureGlassDirectionalRimBrush(onyxTheme) else null
+                if (onyxTheme.isPureGlassActive && onyxTheme.enableBackdropBlur) pureGlassDirectionalRimBrush(onyxTheme) else null
             }
             SearchQuickFilterPill.entries.forEach { pill ->
                 val selected = activePill == pill
+                val pillFill = when {
+                    selected -> OnyxActivePill
+                    onyxTheme.isPureGlassActive && !onyxTheme.enableBackdropBlur -> resolveSolidFallbackSurfaceColor(onyxTheme, isElevated = true)
+                    else -> onyxTheme.glassSurfaceColor
+                }
                 Box(
                     modifier = Modifier
                         .clip(CircleShape)
-                        .background(if (selected) OnyxActivePill else onyxTheme.glassSurfaceColor)
+                        .background(pillFill)
                         .then(
                             if (searchPillPureRimBrush != null && !selected) {
                                 Modifier.border(
@@ -8917,8 +8960,10 @@ private fun OnyxSearchTabContent(
                                 )
                             } else {
                                 Modifier.border(
-                                    width = onyxTheme.glassBorderWidth,
-                                    color = if (selected) onyxTheme.accentColor else onyxTheme.glassBorderColor,
+                                    width = if (onyxTheme.isPureGlassActive && !onyxTheme.enableBackdropBlur) 1.dp else onyxTheme.glassBorderWidth,
+                                    color = if (selected) onyxTheme.accentColor
+                                    else if (onyxTheme.isPureGlassActive && !onyxTheme.enableBackdropBlur) resolveSolidFallbackBorderColor(onyxTheme)
+                                    else onyxTheme.glassBorderColor,
                                     shape = CircleShape
                                 )
                             }

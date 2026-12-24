@@ -288,6 +288,15 @@ object NocturneBackupManager {
         if ("onyx_folder_playback_speeds_v1" !in backup.settingsEntries) {
             editor.remove("onyx_folder_playback_speeds_v1")
         }
+        if (NocturnePrefs.KEY_PERF_ENABLE_BACKDROP_BLUR !in backup.settingsEntries) {
+            editor.remove(NocturnePrefs.KEY_PERF_ENABLE_BACKDROP_BLUR)
+        }
+        if (NocturnePrefs.KEY_PERF_ENABLE_NAV_BAR_ANIMATIONS !in backup.settingsEntries) {
+            editor.remove(NocturnePrefs.KEY_PERF_ENABLE_NAV_BAR_ANIMATIONS)
+        }
+        if (NocturnePrefs.KEY_PERF_ENABLE_FOLDER_EFFECTS !in backup.settingsEntries) {
+            editor.remove(NocturnePrefs.KEY_PERF_ENABLE_FOLDER_EFFECTS)
+        }
         backup.settingsEntries.forEach { (key, typedVal) ->
             if (!isDenylistedBackupKey(key)) {
                 writeTypedValue(editor, key, typedVal)

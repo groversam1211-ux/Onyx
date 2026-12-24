@@ -198,6 +198,7 @@ import com.example.model.NewTagPeriod
 import com.example.model.NocturneGlobalSettings
 import com.example.model.OnyxMediaLanguages
 import com.example.model.OnyxSubtitleStyle
+import com.example.model.PerformanceEffectsPreset
 import com.example.model.PlayerControlsTheme
 import com.example.model.PlayerSliderTheme
 import com.example.model.RememberStateConfig
@@ -435,7 +436,8 @@ fun NocturneSettingsScreen(
         SettingsCategory.ROOT -> null
         SettingsCategory.NAVIGATION_BAR,
         SettingsCategory.VISUAL_STYLING,
-        SettingsCategory.APP_FONT -> SettingsCategory.UI_THEMES
+        SettingsCategory.APP_FONT,
+        SettingsCategory.PERFORMANCE_EFFECTS -> SettingsCategory.UI_THEMES
         SettingsCategory.SUBTITLE_FONT -> SettingsCategory.SUBTITLE
         SettingsCategory.GESTURE_SENSITIVITY -> SettingsCategory.PLAYER
         else -> activeCategory
@@ -444,6 +446,7 @@ fun NocturneSettingsScreen(
         SettingsCategory.NAVIGATION_BAR,
         SettingsCategory.VISUAL_STYLING,
         SettingsCategory.APP_FONT,
+        SettingsCategory.PERFORMANCE_EFFECTS,
         SettingsCategory.SUBTITLE_FONT,
         SettingsCategory.GESTURE_SENSITIVITY -> activeCategory
         else -> null
@@ -579,6 +582,9 @@ fun NocturneSettingsScreen(
                         },
                         onOpenAppFont = {
                             viewModel.openSettingsCategory(SettingsCategory.APP_FONT)
+                        },
+                        onOpenPerformanceEffects = {
+                            viewModel.openSettingsCategory(SettingsCategory.PERFORMANCE_EFFECTS)
                         }
                     )
                 }
@@ -624,6 +630,19 @@ fun NocturneSettingsScreen(
                         isSyncEnabled = !isPreview && activeCategory == SettingsCategory.APP_FONT,
                         onUpdate = { viewModel.updateGlobalSettings(it) },
                         onDeleteCustomFont = { viewModel.deleteSavedCustomFont(it) }
+                    )
+                }
+
+                SettingsCategory.PERFORMANCE_EFFECTS -> {
+                    PerformanceEffectsSettingsSubScreen(
+                        settings = globalSettings,
+                        accentColor = accentColor,
+                        isSyncEnabled = !isPreview && activeCategory == SettingsCategory.PERFORMANCE_EFFECTS,
+                        highlightedSettingId = highlightedSettingId,
+                        onApplyPreset = { viewModel.applyPerformanceEffectsPreset(it) },
+                        onSetBackdropBlur = { viewModel.setEnableBackdropBlur(it) },
+                        onSetNavBarAnimations = { viewModel.setEnableNavBarAnimations(it) },
+                        onSetFolderEffects = { viewModel.setEnableFolderEffects(it) }
                     )
                 }
 
@@ -1283,7 +1302,8 @@ internal fun UiAndThemesSettingsSubScreen(
     onUpdate: ((NocturneGlobalSettings) -> NocturneGlobalSettings) -> Unit,
     onOpenNavigationBar: () -> Unit,
     onOpenVisualStyling: () -> Unit,
-    onOpenAppFont: () -> Unit
+    onOpenAppFont: () -> Unit,
+    onOpenPerformanceEffects: () -> Unit
 ) {
     val onyxTheme = LocalOnyxThemeState.current
     val listState = rememberLazyListState()
@@ -1296,7 +1316,8 @@ internal fun UiAndThemesSettingsSubScreen(
             "ui_navigation_bar" -> afterThemeRows
             "ui_visual_styling" -> afterThemeRows + 1
             "ui_app_font" -> afterThemeRows + 2
-            "ui_thumbnail_corner", "ui_list_density" -> afterThemeRows + 3
+            "ui_performance_effects" -> afterThemeRows + 3
+            "ui_thumbnail_corner", "ui_list_density" -> afterThemeRows + 4
             else -> null
         }
         if (targetIndex != null) {
@@ -1496,6 +1517,33 @@ internal fun UiAndThemesSettingsSubScreen(
                 isHighlighted = highlightedSettingId == "ui_app_font",
                 testTag = "setting_app_font_button",
                 onClick = onOpenAppFont
+            )
+            }
+        }
+
+        // 4c. PERFORMANCE & EFFECTS SUB-SCREEN ENTRY
+        item {
+            Box(modifier = Modifier.padding(bottom = 16.dp)) {
+            val performanceSubtitle = remember(
+                settings.enableBackdropBlur,
+                settings.enableNavBarAnimations,
+                settings.enableFolderEffects
+            ) {
+                PerformanceEffectsPreset.summarySubtitle(
+                    enableBackdropBlur = settings.enableBackdropBlur,
+                    enableNavBarAnimations = settings.enableNavBarAnimations,
+                    enableFolderEffects = settings.enableFolderEffects
+                )
+            }
+            UiThemesNavigationTile(
+                title = "Performance & Effects",
+                subtitle = performanceSubtitle,
+                icon = Icons.Default.Speed,
+                iconContentDescription = "Performance & Effects",
+                accentColor = accentColor,
+                isHighlighted = highlightedSettingId == "ui_performance_effects",
+                testTag = "setting_performance_effects_button",
+                onClick = onOpenPerformanceEffects
             )
             }
         }
@@ -1712,6 +1760,134 @@ private fun UiThemesNavigationTile(
             tint = TextMuted,
             modifier = Modifier.size(20.dp)
         )
+    }
+}
+
+@Composable
+internal fun PerformanceEffectsSettingsSubScreen(
+    settings: NocturneGlobalSettings,
+    accentColor: Color,
+    isSyncEnabled: Boolean = true,
+    highlightedSettingId: String? = null,
+    onApplyPreset: (PerformanceEffectsPreset) -> Unit,
+    onSetBackdropBlur: (Boolean) -> Unit,
+    onSetNavBarAnimations: (Boolean) -> Unit,
+    onSetFolderEffects: (Boolean) -> Unit
+) {
+    val onyxTheme = LocalOnyxThemeState.current
+    val listState = rememberLazyListState()
+    val activePreset = remember(
+        settings.enableBackdropBlur,
+        settings.enableNavBarAnimations,
+        settings.enableFolderEffects
+    ) {
+        PerformanceEffectsPreset.resolve(
+            enableBackdropBlur = settings.enableBackdropBlur,
+            enableNavBarAnimations = settings.enableNavBarAnimations,
+            enableFolderEffects = settings.enableFolderEffects
+        )
+    }
+    OnyxAutoHideScrollStateSync(listState = listState, enabled = isSyncEnabled)
+
+    LazyColumn(
+        state = listState,
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = 16.dp,
+            bottom = settingsBottomContentPadding()
+        ),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("performance_effects_sub_screen")
+    ) {
+        item {
+            SettingsSectionCard(
+                title = "PRESET",
+                isHighlighted = highlightedSettingId == "ui_performance_effects"
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(onyxTheme.glassElevatedColor)
+                        .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(14.dp))
+                        .padding(4.dp)
+                ) {
+                    PerformanceEffectsPreset.entries.forEach { preset ->
+                        val selected = activePreset == preset
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (selected) OnyxActivePill else Color.Transparent)
+                                .border(
+                                    width = if (selected) 1.2.dp else 0.dp,
+                                    color = if (selected) accentColor else Color.Transparent,
+                                    shape = RoundedCornerShape(10.dp)
+                                )
+                                .clickable { onApplyPreset(preset) }
+                                .padding(vertical = 10.dp, horizontal = 8.dp)
+                                .testTag("perf_preset_${preset.name.lowercase()}")
+                        ) {
+                            Text(
+                                text = preset.label,
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 13.sp,
+                                color = if (selected) TextPrimary else TextSecondary,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            SettingsSectionCard(title = "EFFECTS & ANIMATIONS") {
+                SettingsCheckboxRow(
+                    title = "Live Backdrop Blur & Glass Glow",
+                    subtitle = "Real-time background blur and glass rim glow on dock, pills, cards, and modals. Turn off for clean solid surfaces and faster scrolling.",
+                    checked = settings.enableBackdropBlur,
+                    accentColor = accentColor,
+                    onCheckedChange = onSetBackdropBlur,
+                    testTag = "perf_toggle_backdrop_blur"
+                )
+                HorizontalDivider(
+                    color = onyxTheme.hairlineDividerColor,
+                    modifier = Modifier.padding(vertical = 4.dp)
+                )
+                SettingsCheckboxRow(
+                    title = "Navigation Bar Animations",
+                    subtitle = "Sliding liquid pill stretch and animated tab icons on the bottom dock. Turn off for instant tab switching with static icons.",
+                    checked = settings.enableNavBarAnimations,
+                    accentColor = accentColor,
+                    onCheckedChange = onSetNavBarAnimations,
+                    testTag = "perf_toggle_nav_bar_animations"
+                )
+                HorizontalDivider(
+                    color = onyxTheme.hairlineDividerColor,
+                    modifier = Modifier.padding(vertical = 4.dp)
+                )
+                SettingsCheckboxRow(
+                    title = "Folder Depth & Effects",
+                    subtitle = "Ambient thumbnail color bleed, glass sheen, and press motion on Folio and Glass Pockets folders.",
+                    checked = settings.enableFolderEffects,
+                    accentColor = accentColor,
+                    onCheckedChange = onSetFolderEffects,
+                    testTag = "perf_toggle_folder_effects"
+                )
+            }
+        }
     }
 }
 
@@ -8806,6 +8982,14 @@ private val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         breadcrumb = "Settings › UI & Themes › App Font",
         category = SettingsCategory.APP_FONT,
         keywords = listOf("font", "typography", "typeface", "onyx dune", "inter", "sora", "mono", "ttf", "otf", "custom font", "licenses")
+    ),
+    SettingsSearchItem(
+        id = "ui_performance_effects",
+        title = "Performance & Effects",
+        subtitle = "Full, Balanced, or Lite presets for backdrop blur, dock animations & folder depth effects",
+        breadcrumb = "Settings › UI & Themes › Performance & Effects",
+        category = SettingsCategory.PERFORMANCE_EFFECTS,
+        keywords = listOf("performance", "effects", "lite", "balanced", "full", "blur", "glass", "glow", "animations", "dock", "nav bar", "folder", "bleed", "speed", "battery")
     ),
     SettingsSearchItem(
         id = "visual_accent_palette",

@@ -36,6 +36,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.example.ui.theme.LocalOnyxThemeState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -252,7 +253,7 @@ internal fun rememberSelectionProgress(isSelected: Boolean): State<Float> {
  */
 @Composable
 internal fun rememberFolderSelectionProgress(isSelected: Boolean): State<Float> {
-    val reducedMotion = rememberOnyxReducedMotion()
+    val reducedMotion = rememberOnyxReducedMotion() || !LocalOnyxThemeState.current.enableFolderEffects
     return animateFloatAsState(
         targetValue = if (isSelected) 1f else 0f,
         animationSpec = OnyxMotion.folderPopFloatSpec(reducedMotion),
@@ -269,7 +270,7 @@ internal fun rememberUnselectedDimAlpha(
     isMultiSelectMode: Boolean,
     isSelected: Boolean
 ): State<Float> {
-    val reducedMotion = rememberOnyxReducedMotion()
+    val reducedMotion = rememberOnyxReducedMotion() || !LocalOnyxThemeState.current.enableFolderEffects
     return animateFloatAsState(
         targetValue = if (isMultiSelectMode && !isSelected) OnyxMotion.UnselectedDimAlpha else 1f,
         animationSpec = if (reducedMotion || isSelected) snap() else OnyxMotion.SelectionSpring,

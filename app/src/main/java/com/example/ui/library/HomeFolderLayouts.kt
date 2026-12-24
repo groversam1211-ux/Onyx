@@ -83,6 +83,8 @@ import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.onyxGlassSurface
+import com.example.ui.theme.resolveSolidFallbackBorderColor
+import com.example.ui.theme.resolveSolidFallbackSurfaceColor
 
 // ============================================================================
 // HOME "DEVICE FOLDERS" VISUAL SYSTEM (Consistent 3-Layer Deck Silhouette):
@@ -814,31 +816,35 @@ fun OnyxGlassPocketFolderCard(
         // Lower Frosted Glass Pocket Sleeve
         val pureRimBrush = remember(
             onyxTheme.appUiTheme,
+            onyxTheme.enableBackdropBlur,
             onyxTheme.isPureGlassActive,
             onyxTheme.isLightTheme,
             onyxTheme.baseThemeMode,
             onyxTheme.borderGlowIntensity,
             onyxTheme.accentColor
         ) {
-            if (onyxTheme.isPureGlassActive) pureGlassDirectionalRimBrush(onyxTheme) else null
+            if (onyxTheme.isPureGlassActive && onyxTheme.enableBackdropBlur) pureGlassDirectionalRimBrush(onyxTheme) else null
         }
         val pureVeilBrush = remember(
             onyxTheme.appUiTheme,
             onyxTheme.glassStyle,
+            onyxTheme.enableBackdropBlur,
             onyxTheme.isPureGlassActive,
             onyxTheme.isLightTheme,
             onyxTheme.baseThemeMode
         ) {
-            if (onyxTheme.isPureGlassActive) pureGlassFrostedVeilBrush(onyxTheme) else null
+            if (onyxTheme.isPureGlassActive && onyxTheme.enableBackdropBlur) pureGlassFrostedVeilBrush(onyxTheme) else null
         }
         val pureLipBrush = remember(
             onyxTheme.appUiTheme,
+            onyxTheme.enableBackdropBlur,
+            onyxTheme.enableFolderEffects,
             onyxTheme.isPureGlassActive,
             onyxTheme.isLightTheme,
             onyxTheme.baseThemeMode,
             onyxTheme.borderGlowIntensity
         ) {
-            if (onyxTheme.isPureGlassActive) pureGlassTopLipBrush(onyxTheme) else null
+            if (onyxTheme.isPureGlassActive && onyxTheme.enableBackdropBlur && onyxTheme.enableFolderEffects) pureGlassTopLipBrush(onyxTheme) else null
         }
         Box(
             modifier = Modifier
@@ -851,6 +857,15 @@ fun OnyxGlassPocketFolderCard(
                             .border(
                                 width = 1.25.dp,
                                 brush = pureRimBrush,
+                                shape = pocketLipShape
+                            )
+                    } else if (onyxTheme.isPureGlassActive && !onyxTheme.enableBackdropBlur) {
+                        Modifier
+                            .clip(pocketLipShape)
+                            .background(resolveSolidFallbackSurfaceColor(onyxTheme, isElevated = true))
+                            .border(
+                                width = 1.dp,
+                                color = resolveSolidFallbackBorderColor(onyxTheme),
                                 shape = pocketLipShape
                             )
                     } else {
@@ -898,13 +913,15 @@ fun OnyxGlassPocketFolderCard(
         ) {
             if (onyxTheme.isPureGlassActive && pureVeilBrush != null) {
                 val isPureGlassTheme = onyxTheme.appUiTheme == AppUiTheme.PURE_GLASS
-                PureGlassBlurredThumbnailLayer(
-                    video = frontVideo,
-                    fallbackTint = if (onyxTheme.isLightTheme) Color(0xFFEEF3FA) else Color(0xFF0B0E14),
-                    alpha = pureGlassBleedAlpha(onyxTheme),
-                    drawOpaqueBacking = !isPureGlassTheme,
-                    modifier = Modifier.matchParentSize()
-                )
+                if (onyxTheme.enableFolderEffects) {
+                    PureGlassBlurredThumbnailLayer(
+                        video = frontVideo,
+                        fallbackTint = if (onyxTheme.isLightTheme) Color(0xFFEEF3FA) else Color(0xFF0B0E14),
+                        alpha = pureGlassBleedAlpha(onyxTheme),
+                        drawOpaqueBacking = !isPureGlassTheme,
+                        modifier = Modifier.matchParentSize()
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .matchParentSize()
@@ -913,13 +930,15 @@ fun OnyxGlassPocketFolderCard(
             }
 
             // Luminous top-edge specular lip highlight
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .height(1.1.dp)
-                    .background(pureLipBrush ?: lipHighlightBrush)
-            )
+            if (onyxTheme.enableFolderEffects && onyxTheme.enableBackdropBlur) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .height(1.1.dp)
+                        .background(pureLipBrush ?: lipHighlightBrush)
+                )
+            }
 
             Column(
                 modifier = Modifier

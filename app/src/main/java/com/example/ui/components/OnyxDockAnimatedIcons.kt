@@ -172,9 +172,9 @@ fun OnyxDockAnimatedIcon(
     triggerKey: Int,
     arrivalDelayMs: Int,
     contentDescription: String?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    animationsEnabled: Boolean = rememberSystemAnimationsEnabled()
 ) {
-    val animationsEnabled = rememberSystemAnimationsEnabled()
     val progress = remember(tab) { Animatable(if (isSelected) 1f else 0f) }
 
     val selectionPresence by animateFloatAsState(

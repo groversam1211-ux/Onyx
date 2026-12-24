@@ -5,6 +5,7 @@ import android.util.LruCache
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -102,6 +103,8 @@ import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalOnyxThemeState
 import com.example.ui.theme.buildPureGlassDiagonalRimBrush
 import com.example.ui.theme.buildPureGlassTopEdgeSheenBrush
+import com.example.ui.theme.resolveSolidFallbackBorderColor
+import com.example.ui.theme.resolveSolidFallbackSurfaceColor
 import com.example.ui.theme.OnyxThemeState
 import com.example.ui.theme.SpaceGroteskFontFamily
 import androidx.compose.runtime.State
@@ -494,6 +497,7 @@ internal fun pureGlassTopLipBrush(onyxTheme: OnyxThemeState): Brush {
  */
 @Composable
 internal fun rememberPureGlassBleedBitmap(video: VideoItem?): ImageBitmap? {
+    if (!LocalOnyxThemeState.current.enableFolderEffects) return null
     val context = LocalContext.current
     val thumbKey = remember(
         video?.uriString,
@@ -570,6 +574,7 @@ internal fun PureGlassRowAmbientWash(
     isLight: Boolean,
     modifier: Modifier = Modifier
 ) {
+    if (!LocalOnyxThemeState.current.enableFolderEffects) return
     val context = LocalContext.current
     val thumbKey = remember(
         video?.uriString,
@@ -955,7 +960,12 @@ private fun PocketAmbientColorBleedLayer(
     spec: FrostedPocketThemeSpec,
     modifier: Modifier = Modifier
 ) {
+    val folderEffectsEnabled = LocalOnyxThemeState.current.enableFolderEffects
     val context = LocalContext.current
+    if (!folderEffectsEnabled) {
+        Box(modifier = modifier.background(spec.frostScrimBrush))
+        return
+    }
     val thumbKey = remember(
         video?.uriString,
         video?.path,
@@ -1228,18 +1238,26 @@ internal fun FrostedPocketFolderCard(
         ) {
             if (onyxTheme.isPureGlassActive) {
                 val isPureGlassTheme = onyxTheme.appUiTheme == AppUiTheme.PURE_GLASS
-                PureGlassBlurredThumbnailLayer(
-                    video = frontVideo,
-                    fallbackTint = if (onyxTheme.isLightTheme) Color(0xFFEEF3FA) else Color(0xFF0B0E14),
-                    alpha = pureGlassBleedAlpha(onyxTheme),
-                    drawOpaqueBacking = !isPureGlassTheme,
-                    modifier = Modifier.fillMaxSize()
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(frostSpec.frostScrimBrush)
-                )
+                if (!onyxTheme.enableBackdropBlur) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(resolveSolidFallbackSurfaceColor(onyxTheme, isElevated = true))
+                    )
+                } else {
+                    PureGlassBlurredThumbnailLayer(
+                        video = frontVideo,
+                        fallbackTint = if (onyxTheme.isLightTheme) Color(0xFFEEF3FA) else Color(0xFF0B0E14),
+                        alpha = pureGlassBleedAlpha(onyxTheme),
+                        drawOpaqueBacking = !isPureGlassTheme,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(frostSpec.frostScrimBrush)
+                    )
+                }
             } else {
                 PocketAmbientColorBleedLayer(
                     video = frontVideo,
@@ -1249,13 +1267,15 @@ internal fun FrostedPocketFolderCard(
             }
 
             // Crisp luminous top-edge specular lip highlight
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .height(1.1.dp)
-                    .background(frostSpec.topLipHighlightBrush)
-            )
+            if (onyxTheme.enableFolderEffects && onyxTheme.enableBackdropBlur) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .height(1.1.dp)
+                        .background(frostSpec.topLipHighlightBrush)
+                )
+            }
 
             // Title & metadata anchored cleanly in lower half of the pouch
             Column(
@@ -1829,6 +1849,7 @@ internal fun rememberFrostedBlurredThumbnail(
     targetWidthPx: Int = 220,
     targetHeightPx: Int = 140
 ): ImageBitmap? {
+    if (!LocalOnyxThemeState.current.enableFolderEffects) return null
     val blurKey = remember(
         video?.uriString,
         video?.sizeBytes,
@@ -1883,13 +1904,14 @@ internal fun rememberDeferredFrostedBlur(
     targetHeightPx: Int,
     enabled: Boolean = true
 ): Pair<State<ImageBitmap?>, ((ImageBitmap) -> Unit)?> {
+    val effectiveEnabled = enabled && LocalOnyxThemeState.current.enableFolderEffects
     val blurKey = remember(
-        enabled,
+        effectiveEnabled,
         video?.uriString,
         video?.sizeBytes,
         video?.dateModifiedSec
     ) {
-        if (!enabled) null else video?.let { FrostedBlurCache.blurKeyFor(it) }
+        if (!effectiveEnabled) null else video?.let { FrostedBlurCache.blurKeyFor(it) }
     }
     val initialSyncGlow = remember(blurKey) {
         blurKey?.let { FrostedBlurCache.getFromMemorySync(it) }
@@ -2073,14 +2095,15 @@ internal fun TabbedPocketFolderCard(
 
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
+    val folderEffectsEnabled = onyxTheme.enableFolderEffects
     val pressScale by animateFloatAsState(
-        targetValue = if (isPressed) 0.975f else 1f,
-        animationSpec = spring(stiffness = 620f, dampingRatio = 0.72f),
+        targetValue = if (folderEffectsEnabled && isPressed) 0.975f else 1f,
+        animationSpec = if (folderEffectsEnabled) spring(stiffness = 620f, dampingRatio = 0.72f) else snap(),
         label = "tabbed_pocket_scale"
     )
     val thumbLiftDp by animateDpAsState(
-        targetValue = if (isPressed) (-3).dp else 0.dp,
-        animationSpec = spring(stiffness = 620f, dampingRatio = 0.72f),
+        targetValue = if (folderEffectsEnabled && isPressed) (-3).dp else 0.dp,
+        animationSpec = if (folderEffectsEnabled) spring(stiffness = 620f, dampingRatio = 0.72f) else snap(),
         label = "tabbed_pocket_lift"
     )
 
@@ -2220,13 +2243,27 @@ internal fun TabbedPocketFolderCard(
             ) {
                 if (onyxTheme.isPureGlassActive) {
                     val isPureGlassTheme = onyxTheme.appUiTheme == AppUiTheme.PURE_GLASS
-                    PureGlassBlurredThumbnailLayer(
-                        video = frontVideo,
-                        fallbackTint = if (onyxTheme.isLightTheme) Color(0xFFEEF3FA) else Color(0xFF0B0E14),
-                        alpha = pureGlassBleedAlpha(onyxTheme),
-                        drawOpaqueBacking = !isPureGlassTheme,
-                        modifier = Modifier.fillMaxSize()
-                    )
+                    if (!onyxTheme.enableBackdropBlur) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(resolveSolidFallbackSurfaceColor(onyxTheme, isElevated = true))
+                        )
+                    } else {
+                        PureGlassBlurredThumbnailLayer(
+                            video = frontVideo,
+                            fallbackTint = if (onyxTheme.isLightTheme) Color(0xFFEEF3FA) else Color(0xFF0B0E14),
+                            alpha = pureGlassBleedAlpha(onyxTheme),
+                            drawOpaqueBacking = !isPureGlassTheme,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        // Luminous translucent frosted scrim (starts at S-curve lip ~0.375f, thickens only behind text)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(tabSpec.frontFrostScrim)
+                        )
+                    }
                 } else {
                     Box(
                         modifier = Modifier
@@ -2242,33 +2279,34 @@ internal fun TabbedPocketFolderCard(
                             modifier = Modifier.fillMaxSize()
                         )
                     }
+                    // Luminous translucent frosted scrim (starts at S-curve lip ~0.375f, thickens only behind text)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(tabSpec.frontFrostScrim)
+                    )
                 }
 
-                // Luminous translucent frosted scrim (starts at S-curve lip ~0.375f, thickens only behind text)
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(tabSpec.frontFrostScrim)
-                )
-
                 // Soft 3.dp inner frost glow just beneath the S-curve lip (upper half clipped away cleanly)
-                Spacer(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .drawWithCache {
-                            val cachedLipPath = Path().apply {
-                                buildTabbedFrontFlapContour(size, density, lipOnly = true)
+                if (onyxTheme.enableFolderEffects && onyxTheme.enableBackdropBlur) {
+                    Spacer(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .drawWithCache {
+                                val cachedLipPath = Path().apply {
+                                    buildTabbedFrontFlapContour(size, density, lipOnly = true)
+                                }
+                                val innerGlowStroke = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round)
+                                onDrawBehind {
+                                    drawPath(
+                                        path = cachedLipPath,
+                                        color = tabSpec.innerLipFrostGlowColor,
+                                        style = innerGlowStroke
+                                    )
+                                }
                             }
-                            val innerGlowStroke = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round)
-                            onDrawBehind {
-                                drawPath(
-                                    path = cachedLipPath,
-                                    color = tabSpec.innerLipFrostGlowColor,
-                                    style = innerGlowStroke
-                                )
-                            }
-                        }
-                )
+                    )
+                }
 
                 // Compact bottom-left title & metadata anchored cleanly in lower-left corner
                 Column(
@@ -2899,36 +2937,52 @@ private fun SleevePocketFolderCardContent(
                     .clip(sleeveShape)
             ) {
                 val isPureGlassTheme = onyxTheme.appUiTheme == AppUiTheme.PURE_GLASS
-                PureGlassBlurredThumbnailLayer(
-                    video = frontVideo,
-                    fallbackTint = sleeveSpec.frostBaseColor,
-                    alpha = pureGlassBleedAlpha(onyxTheme),
-                    drawOpaqueBacking = !isPureGlassTheme,
-                    modifier = Modifier.fillMaxSize()
-                )
+                if (!onyxTheme.enableBackdropBlur) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(resolveSolidFallbackSurfaceColor(onyxTheme, isElevated = true))
+                    )
+                } else {
+                    PureGlassBlurredThumbnailLayer(
+                        video = frontVideo,
+                        fallbackTint = sleeveSpec.frostBaseColor,
+                        alpha = pureGlassBleedAlpha(onyxTheme),
+                        drawOpaqueBacking = !isPureGlassTheme,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(sleeveSpec.frostScrim)
+                    )
+                }
+                if (onyxTheme.enableFolderEffects && onyxTheme.enableBackdropBlur) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(pureLipBrush)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .fillMaxHeight()
+                            .width(1.dp)
+                            .background(sleeveSpec.rightLipSpecularBrush)
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(sleeveSpec.frostScrim)
-                )
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .height(1.dp)
-                        .background(pureLipBrush)
-                )
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .fillMaxHeight()
-                        .width(1.dp)
-                        .background(sleeveSpec.rightLipSpecularBrush)
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .border(1.25.dp, pureRimBrush, sleeveShape)
+                        .then(
+                            if (onyxTheme.enableBackdropBlur) {
+                                Modifier.border(1.25.dp, pureRimBrush, sleeveShape)
+                            } else {
+                                Modifier.border(1.dp, resolveSolidFallbackBorderColor(onyxTheme), sleeveShape)
+                            }
+                        )
                         .drawWithCache {
                             val leftRadius = CornerRadius(18.dp.toPx(), 18.dp.toPx())
                             val rightRadius = CornerRadius(12.dp.toPx(), 12.dp.toPx())
