@@ -7,6 +7,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
@@ -80,6 +81,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -308,6 +310,14 @@ class OnyxSortSheetProgressController {
 private class SortSheetHeightHolder(var value: Float = 0f)
 
 private val SortSheetShape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
+private val M3eSortSheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+private val M3eDialogShape = RoundedCornerShape(28.dp)
+private val M3eSegmentedTrackOuterShape = RoundedCornerShape(20.dp)
+private val M3eTextFieldShape = RoundedCornerShape(16.dp)
+private val M3eChipCornerSpring = spring<Dp>(
+    dampingRatio = 0.68f,
+    stiffness = 480f
+)
 private val SegmentedTrackOuterShape = RoundedCornerShape(14.dp)
 private val SortHandleShape = RoundedCornerShape(2.dp)
 private val SortSegmentShape = RoundedCornerShape(10.dp)
@@ -381,6 +391,7 @@ fun OnyxSortAndViewBottomSheet(
     onDismiss: () -> Unit
 ) {
     val onyxTheme = LocalOnyxThemeState.current
+    val isM3E = onyxTheme.isMaterialExpressive
     val reducedMotion = rememberOnyxReducedMotion()
     val coroutineScope = rememberCoroutineScope()
     val contentScrollState = rememberScrollState()
@@ -670,7 +681,11 @@ fun OnyxSortAndViewBottomSheet(
                         translationY = (closedOffset + readDragOffsetPx()).coerceAtLeast(-24f)
                     }
                     .then(
-                        if (onyxTheme.isPureGlassActive) {
+                        if (isM3E) {
+                            Modifier
+                                .clip(M3eSortSheetShape)
+                                .background(onyxTheme.m3SurfaceContainerHigh)
+                        } else if (onyxTheme.isPureGlassActive) {
                             Modifier
                                 .clip(SortSheetShape)
                                 .background(onyxTheme.modalSurfaceColor)
@@ -773,7 +788,13 @@ fun OnyxSortAndViewBottomSheet(
                             modifier = Modifier
                                 .size(width = 36.dp, height = 4.dp)
                                 .clip(SortHandleShape)
-                                .background(TextSecondary.copy(alpha = 0.35f))
+                                .background(
+                                    if (isM3E) {
+                                        onyxTheme.m3OnSurfaceVariant.copy(alpha = 0.38f)
+                                    } else {
+                                        TextSecondary.copy(alpha = 0.35f)
+                                    }
+                                )
                         )
                     }
                     Row(
@@ -790,7 +811,7 @@ fun OnyxSortAndViewBottomSheet(
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 19.sp,
-                            color = TextPrimary
+                            color = if (isM3E) onyxTheme.m3OnSurface else TextPrimary
                         )
                         Box(
                             contentAlignment = Alignment.Center,
@@ -805,7 +826,11 @@ fun OnyxSortAndViewBottomSheet(
                                     }
                                 )
                         ) {
-                            Icon(Icons.Default.Close, contentDescription = "Close", tint = TextSecondary)
+                            Icon(
+                                Icons.Default.Close,
+                                contentDescription = "Close",
+                                tint = if (isM3E) onyxTheme.m3OnSurfaceVariant else TextSecondary
+                            )
                         }
                     }
 
@@ -814,9 +839,10 @@ fun OnyxSortAndViewBottomSheet(
                         Spacer(modifier = Modifier.height(14.dp))
                         Text(
                             text = "VIEW MODE",
-                            fontFamily = JetBrainsMonoFontFamily,
+                            fontFamily = if (isM3E) SpaceGroteskFontFamily else JetBrainsMonoFontFamily,
+                            fontWeight = if (isM3E) FontWeight.SemiBold else FontWeight.Normal,
                             fontSize = 11.sp,
-                            color = TextSecondary
+                            color = if (isM3E) onyxTheme.m3Primary else TextSecondary
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         val selectedViewIndex = if (selectedViewMode == ViewMode.FILES) 1 else 0
@@ -825,16 +851,22 @@ fun OnyxSortAndViewBottomSheet(
                             selectedIndex = selectedViewIndex,
                             spacing = 8.dp,
                             reducedMotion = reducedMotion,
-                            containerColor = onyxTheme.glassElevatedColor,
-                            borderWidth = onyxTheme.glassBorderWidth,
-                            borderColor = onyxTheme.glassBorderColor,
-                            pillColor = OnyxActivePill
+                            containerColor = if (isM3E) onyxTheme.m3SurfaceContainer else onyxTheme.glassElevatedColor,
+                            borderWidth = if (isM3E) 0.dp else onyxTheme.glassBorderWidth,
+                            borderColor = if (isM3E) Color.Transparent else onyxTheme.glassBorderColor,
+                            pillColor = if (isM3E) onyxTheme.m3SecondaryContainer else OnyxActivePill,
+                            outerShape = if (isM3E) M3eSegmentedTrackOuterShape else SegmentedTrackOuterShape,
+                            pillCornerRadius = if (isM3E) 16.dp else 10.dp
                         ) {
                             SortViewOptions.forEach { (mode, label) ->
                                 val active = (selectedViewMode == ViewMode.FILES && mode == ViewMode.FILES) ||
                                     (selectedViewMode != ViewMode.FILES && mode == ViewMode.ALL_FOLDERS)
                                 val contentColor by animateColorAsState(
-                                    targetValue = if (active) TextPrimary else TextSecondary,
+                                    targetValue = if (isM3E) {
+                                        if (active) onyxTheme.m3OnSecondaryContainer else onyxTheme.m3OnSurfaceVariant
+                                    } else {
+                                        if (active) TextPrimary else TextSecondary
+                                    },
                                     animationSpec = segmentColorSpec,
                                     label = "viewModeContentColor"
                                 )
@@ -844,7 +876,7 @@ fun OnyxSortAndViewBottomSheet(
                                     horizontalArrangement = Arrangement.Center,
                                     modifier = Modifier
                                         .weight(1f)
-                                        .clip(SortSegmentShape)
+                                        .clip(if (isM3E) RoundedCornerShape(16.dp) else SortSegmentShape)
                                         .then(
                                             if (isInteractive) {
                                                 Modifier.clickable(
@@ -948,9 +980,10 @@ fun OnyxSortAndViewBottomSheet(
             // 2. Layout Mode: Symmetrical 2x2 Folder Layout Grid on Home Folders; existing 3-Layout Video Picker elsewhere
             Text(
                 text = if (isFoldersContext) "FOLDER LAYOUT" else "LAYOUT MODE",
-                fontFamily = JetBrainsMonoFontFamily,
+                fontFamily = if (isM3E) SpaceGroteskFontFamily else JetBrainsMonoFontFamily,
+                fontWeight = if (isM3E) FontWeight.SemiBold else FontWeight.Normal,
                 fontSize = 11.sp,
-                color = TextSecondary
+                color = if (isM3E) onyxTheme.m3Primary else TextSecondary
             )
             Spacer(modifier = Modifier.height(8.dp))
             if (isFoldersContext) {
@@ -966,23 +999,45 @@ fun OnyxSortAndViewBottomSheet(
                             rowItems.forEach { (mode, icon) ->
                                 val active = selectedFolderViewMode == mode
                                 val chipScale = rememberChipSelectScale(active = active, reducedMotion = reducedMotion)
+                                val m3eChipCorner by animateDpAsState(
+                                    targetValue = if (active) 20.dp else 12.dp,
+                                    animationSpec = if (reducedMotion) snap() else M3eChipCornerSpring,
+                                    label = "m3eFolderLayoutCorner"
+                                )
+                                val chipShape = if (isM3E) RoundedCornerShape(m3eChipCorner) else SortChipShape
                                 val chipBgColor by animateColorAsState(
-                                    targetValue = if (active) OnyxActivePill else onyxTheme.glassElevatedColor,
+                                    targetValue = if (isM3E) {
+                                        if (active) onyxTheme.m3SecondaryContainer else onyxTheme.m3SurfaceContainer
+                                    } else {
+                                        if (active) OnyxActivePill else onyxTheme.glassElevatedColor
+                                    },
                                     animationSpec = chipColorSpec,
                                     label = "folderLayoutBg"
                                 )
                                 val chipBorderColor by animateColorAsState(
-                                    targetValue = if (active) onyxTheme.accentColor else onyxTheme.glassBorderColor,
+                                    targetValue = if (isM3E) {
+                                        Color.Transparent
+                                    } else {
+                                        if (active) onyxTheme.accentColor else onyxTheme.glassBorderColor
+                                    },
                                     animationSpec = chipColorSpec,
                                     label = "folderLayoutBorder"
                                 )
                                 val chipIconTint by animateColorAsState(
-                                    targetValue = if (active) onyxTheme.accentColor else TextSecondary,
+                                    targetValue = if (isM3E) {
+                                        if (active) onyxTheme.m3OnSecondaryContainer else onyxTheme.m3OnSurfaceVariant
+                                    } else {
+                                        if (active) onyxTheme.accentColor else TextSecondary
+                                    },
                                     animationSpec = chipColorSpec,
                                     label = "folderLayoutIcon"
                                 )
                                 val chipTextColor by animateColorAsState(
-                                    targetValue = if (active) TextPrimary else TextSecondary,
+                                    targetValue = if (isM3E) {
+                                        if (active) onyxTheme.m3OnSecondaryContainer else onyxTheme.m3OnSurfaceVariant
+                                    } else {
+                                        if (active) TextPrimary else TextSecondary
+                                    },
                                     animationSpec = chipColorSpec,
                                     label = "folderLayoutText"
                                 )
@@ -995,12 +1050,18 @@ fun OnyxSortAndViewBottomSheet(
                                             scaleX = s
                                             scaleY = s
                                         }
-                                        .clip(SortChipShape)
+                                        .clip(chipShape)
                                         .background(chipBgColor)
-                                        .border(
-                                            width = if (active) 1.1.dp else onyxTheme.glassBorderWidth,
-                                            color = chipBorderColor,
-                                            shape = SortChipShape
+                                        .then(
+                                            if (isM3E) {
+                                                Modifier
+                                            } else {
+                                                Modifier.border(
+                                                    width = if (active) 1.1.dp else onyxTheme.glassBorderWidth,
+                                                    color = chipBorderColor,
+                                                    shape = chipShape
+                                                )
+                                            }
                                         )
                                         .then(
                                             if (isInteractive) {
@@ -1043,9 +1104,10 @@ fun OnyxSortAndViewBottomSheet(
                 // 2B. Dynamic 3-Option Style Bar directly below FOLDER LAYOUT
                 Text(
                     text = "LAYOUT STYLE",
-                    fontFamily = JetBrainsMonoFontFamily,
+                    fontFamily = if (isM3E) SpaceGroteskFontFamily else JetBrainsMonoFontFamily,
+                    fontWeight = if (isM3E) FontWeight.SemiBold else FontWeight.Normal,
                     fontSize = 11.sp,
-                    color = TextSecondary
+                    color = if (isM3E) onyxTheme.m3Primary else TextSecondary
                 )
                 Spacer(modifier = Modifier.height(8.dp))
 
@@ -1085,15 +1147,21 @@ fun OnyxSortAndViewBottomSheet(
                     selectedIndex = selectedStyleIndex,
                     spacing = 6.dp,
                     reducedMotion = reducedMotion,
-                    containerColor = onyxTheme.glassElevatedColor,
-                    borderWidth = onyxTheme.glassBorderWidth,
-                    borderColor = onyxTheme.glassBorderColor,
-                    pillColor = OnyxActivePill,
+                    containerColor = if (isM3E) onyxTheme.m3SurfaceContainer else onyxTheme.glassElevatedColor,
+                    borderWidth = if (isM3E) 0.dp else onyxTheme.glassBorderWidth,
+                    borderColor = if (isM3E) Color.Transparent else onyxTheme.glassBorderColor,
+                    pillColor = if (isM3E) onyxTheme.m3SecondaryContainer else OnyxActivePill,
+                    outerShape = if (isM3E) M3eSegmentedTrackOuterShape else SegmentedTrackOuterShape,
+                    pillCornerRadius = if (isM3E) 16.dp else 10.dp,
                     modifier = Modifier.testTag("folder_layout_style_bar")
                 ) {
                     styleSegments.forEachIndexed { idx, (label, active, onSelect) ->
                         val labelColor by animateColorAsState(
-                            targetValue = if (active) TextPrimary else TextSecondary,
+                            targetValue = if (isM3E) {
+                                if (active) onyxTheme.m3OnSecondaryContainer else onyxTheme.m3OnSurfaceVariant
+                            } else {
+                                if (active) TextPrimary else TextSecondary
+                            },
                             animationSpec = segmentColorSpec,
                             label = "folderLayoutStyleColor_$idx"
                         )
@@ -1102,7 +1170,7 @@ fun OnyxSortAndViewBottomSheet(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(SortSegmentShape)
+                                .clip(if (isM3E) RoundedCornerShape(16.dp) else SortSegmentShape)
                                 .then(
                                     if (isInteractive) {
                                         Modifier.clickable(
@@ -1156,18 +1224,36 @@ fun OnyxSortAndViewBottomSheet(
                             LayoutMode.GRID -> "Cinema Grid"
                         }
                         val chipScale = rememberChipSelectScale(active = active, reducedMotion = reducedMotion)
+                        val m3eChipCorner by animateDpAsState(
+                            targetValue = if (active) 20.dp else 12.dp,
+                            animationSpec = if (reducedMotion) snap() else M3eChipCornerSpring,
+                            label = "m3eLayoutModeCorner"
+                        )
+                        val chipShape = if (isM3E) RoundedCornerShape(m3eChipCorner) else SortChipShape
                         val chipBgColor by animateColorAsState(
-                            targetValue = if (active) OnyxActivePill else onyxTheme.glassElevatedColor,
+                            targetValue = if (isM3E) {
+                                if (active) onyxTheme.m3SecondaryContainer else onyxTheme.m3SurfaceContainer
+                            } else {
+                                if (active) OnyxActivePill else onyxTheme.glassElevatedColor
+                            },
                             animationSpec = chipColorSpec,
                             label = "layoutModeBg"
                         )
                         val chipBorderColor by animateColorAsState(
-                            targetValue = if (active) onyxTheme.accentColor else onyxTheme.glassBorderColor,
+                            targetValue = if (isM3E) {
+                                Color.Transparent
+                            } else {
+                                if (active) onyxTheme.accentColor else onyxTheme.glassBorderColor
+                            },
                             animationSpec = chipColorSpec,
                             label = "layoutModeBorder"
                         )
                         val chipContentColor by animateColorAsState(
-                            targetValue = if (active) TextPrimary else TextSecondary,
+                            targetValue = if (isM3E) {
+                                if (active) onyxTheme.m3OnSecondaryContainer else onyxTheme.m3OnSurfaceVariant
+                            } else {
+                                if (active) TextPrimary else TextSecondary
+                            },
                             animationSpec = chipColorSpec,
                             label = "layoutModeContent"
                         )
@@ -1181,12 +1267,18 @@ fun OnyxSortAndViewBottomSheet(
                                     scaleX = s
                                     scaleY = s
                                 }
-                                .clip(SortChipShape)
+                                .clip(chipShape)
                                 .background(chipBgColor)
-                                .border(
-                                    width = onyxTheme.glassBorderWidth,
-                                    color = chipBorderColor,
-                                    shape = SortChipShape
+                                .then(
+                                    if (isM3E) {
+                                        Modifier
+                                    } else {
+                                        Modifier.border(
+                                            width = onyxTheme.glassBorderWidth,
+                                            color = chipBorderColor,
+                                            shape = chipShape
+                                        )
+                                    }
                                 )
                                 .then(
                                     if (isInteractive) {
@@ -1233,9 +1325,10 @@ fun OnyxSortAndViewBottomSheet(
             // 3. Context-Aware Sort By
             Text(
                 text = "SORT BY",
-                fontFamily = JetBrainsMonoFontFamily,
+                fontFamily = if (isM3E) SpaceGroteskFontFamily else JetBrainsMonoFontFamily,
+                fontWeight = if (isM3E) FontWeight.SemiBold else FontWeight.Normal,
                 fontSize = 11.sp,
-                color = TextSecondary
+                color = if (isM3E) onyxTheme.m3Primary else TextSecondary
             )
             Spacer(modifier = Modifier.height(8.dp))
             val contextSortFields = if (isFoldersContext) FolderSortFields else VideoSortFields
@@ -1248,18 +1341,36 @@ fun OnyxSortAndViewBottomSheet(
                 contextSortFields.forEach { (field, displayLabel) ->
                     val active = selectedSortField == field
                     val chipScale = rememberChipSelectScale(active = active, reducedMotion = reducedMotion)
+                    val m3eChipCorner by animateDpAsState(
+                        targetValue = if (active) 20.dp else 12.dp,
+                        animationSpec = if (reducedMotion) snap() else M3eChipCornerSpring,
+                        label = "m3eSortFieldCorner"
+                    )
+                    val chipShape = if (isM3E) RoundedCornerShape(m3eChipCorner) else SortChipShape
                     val chipBgColor by animateColorAsState(
-                        targetValue = if (active) OnyxActivePill else onyxTheme.glassElevatedColor,
+                        targetValue = if (isM3E) {
+                            if (active) onyxTheme.m3PrimaryContainer else onyxTheme.m3SurfaceContainer
+                        } else {
+                            if (active) OnyxActivePill else onyxTheme.glassElevatedColor
+                        },
                         animationSpec = chipColorSpec,
                         label = "sortFieldBg"
                     )
                     val chipBorderColor by animateColorAsState(
-                        targetValue = if (active) onyxTheme.accentColor else onyxTheme.glassBorderColor,
+                        targetValue = if (isM3E) {
+                            Color.Transparent
+                        } else {
+                            if (active) onyxTheme.accentColor else onyxTheme.glassBorderColor
+                        },
                         animationSpec = chipColorSpec,
                         label = "sortFieldBorder"
                     )
                     val chipContentColor by animateColorAsState(
-                        targetValue = if (active) TextPrimary else TextSecondary,
+                        targetValue = if (isM3E) {
+                            if (active) onyxTheme.m3OnPrimaryContainer else onyxTheme.m3OnSurfaceVariant
+                        } else {
+                            if (active) TextPrimary else TextSecondary
+                        },
                         animationSpec = chipColorSpec,
                         label = "sortFieldContent"
                     )
@@ -1272,12 +1383,18 @@ fun OnyxSortAndViewBottomSheet(
                                 scaleX = s
                                 scaleY = s
                             }
-                            .clip(SortChipShape)
+                            .clip(chipShape)
                             .background(chipBgColor)
-                            .border(
-                                width = onyxTheme.glassBorderWidth,
-                                color = chipBorderColor,
-                                shape = SortChipShape
+                            .then(
+                                if (isM3E) {
+                                    Modifier
+                                } else {
+                                    Modifier.border(
+                                        width = onyxTheme.glassBorderWidth,
+                                        color = chipBorderColor,
+                                        shape = chipShape
+                                    )
+                                }
                             )
                             .then(
                                 if (isInteractive) {
@@ -1327,9 +1444,10 @@ fun OnyxSortAndViewBottomSheet(
             }
             Text(
                 text = "SORT ORDER",
-                fontFamily = JetBrainsMonoFontFamily,
+                fontFamily = if (isM3E) SpaceGroteskFontFamily else JetBrainsMonoFontFamily,
+                fontWeight = if (isM3E) FontWeight.SemiBold else FontWeight.Normal,
                 fontSize = 11.sp,
-                color = TextSecondary
+                color = if (isM3E) onyxTheme.m3Primary else TextSecondary
             )
             Spacer(modifier = Modifier.height(8.dp))
             val sortOrderOptions = remember(ascendingLabel, descendingLabel) {
@@ -1344,15 +1462,21 @@ fun OnyxSortAndViewBottomSheet(
                 selectedIndex = selectedSortOrderIndex,
                 spacing = 8.dp,
                 reducedMotion = reducedMotion,
-                containerColor = onyxTheme.glassElevatedColor,
-                borderWidth = onyxTheme.glassBorderWidth,
-                borderColor = onyxTheme.glassBorderColor,
-                pillColor = OnyxActivePill
+                containerColor = if (isM3E) onyxTheme.m3SurfaceContainer else onyxTheme.glassElevatedColor,
+                borderWidth = if (isM3E) 0.dp else onyxTheme.glassBorderWidth,
+                borderColor = if (isM3E) Color.Transparent else onyxTheme.glassBorderColor,
+                pillColor = if (isM3E) onyxTheme.m3SecondaryContainer else OnyxActivePill,
+                outerShape = if (isM3E) M3eSegmentedTrackOuterShape else SegmentedTrackOuterShape,
+                pillCornerRadius = if (isM3E) 16.dp else 10.dp
             ) {
                 sortOrderOptions.forEach { (order, label) ->
                     val active = selectedSortOrder == order
                     val labelColor by animateColorAsState(
-                        targetValue = if (active) TextPrimary else TextSecondary,
+                        targetValue = if (isM3E) {
+                            if (active) onyxTheme.m3OnSecondaryContainer else onyxTheme.m3OnSurfaceVariant
+                        } else {
+                            if (active) TextPrimary else TextSecondary
+                        },
                         animationSpec = segmentColorSpec,
                         label = "sortOrderContentColor"
                     )
@@ -1361,7 +1485,7 @@ fun OnyxSortAndViewBottomSheet(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .weight(1f)
-                            .clip(SortSegmentShape)
+                            .clip(if (isM3E) RoundedCornerShape(16.dp) else SortSegmentShape)
                             .then(
                                 if (isInteractive) {
                                     Modifier.clickable(
@@ -1409,20 +1533,28 @@ fun OnyxSortAndViewBottomSheet(
                 Spacer(modifier = Modifier.height(20.dp))
                 Text(
                     text = "VISIBILITY",
-                    fontFamily = JetBrainsMonoFontFamily,
+                    fontFamily = if (isM3E) SpaceGroteskFontFamily else JetBrainsMonoFontFamily,
+                    fontWeight = if (isM3E) FontWeight.SemiBold else FontWeight.Normal,
                     fontSize = 11.sp,
-                    color = TextSecondary
+                    color = if (isM3E) onyxTheme.m3Primary else TextSecondary
                 )
                 Spacer(modifier = Modifier.height(10.dp))
 
+                val visibilityShape = if (isM3E) RoundedCornerShape(20.dp) else SortVisibilityCardShape
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = 56.dp)
-                        .clip(SortVisibilityCardShape)
-                        .background(onyxTheme.glassElevatedColor)
-                        .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, SortVisibilityCardShape)
+                        .clip(visibilityShape)
+                        .background(if (isM3E) onyxTheme.m3SurfaceContainer else onyxTheme.glassElevatedColor)
+                        .then(
+                            if (isM3E) {
+                                Modifier
+                            } else {
+                                Modifier.border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, visibilityShape)
+                            }
+                        )
                         .then(
                             if (isInteractive) {
                                 Modifier.clickable { onToggleShowHiddenFolders(!showHiddenFolders) }
@@ -1436,7 +1568,7 @@ fun OnyxSortAndViewBottomSheet(
                     Icon(
                         imageVector = Icons.Outlined.VisibilityOff,
                         contentDescription = null,
-                        tint = TextSecondary,
+                        tint = if (isM3E) onyxTheme.m3OnSurfaceVariant else TextSecondary,
                         modifier = Modifier.size(20.dp)
                     )
                     Spacer(modifier = Modifier.width(12.dp))
@@ -1446,7 +1578,7 @@ fun OnyxSortAndViewBottomSheet(
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 14.sp,
-                            color = TextPrimary,
+                            color = if (isM3E) onyxTheme.m3OnSurface else TextPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -1455,7 +1587,7 @@ fun OnyxSortAndViewBottomSheet(
                             text = "Include folders starting with a dot (.)",
                             fontFamily = InterFontFamily,
                             fontSize = 11.5.sp,
-                            color = TextSecondary,
+                            color = if (isM3E) onyxTheme.m3OnSurfaceVariant else TextSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -1471,15 +1603,18 @@ fun OnyxSortAndViewBottomSheet(
             }
 
             Spacer(modifier = Modifier.height(18.dp))
-            HorizontalDivider(color = onyxTheme.glassBorderColor)
+            HorizontalDivider(
+                color = if (isM3E) onyxTheme.m3OutlineVariant.copy(alpha = 0.25f) else onyxTheme.glassBorderColor
+            )
             Spacer(modifier = Modifier.height(14.dp))
 
             // 4. Context-Aware Metadata Customization Toggles
             Text(
                 text = "ROW METADATA FIELDS",
-                fontFamily = JetBrainsMonoFontFamily,
+                fontFamily = if (isM3E) SpaceGroteskFontFamily else JetBrainsMonoFontFamily,
+                fontWeight = if (isM3E) FontWeight.SemiBold else FontWeight.Normal,
                 fontSize = 11.sp,
-                color = TextSecondary
+                color = if (isM3E) onyxTheme.m3Primary else TextSecondary
             )
             Spacer(modifier = Modifier.height(8.dp))
 
@@ -1581,7 +1716,7 @@ private fun MetadataCheckboxRow(
         Text(
             text = label,
             fontSize = 13.sp,
-            color = TextPrimary,
+            color = if (onyxTheme.isMaterialExpressive) onyxTheme.m3OnSurface else TextPrimary,
             fontWeight = FontWeight.Medium
         )
         com.example.ui.components.OnyxSwitch(
@@ -1601,16 +1736,25 @@ fun OnyxAppThemeDialog(
     onDismiss: () -> Unit
 ) {
     val onyxTheme = LocalOnyxThemeState.current
+    val isM3E = onyxTheme.isMaterialExpressive
     Dialog(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 420.dp)
-                .onyxGlassSurface(
-                    shape = RoundedCornerShape(24.dp),
-                    theme = onyxTheme,
-                    useLiveBackdropBlur = false,
-                    isModal = true
+                .then(
+                    if (isM3E) {
+                        Modifier
+                            .clip(M3eDialogShape)
+                            .background(onyxTheme.m3SurfaceContainerHigh)
+                    } else {
+                        Modifier.onyxGlassSurface(
+                            shape = RoundedCornerShape(24.dp),
+                            theme = onyxTheme,
+                            useLiveBackdropBlur = false,
+                            isModal = true
+                        )
+                    }
                 )
                 .verticalScroll(rememberScrollState())
                 .padding(22.dp)
@@ -1622,27 +1766,36 @@ fun OnyxAppThemeDialog(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Palette, contentDescription = null, tint = onyxTheme.accentColor)
+                    Icon(
+                        Icons.Default.Palette,
+                        contentDescription = null,
+                        tint = if (isM3E) onyxTheme.m3Primary else onyxTheme.accentColor
+                    )
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
                         text = "App Theme & Smoked Glass",
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 18.sp,
-                        color = TextPrimary
+                        color = if (isM3E) onyxTheme.m3OnSurface else TextPrimary
                     )
                 }
                 IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Default.Close, contentDescription = "Close", tint = TextSecondary)
+                    Icon(
+                        Icons.Default.Close,
+                        contentDescription = "Close",
+                        tint = if (isM3E) onyxTheme.m3OnSurfaceVariant else TextSecondary
+                    )
                 }
             }
 
             Spacer(modifier = Modifier.height(14.dp))
             Text(
                 text = "APP THEME MODE",
-                fontFamily = JetBrainsMonoFontFamily,
+                fontFamily = if (isM3E) SpaceGroteskFontFamily else JetBrainsMonoFontFamily,
+                fontWeight = if (isM3E) FontWeight.SemiBold else FontWeight.Normal,
                 fontSize = 11.sp,
-                color = TextSecondary
+                color = if (isM3E) onyxTheme.m3Primary else TextSecondary
             )
             Spacer(modifier = Modifier.height(8.dp))
             Row(
@@ -1651,16 +1804,29 @@ fun OnyxAppThemeDialog(
             ) {
                 AppBaseThemeMode.entries.forEach { mode ->
                     val active = currentSettings.baseThemeMode == mode
+                    val chipShape = if (isM3E) RoundedCornerShape(if (active) 20.dp else 12.dp) else RoundedCornerShape(12.dp)
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (active) OnyxActivePill else onyxTheme.glassElevatedColor)
-                            .border(
-                                width = onyxTheme.glassBorderWidth,
-                                color = if (active) onyxTheme.accentColor else onyxTheme.glassBorderColor,
-                                shape = RoundedCornerShape(12.dp)
+                            .clip(chipShape)
+                            .background(
+                                if (isM3E) {
+                                    if (active) onyxTheme.m3SecondaryContainer else onyxTheme.m3SurfaceContainer
+                                } else {
+                                    if (active) OnyxActivePill else onyxTheme.glassElevatedColor
+                                }
+                            )
+                            .then(
+                                if (isM3E) {
+                                    Modifier
+                                } else {
+                                    Modifier.border(
+                                        width = onyxTheme.glassBorderWidth,
+                                        color = if (active) onyxTheme.accentColor else onyxTheme.glassBorderColor,
+                                        shape = chipShape
+                                    )
+                                }
                             )
                             .clickable { onSelectBaseTheme(mode) }
                             .padding(vertical = 10.dp, horizontal = 6.dp)
@@ -1671,7 +1837,11 @@ fun OnyxAppThemeDialog(
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                             fontSize = 12.sp,
-                            color = if (active) TextPrimary else TextSecondary
+                            color = if (isM3E) {
+                                if (active) onyxTheme.m3OnSecondaryContainer else onyxTheme.m3OnSurfaceVariant
+                            } else {
+                                if (active) TextPrimary else TextSecondary
+                            }
                         )
                     }
                 }
@@ -1680,26 +1850,40 @@ fun OnyxAppThemeDialog(
             Spacer(modifier = Modifier.height(14.dp))
             Text(
                 text = "COLOR PALETTE",
-                fontFamily = JetBrainsMonoFontFamily,
+                fontFamily = if (isM3E) SpaceGroteskFontFamily else JetBrainsMonoFontFamily,
+                fontWeight = if (isM3E) FontWeight.SemiBold else FontWeight.Normal,
                 fontSize = 11.sp,
-                color = TextSecondary
+                color = if (isM3E) onyxTheme.m3Primary else TextSecondary
             )
             Spacer(modifier = Modifier.height(8.dp))
 
             AccentThemeOption.entries.forEach { option ->
                 val selected = currentSettings.accentTheme == option
+                val itemShape = if (isM3E) RoundedCornerShape(18.dp) else RoundedCornerShape(14.dp)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 4.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(if (selected) OnyxActivePill else onyxTheme.glassElevatedColor)
-                        .border(
-                            width = onyxTheme.glassBorderWidth,
-                            color = if (selected) Color(option.hexColor) else onyxTheme.glassBorderColor,
-                            shape = RoundedCornerShape(14.dp)
+                        .clip(itemShape)
+                        .background(
+                            if (isM3E) {
+                                if (selected) onyxTheme.m3SecondaryContainer else onyxTheme.m3SurfaceContainer
+                            } else {
+                                if (selected) OnyxActivePill else onyxTheme.glassElevatedColor
+                            }
+                        )
+                        .then(
+                            if (isM3E) {
+                                Modifier
+                            } else {
+                                Modifier.border(
+                                    width = onyxTheme.glassBorderWidth,
+                                    color = if (selected) Color(option.hexColor) else onyxTheme.glassBorderColor,
+                                    shape = itemShape
+                                )
+                            }
                         )
                         .clickable { onSelectAccent(option) }
                         .padding(horizontal = 14.dp, vertical = 12.dp)
@@ -1723,14 +1907,18 @@ fun OnyxAppThemeDialog(
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             fontSize = 14.sp,
-                            color = TextPrimary
+                            color = if (isM3E) {
+                                if (selected) onyxTheme.m3OnSecondaryContainer else onyxTheme.m3OnSurface
+                            } else {
+                                TextPrimary
+                            }
                         )
                     }
                     if (selected) {
                         Icon(
                             imageVector = Icons.Default.Check,
                             contentDescription = "Selected",
-                            tint = Color(option.hexColor),
+                            tint = if (isM3E) onyxTheme.m3Primary else Color(option.hexColor),
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -1740,9 +1928,10 @@ fun OnyxAppThemeDialog(
             Spacer(modifier = Modifier.height(16.dp))
             Text(
                 text = "GLASS SURFACE STYLE",
-                fontFamily = JetBrainsMonoFontFamily,
+                fontFamily = if (isM3E) SpaceGroteskFontFamily else JetBrainsMonoFontFamily,
+                fontWeight = if (isM3E) FontWeight.SemiBold else FontWeight.Normal,
                 fontSize = 11.sp,
-                color = TextSecondary
+                color = if (isM3E) onyxTheme.m3Primary else TextSecondary
             )
             Spacer(modifier = Modifier.height(8.dp))
 
@@ -1752,16 +1941,29 @@ fun OnyxAppThemeDialog(
             ) {
                 HudGlassStyle.entries.forEach { style ->
                     val active = currentSettings.hudGlassStyle == style
+                    val chipShape = if (isM3E) RoundedCornerShape(if (active) 20.dp else 12.dp) else RoundedCornerShape(12.dp)
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (active) OnyxActivePill else onyxTheme.glassElevatedColor)
-                            .border(
-                                width = onyxTheme.glassBorderWidth,
-                                color = if (active) onyxTheme.accentColor else onyxTheme.glassBorderColor,
-                                shape = RoundedCornerShape(12.dp)
+                            .clip(chipShape)
+                            .background(
+                                if (isM3E) {
+                                    if (active) onyxTheme.m3SecondaryContainer else onyxTheme.m3SurfaceContainer
+                                } else {
+                                    if (active) OnyxActivePill else onyxTheme.glassElevatedColor
+                                }
+                            )
+                            .then(
+                                if (isM3E) {
+                                    Modifier
+                                } else {
+                                    Modifier.border(
+                                        width = onyxTheme.glassBorderWidth,
+                                        color = if (active) onyxTheme.accentColor else onyxTheme.glassBorderColor,
+                                        shape = chipShape
+                                    )
+                                }
                             )
                             .clickable { onSelectGlassStyle(style) }
                             .padding(vertical = 10.dp, horizontal = 6.dp)
@@ -1770,7 +1972,11 @@ fun OnyxAppThemeDialog(
                             text = style.label.substringBefore(" "),
                             fontSize = 11.sp,
                             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                            color = if (active) TextPrimary else TextSecondary,
+                            color = if (isM3E) {
+                                if (active) onyxTheme.m3OnSecondaryContainer else onyxTheme.m3OnSurfaceVariant
+                            } else {
+                                if (active) TextPrimary else TextSecondary
+                            },
                             maxLines = 1
                         )
                     }
@@ -1785,10 +1991,10 @@ fun OnyxAppThemeDialog(
                 Button(
                     onClick = onDismiss,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = OnyxActivePill,
-                        contentColor = TextPrimary
+                        containerColor = if (isM3E) onyxTheme.m3Primary else OnyxActivePill,
+                        contentColor = if (isM3E) onyxTheme.m3OnPrimary else TextPrimary
                     ),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = if (isM3E) CircleShape else RoundedCornerShape(12.dp)
                 ) {
                     Text("Done", fontWeight = FontWeight.Bold)
                 }
@@ -1804,30 +2010,43 @@ fun RenameVideoDialog(
     onDismiss: () -> Unit
 ) {
     val onyxTheme = LocalOnyxThemeState.current
+    val isM3E = onyxTheme.isMaterialExpressive
     var titleText by remember(video.uri) { mutableStateOf(video.title) }
     Dialog(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 400.dp)
-                .onyxGlassSurface(
-                    shape = RoundedCornerShape(22.dp),
-                    theme = onyxTheme,
-                    useLiveBackdropBlur = false,
-                    isModal = true
+                .then(
+                    if (isM3E) {
+                        Modifier
+                            .clip(M3eDialogShape)
+                            .background(onyxTheme.m3SurfaceContainerHigh)
+                    } else {
+                        Modifier.onyxGlassSurface(
+                            shape = RoundedCornerShape(22.dp),
+                            theme = onyxTheme,
+                            useLiveBackdropBlur = false,
+                            isModal = true
+                        )
+                    }
                 )
                 .padding(20.dp)
                 .testTag("rename_video_dialog")
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Edit, contentDescription = null, tint = onyxTheme.accentColor)
+                Icon(
+                    Icons.Default.Edit,
+                    contentDescription = null,
+                    tint = if (isM3E) onyxTheme.m3Primary else onyxTheme.accentColor
+                )
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
                     text = "Rename Video",
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 18.sp,
-                    color = TextPrimary
+                    color = if (isM3E) onyxTheme.m3OnSurface else TextPrimary
                 )
             }
             Spacer(modifier = Modifier.height(14.dp))
@@ -1836,12 +2055,27 @@ fun RenameVideoDialog(
                 onValueChange = { titleText = it },
                 label = { Text("File Name") },
                 singleLine = true,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = onyxTheme.accentColor,
-                    unfocusedBorderColor = onyxTheme.glassBorderColor,
-                    focusedTextColor = TextPrimary,
-                    unfocusedTextColor = TextPrimary
-                ),
+                shape = if (isM3E) M3eTextFieldShape else OutlinedTextFieldDefaults.shape,
+                colors = if (isM3E) {
+                    OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = onyxTheme.m3SurfaceContainer,
+                        unfocusedContainerColor = onyxTheme.m3SurfaceContainer,
+                        focusedBorderColor = onyxTheme.m3Primary,
+                        unfocusedBorderColor = Color.Transparent,
+                        focusedLabelColor = onyxTheme.m3Primary,
+                        unfocusedLabelColor = onyxTheme.m3OnSurfaceVariant,
+                        focusedTextColor = onyxTheme.m3OnSurface,
+                        unfocusedTextColor = onyxTheme.m3OnSurface,
+                        cursorColor = onyxTheme.m3Primary
+                    )
+                } else {
+                    OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = onyxTheme.accentColor,
+                        unfocusedBorderColor = onyxTheme.glassBorderColor,
+                        focusedTextColor = TextPrimary,
+                        unfocusedTextColor = TextPrimary
+                    )
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("rename_video_input")
@@ -1852,7 +2086,10 @@ fun RenameVideoDialog(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 TextButton(onClick = onDismiss) {
-                    Text("Cancel", color = TextSecondary)
+                    Text(
+                        "Cancel",
+                        color = if (isM3E) onyxTheme.m3OnSurfaceVariant else TextSecondary
+                    )
                 }
                 Spacer(modifier = Modifier.width(8.dp))
                 Button(
@@ -1863,10 +2100,10 @@ fun RenameVideoDialog(
                         }
                     },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = OnyxActivePill,
-                        contentColor = TextPrimary
+                        containerColor = if (isM3E) onyxTheme.m3Primary else OnyxActivePill,
+                        contentColor = if (isM3E) onyxTheme.m3OnPrimary else TextPrimary
                     ),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = if (isM3E) CircleShape else RoundedCornerShape(12.dp),
                     modifier = Modifier.testTag("confirm_rename_button")
                 ) {
                     Text("Rename", fontWeight = FontWeight.Bold)
@@ -1897,6 +2134,7 @@ fun DeleteVideosConfirmDialog(
 ) {
     if (videos.isEmpty()) return
     val onyxTheme = LocalOnyxThemeState.current
+    val isM3E = onyxTheme.isMaterialExpressive
     val isSingle = videos.size == 1
     val dialogTitle = if (isSingle) "Delete Video?" else "Delete ${videos.size} Videos?"
     val namesPreview = if (isSingle) {
@@ -1911,31 +2149,43 @@ fun DeleteVideosConfirmDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 400.dp)
-                .onyxGlassSurface(
-                    shape = RoundedCornerShape(22.dp),
-                    theme = onyxTheme,
-                    useLiveBackdropBlur = false,
-                    isModal = true
+                .then(
+                    if (isM3E) {
+                        Modifier
+                            .clip(M3eDialogShape)
+                            .background(onyxTheme.m3SurfaceContainerHigh)
+                    } else {
+                        Modifier.onyxGlassSurface(
+                            shape = RoundedCornerShape(22.dp),
+                            theme = onyxTheme,
+                            useLiveBackdropBlur = false,
+                            isModal = true
+                        )
+                    }
                 )
                 .padding(20.dp)
                 .testTag("delete_video_confirm_dialog")
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = NocturneCoral)
+                Icon(
+                    Icons.Default.DeleteOutline,
+                    contentDescription = null,
+                    tint = if (isM3E) MaterialTheme.colorScheme.error else NocturneCoral
+                )
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
                     text = dialogTitle,
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 18.sp,
-                    color = TextPrimary
+                    color = if (isM3E) onyxTheme.m3OnSurface else TextPrimary
                 )
             }
             Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = "$namesPreview will be removed from device storage.",
                 fontSize = 14.sp,
-                color = TextSecondary
+                color = if (isM3E) onyxTheme.m3OnSurfaceVariant else TextSecondary
             )
             Spacer(modifier = Modifier.height(18.dp))
             Row(
@@ -1943,25 +2193,42 @@ fun DeleteVideosConfirmDialog(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 TextButton(onClick = onDismiss) {
-                    Text("Cancel", color = TextSecondary)
+                    Text(
+                        "Cancel",
+                        color = if (isM3E) onyxTheme.m3OnSurfaceVariant else TextSecondary
+                    )
                 }
                 Spacer(modifier = Modifier.width(8.dp))
+                val deleteBg = if (isM3E) {
+                    MaterialTheme.colorScheme.error
+                } else if (onyxTheme.isLightTheme) {
+                    Color(0xFFDC2626)
+                } else {
+                    Color(0xFF4A1820)
+                }
+                val deleteFg = if (isM3E) {
+                    MaterialTheme.colorScheme.onError
+                } else if (onyxTheme.isLightTheme) {
+                    Color.White
+                } else {
+                    NocturneCoral
+                }
                 Button(
                     onClick = {
                         onConfirmDelete()
                         onDismiss()
                     },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (onyxTheme.isLightTheme) Color(0xFFDC2626) else Color(0xFF4A1820),
-                        contentColor = if (onyxTheme.isLightTheme) Color.White else NocturneCoral
+                        containerColor = deleteBg,
+                        contentColor = deleteFg
                     ),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = if (isM3E) CircleShape else RoundedCornerShape(12.dp),
                     modifier = Modifier.testTag("confirm_delete_button")
                 ) {
                     Text(
                         text = "Delete",
                         fontWeight = FontWeight.Bold,
-                        color = if (onyxTheme.isLightTheme) Color.White else NocturneCoral
+                        color = deleteFg
                     )
                 }
             }
@@ -1977,7 +2244,8 @@ fun LockInVaultConfirmDialog(
 ) {
     if (videos.isEmpty()) return
     val onyxTheme = LocalOnyxThemeState.current
-    val accentColor = onyxTheme.accentColor
+    val isM3E = onyxTheme.isMaterialExpressive
+    val accentColor = if (isM3E) onyxTheme.m3Primary else onyxTheme.accentColor
     val totalSizeBytes = remember(videos) {
         videos.sumOf { it.sizeBytes.coerceAtLeast(0L) }
     }
@@ -1996,11 +2264,19 @@ fun LockInVaultConfirmDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 400.dp)
-                .onyxGlassSurface(
-                    shape = RoundedCornerShape(22.dp),
-                    theme = onyxTheme,
-                    useLiveBackdropBlur = false,
-                    isModal = true
+                .then(
+                    if (isM3E) {
+                        Modifier
+                            .clip(M3eDialogShape)
+                            .background(onyxTheme.m3SurfaceContainerHigh)
+                    } else {
+                        Modifier.onyxGlassSurface(
+                            shape = RoundedCornerShape(22.dp),
+                            theme = onyxTheme,
+                            useLiveBackdropBlur = false,
+                            isModal = true
+                        )
+                    }
                 )
                 .padding(20.dp)
                 .testTag("vault_lock_confirm_dialog")
@@ -2017,7 +2293,7 @@ fun LockInVaultConfirmDialog(
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 18.sp,
-                    color = TextPrimary
+                    color = if (isM3E) onyxTheme.m3OnSurface else TextPrimary
                 )
             }
             Spacer(modifier = Modifier.height(10.dp))
@@ -2026,7 +2302,7 @@ fun LockInVaultConfirmDialog(
                 fontFamily = SpaceGroteskFontFamily,
                 fontWeight = FontWeight.Medium,
                 fontSize = 14.sp,
-                color = TextPrimary,
+                color = if (isM3E) onyxTheme.m3OnSurface else TextPrimary,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis
             )
@@ -2035,7 +2311,7 @@ fun LockInVaultConfirmDialog(
                 text = "Instant move • Unplayable outside Onyx",
                 fontFamily = SpaceGroteskFontFamily,
                 fontSize = 12.sp,
-                color = TextSecondary
+                color = if (isM3E) onyxTheme.m3OnSurfaceVariant else TextSecondary
             )
             Spacer(modifier = Modifier.height(18.dp))
             Row(
@@ -2046,7 +2322,10 @@ fun LockInVaultConfirmDialog(
                     onClick = onDismiss,
                     modifier = Modifier.testTag("cancel_vault_lock_button")
                 ) {
-                    Text("Cancel", color = TextSecondary)
+                    Text(
+                        "Cancel",
+                        color = if (isM3E) onyxTheme.m3OnSurfaceVariant else TextSecondary
+                    )
                 }
                 Spacer(modifier = Modifier.width(8.dp))
                 Button(
@@ -2056,9 +2335,9 @@ fun LockInVaultConfirmDialog(
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = accentColor,
-                        contentColor = contrastContentColor(accentColor)
+                        contentColor = if (isM3E) onyxTheme.m3OnPrimary else contrastContentColor(accentColor)
                     ),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = if (isM3E) CircleShape else RoundedCornerShape(12.dp),
                     modifier = Modifier.testTag("confirm_vault_lock_button")
                 ) {
                     Text(
@@ -2079,6 +2358,7 @@ fun DeleteFoldersConfirmDialog(
 ) {
     if (folders.isEmpty()) return
     val onyxTheme = LocalOnyxThemeState.current
+    val isM3E = onyxTheme.isMaterialExpressive
     val folderCount = folders.size
     val totalVideoCount = remember(folders) {
         folders.flatMap { it.videos }.distinctBy { it.uri.toString() }.size
@@ -2102,24 +2382,36 @@ fun DeleteFoldersConfirmDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 400.dp)
-                .onyxGlassSurface(
-                    shape = RoundedCornerShape(22.dp),
-                    theme = onyxTheme,
-                    useLiveBackdropBlur = false,
-                    isModal = true
+                .then(
+                    if (isM3E) {
+                        Modifier
+                            .clip(M3eDialogShape)
+                            .background(onyxTheme.m3SurfaceContainerHigh)
+                    } else {
+                        Modifier.onyxGlassSurface(
+                            shape = RoundedCornerShape(22.dp),
+                            theme = onyxTheme,
+                            useLiveBackdropBlur = false,
+                            isModal = true
+                        )
+                    }
                 )
                 .padding(20.dp)
                 .testTag("delete_folders_confirm_dialog")
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = NocturneCoral)
+                Icon(
+                    Icons.Default.DeleteOutline,
+                    contentDescription = null,
+                    tint = if (isM3E) MaterialTheme.colorScheme.error else NocturneCoral
+                )
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
                     text = dialogTitle,
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 18.sp,
-                    color = TextPrimary,
+                    color = if (isM3E) onyxTheme.m3OnSurface else TextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -2128,7 +2420,7 @@ fun DeleteFoldersConfirmDialog(
             Text(
                 text = "Permanently delete all $videoCountLabel across $folderCountLabel ($namesPreview) from device storage? This cannot be undone.",
                 fontSize = 14.sp,
-                color = TextSecondary
+                color = if (isM3E) onyxTheme.m3OnSurfaceVariant else TextSecondary
             )
             Spacer(modifier = Modifier.height(18.dp))
             Row(
@@ -2136,25 +2428,42 @@ fun DeleteFoldersConfirmDialog(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 TextButton(onClick = onDismiss) {
-                    Text("Cancel", color = TextSecondary)
+                    Text(
+                        "Cancel",
+                        color = if (isM3E) onyxTheme.m3OnSurfaceVariant else TextSecondary
+                    )
                 }
                 Spacer(modifier = Modifier.width(8.dp))
+                val deleteBg = if (isM3E) {
+                    MaterialTheme.colorScheme.error
+                } else if (onyxTheme.isLightTheme) {
+                    Color(0xFFDC2626)
+                } else {
+                    Color(0xFF4A1820)
+                }
+                val deleteFg = if (isM3E) {
+                    MaterialTheme.colorScheme.onError
+                } else if (onyxTheme.isLightTheme) {
+                    Color.White
+                } else {
+                    NocturneCoral
+                }
                 Button(
                     onClick = {
                         onConfirmDelete()
                         onDismiss()
                     },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (onyxTheme.isLightTheme) Color(0xFFDC2626) else Color(0xFF4A1820),
-                        contentColor = if (onyxTheme.isLightTheme) Color.White else NocturneCoral
+                        containerColor = deleteBg,
+                        contentColor = deleteFg
                     ),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = if (isM3E) CircleShape else RoundedCornerShape(12.dp),
                     modifier = Modifier.testTag("confirm_delete_folders_button")
                 ) {
                     Text(
                         text = "Delete",
                         fontWeight = FontWeight.Bold,
-                        color = if (onyxTheme.isLightTheme) Color.White else NocturneCoral
+                        color = deleteFg
                     )
                 }
             }
@@ -2189,6 +2498,7 @@ fun UrlStreamDialog(
     onDismiss: () -> Unit
 ) {
     val onyxTheme = LocalOnyxThemeState.current
+    val isM3E = onyxTheme.isMaterialExpressive
     val isLight = onyxTheme.isLightTheme
     val clipboardManager = LocalClipboardManager.current
     var streamUrl by remember { mutableStateOf("") }
@@ -2200,7 +2510,11 @@ fun UrlStreamDialog(
                 .fillMaxWidth()
                 .widthIn(max = 420.dp)
                 .then(
-                    if (onyxTheme.isPureGlassActive) {
+                    if (isM3E) {
+                        Modifier
+                            .clip(M3eDialogShape)
+                            .background(onyxTheme.m3SurfaceContainerHigh)
+                    } else if (onyxTheme.isPureGlassActive) {
                         Modifier.onyxGlassSurface(
                             shape = RoundedCornerShape(24.dp),
                             theme = onyxTheme,
@@ -2226,7 +2540,11 @@ fun UrlStreamDialog(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Link, contentDescription = null, tint = TextPrimary)
+                    Icon(
+                        Icons.Default.Link,
+                        contentDescription = null,
+                        tint = if (isM3E) onyxTheme.m3Primary else TextPrimary
+                    )
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
@@ -2234,19 +2552,23 @@ fun UrlStreamDialog(
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 18.sp,
-                            color = TextPrimary
+                            color = if (isM3E) onyxTheme.m3OnSurface else TextPrimary
                         )
                         Text(
                             text = "(DIRECT URL • .M3U8 • .MP4 • .MKV • .WEBM)",
-                            fontFamily = JetBrainsMonoFontFamily,
+                            fontFamily = if (isM3E) SpaceGroteskFontFamily else JetBrainsMonoFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 10.sp,
-                            color = TextSecondary
+                            color = if (isM3E) onyxTheme.m3OnSurfaceVariant else TextSecondary
                         )
                     }
                 }
                 IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Default.Close, contentDescription = "Close", tint = TextSecondary)
+                    Icon(
+                        Icons.Default.Close,
+                        contentDescription = "Close",
+                        tint = if (isM3E) onyxTheme.m3OnSurfaceVariant else TextSecondary
+                    )
                 }
             }
 
@@ -2256,14 +2578,35 @@ fun UrlStreamDialog(
                 value = streamTitle,
                 onValueChange = { streamTitle = it },
                 label = { Text("Stream Title (optional)") },
-                placeholder = { Text("Leave blank to auto-detect title", color = TextMuted, fontSize = 12.sp) },
+                placeholder = {
+                    Text(
+                        "Leave blank to auto-detect title",
+                        color = if (isM3E) onyxTheme.m3OnSurfaceVariant.copy(alpha = 0.72f) else TextMuted,
+                        fontSize = 12.sp
+                    )
+                },
                 singleLine = true,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = TextPrimary,
-                    unfocusedBorderColor = OnyxBorder,
-                    focusedTextColor = TextPrimary,
-                    unfocusedTextColor = TextPrimary
-                ),
+                shape = if (isM3E) M3eTextFieldShape else OutlinedTextFieldDefaults.shape,
+                colors = if (isM3E) {
+                    OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = onyxTheme.m3SurfaceContainer,
+                        unfocusedContainerColor = onyxTheme.m3SurfaceContainer,
+                        focusedBorderColor = onyxTheme.m3Primary,
+                        unfocusedBorderColor = Color.Transparent,
+                        focusedLabelColor = onyxTheme.m3Primary,
+                        unfocusedLabelColor = onyxTheme.m3OnSurfaceVariant,
+                        focusedTextColor = onyxTheme.m3OnSurface,
+                        unfocusedTextColor = onyxTheme.m3OnSurface,
+                        cursorColor = onyxTheme.m3Primary
+                    )
+                } else {
+                    OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = TextPrimary,
+                        unfocusedBorderColor = OnyxBorder,
+                        focusedTextColor = TextPrimary,
+                        unfocusedTextColor = TextPrimary
+                    )
+                },
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -2273,7 +2616,13 @@ fun UrlStreamDialog(
                 value = streamUrl,
                 onValueChange = { streamUrl = it },
                 label = { Text("Direct Video URL (.m3u8, .mp4, .mkv, .webm)") },
-                placeholder = { Text("https://example.com/stream.m3u8 or .mp4", color = TextMuted, fontSize = 12.sp) },
+                placeholder = {
+                    Text(
+                        "https://example.com/stream.m3u8 or .mp4",
+                        color = if (isM3E) onyxTheme.m3OnSurfaceVariant.copy(alpha = 0.72f) else TextMuted,
+                        fontSize = 12.sp
+                    )
+                },
                 trailingIcon = {
                     IconButton(
                         onClick = {
@@ -2287,19 +2636,34 @@ fun UrlStreamDialog(
                         Icon(
                             imageVector = Icons.Default.ContentPaste,
                             contentDescription = "Paste URL",
-                            tint = TextPrimary,
+                            tint = if (isM3E) onyxTheme.m3Primary else TextPrimary,
                             modifier = Modifier.size(18.dp)
                         )
                     }
                 },
                 singleLine = false,
                 maxLines = 3,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = TextPrimary,
-                    unfocusedBorderColor = OnyxBorder,
-                    focusedTextColor = TextPrimary,
-                    unfocusedTextColor = TextPrimary
-                ),
+                shape = if (isM3E) M3eTextFieldShape else OutlinedTextFieldDefaults.shape,
+                colors = if (isM3E) {
+                    OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = onyxTheme.m3SurfaceContainer,
+                        unfocusedContainerColor = onyxTheme.m3SurfaceContainer,
+                        focusedBorderColor = onyxTheme.m3Primary,
+                        unfocusedBorderColor = Color.Transparent,
+                        focusedLabelColor = onyxTheme.m3Primary,
+                        unfocusedLabelColor = onyxTheme.m3OnSurfaceVariant,
+                        focusedTextColor = onyxTheme.m3OnSurface,
+                        unfocusedTextColor = onyxTheme.m3OnSurface,
+                        cursorColor = onyxTheme.m3Primary
+                    )
+                } else {
+                    OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = TextPrimary,
+                        unfocusedBorderColor = OnyxBorder,
+                        focusedTextColor = TextPrimary,
+                        unfocusedTextColor = TextPrimary
+                    )
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("url_stream_input")
@@ -2312,11 +2676,26 @@ fun UrlStreamDialog(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 TextButton(onClick = onDismiss) {
-                    Text("Cancel", color = TextSecondary)
+                    Text(
+                        "Cancel",
+                        color = if (isM3E) onyxTheme.m3OnSurfaceVariant else TextSecondary
+                    )
                 }
                 Spacer(modifier = Modifier.width(8.dp))
-                val playBtnBg = if (isLight) onyxTheme.accentColor else OnyxActivePill
-                val playBtnFg = if (isLight) contrastContentColor(playBtnBg) else TextPrimary
+                val playBtnBg = if (isM3E) {
+                    onyxTheme.m3Primary
+                } else if (isLight) {
+                    onyxTheme.accentColor
+                } else {
+                    OnyxActivePill
+                }
+                val playBtnFg = if (isM3E) {
+                    onyxTheme.m3OnPrimary
+                } else if (isLight) {
+                    contrastContentColor(playBtnBg)
+                } else {
+                    TextPrimary
+                }
                 Button(
                     onClick = {
                         if (streamUrl.isNotBlank()) {
@@ -2328,7 +2707,7 @@ fun UrlStreamDialog(
                         containerColor = playBtnBg,
                         contentColor = playBtnFg
                     ),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = if (isM3E) CircleShape else RoundedCornerShape(14.dp),
                     modifier = Modifier.testTag("play_url_stream_button")
                 ) {
                     Text("Play Stream", fontWeight = FontWeight.Bold, color = playBtnFg)
@@ -2344,16 +2723,25 @@ fun VideoFileInfoDialog(
     onDismiss: () -> Unit
 ) {
     val onyxTheme = LocalOnyxThemeState.current
+    val isM3E = onyxTheme.isMaterialExpressive
     Dialog(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 420.dp)
-                .onyxGlassSurface(
-                    shape = RoundedCornerShape(24.dp),
-                    theme = onyxTheme,
-                    useLiveBackdropBlur = false,
-                    isModal = true
+                .then(
+                    if (isM3E) {
+                        Modifier
+                            .clip(M3eDialogShape)
+                            .background(onyxTheme.m3SurfaceContainerHigh)
+                    } else {
+                        Modifier.onyxGlassSurface(
+                            shape = RoundedCornerShape(24.dp),
+                            theme = onyxTheme,
+                            useLiveBackdropBlur = false,
+                            isModal = true
+                        )
+                    }
                 )
                 .padding(22.dp)
         ) {
@@ -2363,18 +2751,26 @@ fun VideoFileInfoDialog(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Info, contentDescription = null, tint = onyxTheme.accentColor)
+                    Icon(
+                        Icons.Default.Info,
+                        contentDescription = null,
+                        tint = if (isM3E) onyxTheme.m3Primary else onyxTheme.accentColor
+                    )
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
                         text = "File Details",
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 18.sp,
-                        color = TextPrimary
+                        color = if (isM3E) onyxTheme.m3OnSurface else TextPrimary
                     )
                 }
                 IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Default.Close, contentDescription = "Close", tint = TextSecondary)
+                    Icon(
+                        Icons.Default.Close,
+                        contentDescription = "Close",
+                        tint = if (isM3E) onyxTheme.m3OnSurfaceVariant else TextSecondary
+                    )
                 }
             }
 
@@ -2405,6 +2801,8 @@ fun VideoFileInfoDialog(
 
 @Composable
 private fun DetailLine(label: String, value: String) {
+    val onyxTheme = LocalOnyxThemeState.current
+    val isM3E = onyxTheme.isMaterialExpressive
     Row(
         horizontalArrangement = Arrangement.SpaceBetween,
         modifier = Modifier
@@ -2414,14 +2812,14 @@ private fun DetailLine(label: String, value: String) {
         Text(
             text = label,
             fontSize = 12.sp,
-            color = TextSecondary,
+            color = if (isM3E) onyxTheme.m3OnSurfaceVariant else TextSecondary,
             modifier = Modifier.width(96.dp)
         )
         Text(
             text = value,
             fontFamily = JetBrainsMonoFontFamily,
             fontSize = 12.sp,
-            color = TextPrimary,
+            color = if (isM3E) onyxTheme.m3OnSurface else TextPrimary,
             modifier = Modifier.weight(1f)
         )
     }
@@ -2453,6 +2851,8 @@ private fun GlidingSegmentedTrack(
     borderWidth: Dp,
     borderColor: Color,
     pillColor: Color,
+    outerShape: RoundedCornerShape = SegmentedTrackOuterShape,
+    pillCornerRadius: Dp = 10.dp,
     modifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit
 ) {
@@ -2469,15 +2869,21 @@ private fun GlidingSegmentedTrack(
     )
     val density = LocalDensity.current
     val spacingPx = remember(density, spacing) { with(density) { spacing.toPx() } }
-    val pillCornerPx = remember(density) { with(density) { 10.dp.toPx() } }
+    val pillCornerPx = remember(density, pillCornerRadius) { with(density) { pillCornerRadius.toPx() } }
 
     Row(
         horizontalArrangement = Arrangement.spacedBy(spacing),
         modifier = modifier
             .fillMaxWidth()
-            .clip(SegmentedTrackOuterShape)
+            .clip(outerShape)
             .background(containerColor)
-            .border(borderWidth, borderColor, SegmentedTrackOuterShape)
+            .then(
+                if (borderWidth > 0.dp && borderColor.alpha > 0f) {
+                    Modifier.border(borderWidth, borderColor, outerShape)
+                } else {
+                    Modifier
+                }
+            )
             .padding(4.dp)
             .drawBehind {
                 val totalSpacing = spacingPx * (safeCount - 1)

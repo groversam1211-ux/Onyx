@@ -766,6 +766,7 @@ private fun OnyxLibraryFavoritesTab(
     onDeleteVideo: (VideoItem) -> Unit,
     onInspectVideo: (VideoItem) -> Unit
 ) {
+    val onyxTheme = LocalOnyxThemeState.current
     val listState = rememberLazyListState()
 
     if (favoriteVideos.isEmpty()) {
@@ -877,7 +878,8 @@ private fun OnyxLibraryFavoritesTab(
                 OnyxSwipeActionRow(
                     enabled = globalSettings.listSwipeGesturesEnabled,
                     startAction = null,
-                    endAction = removeFavSwipe
+                    endAction = removeFavSwipe,
+                    pillCornerRadius = if (onyxTheme.isMaterialExpressive) 20.dp else 16.dp
                 ) {
                     OnyxBorderlessVideoRow(
                         video = video,
@@ -890,6 +892,11 @@ private fun OnyxLibraryFavoritesTab(
                         isSeen = !(globalSettings.highlightLastMediaInFolder &&
                             video.matchesPlaybackTarget(lastPlayedVideo)) && video.isSeenOrWatched(),
                         isMultiSelectMode = false,
+                        segment = if (onyxTheme.isMaterialExpressive) {
+                            resolveLibraryListSegment(index, keyedFavorites.size)
+                        } else {
+                            null
+                        },
                         onClick = { onPlayVideo(video) },
                         onLongClick = {},
                         onThumbnailClick = { onPlayVideo(video) },
@@ -903,7 +910,9 @@ private fun OnyxLibraryFavoritesTab(
                         onInspectVideo = { onInspectVideo(video) }
                     )
                 }
-                if (!(globalSettings.highlightLastMediaInFolder && video.matchesPlaybackTarget(lastPlayedVideo))) {
+                if (!onyxTheme.isMaterialExpressive &&
+                    !(globalSettings.highlightLastMediaInFolder && video.matchesPlaybackTarget(lastPlayedVideo))
+                ) {
                     HorizontalDivider(
                         color = OnyxHairlineDivider,
                         thickness = 0.6.dp,
@@ -998,9 +1007,10 @@ private fun OnyxPlaylistCard(
 ) {
     val onyxTheme = LocalOnyxThemeState.current
     var showMenu by remember { mutableStateOf(false) }
-    val cardShape = PlaylistCardShape
-    val thumbShape = remember(onyxTheme.thumbnailCornerRadius) {
-        RoundedCornerShape(onyxTheme.thumbnailCornerRadius)
+    val isM3E = onyxTheme.isMaterialExpressive
+    val cardShape = if (isM3E) RoundedCornerShape(22.dp) else PlaylistCardShape
+    val thumbShape = remember(onyxTheme.thumbnailCornerRadius, isM3E) {
+        RoundedCornerShape(if (isM3E) 14.dp else onyxTheme.thumbnailCornerRadius)
     }
     val coverVideo = resolved.videos.firstOrNull()
     val subtitleText = remember(resolved.videos.size, resolved.totalDurationMs) {
@@ -1017,7 +1027,17 @@ private fun OnyxPlaylistCard(
         modifier = modifier
             .fillMaxWidth()
             .then(
-                if (onyxTheme.isPureGlassActive) {
+                if (isM3E) {
+                    Modifier
+                        .clip(cardShape)
+                        .background(
+                            if (onyxTheme.baseThemeMode == com.example.model.AppBaseThemeMode.AMOLED) {
+                                onyxTheme.m3SurfaceContainerLow
+                            } else {
+                                onyxTheme.m3SurfaceContainer
+                            }
+                        )
+                } else if (onyxTheme.isPureGlassActive) {
                     Modifier.onyxGlassSurface(
                         shape = cardShape,
                         theme = onyxTheme,
@@ -1042,8 +1062,10 @@ private fun OnyxPlaylistCard(
                 .width(96.dp)
                 .height(56.dp)
                 .clip(thumbShape)
-                .background(onyxTheme.glassElevatedColor)
-                .border(0.6.dp, onyxTheme.glassBorderColor, thumbShape)
+                .background(if (isM3E) onyxTheme.m3SurfaceContainerHigh else onyxTheme.glassElevatedColor)
+                .then(
+                    if (isM3E) Modifier else Modifier.border(0.6.dp, onyxTheme.glassBorderColor, thumbShape)
+                )
         ) {
             if (coverVideo != null) {
                 VideoAsyncThumbnail(
@@ -1438,7 +1460,8 @@ private fun OnyxPlaylistDetailOverlay(
                         OnyxSwipeActionRow(
                             enabled = globalSettings.listSwipeGesturesEnabled,
                             startAction = null,
-                            endAction = removeSwipe
+                            endAction = removeSwipe,
+                            pillCornerRadius = if (onyxTheme.isMaterialExpressive) 20.dp else 16.dp
                         ) {
                             OnyxBorderlessVideoRow(
                                 video = video,
@@ -1451,6 +1474,11 @@ private fun OnyxPlaylistDetailOverlay(
                                 isSeen = !(globalSettings.highlightLastMediaInFolder &&
                                     video.matchesPlaybackTarget(lastPlayedVideo)) && video.isSeenOrWatched(),
                                 isMultiSelectMode = false,
+                                segment = if (onyxTheme.isMaterialExpressive) {
+                                    resolveLibraryListSegment(index, keyedPlaylistVideos.size)
+                                } else {
+                                    null
+                                },
                                 onClick = { onPlayVideo(video) },
                                 onLongClick = {},
                                 onThumbnailClick = { onPlayVideo(video) },
@@ -1466,7 +1494,9 @@ private fun OnyxPlaylistDetailOverlay(
                                 onRemoveFromPlaylist = { onRemoveVideoFromThisPlaylist(video, index) }
                             )
                         }
-                        if (!(globalSettings.highlightLastMediaInFolder && video.matchesPlaybackTarget(lastPlayedVideo))) {
+                        if (!onyxTheme.isMaterialExpressive &&
+                            !(globalSettings.highlightLastMediaInFolder && video.matchesPlaybackTarget(lastPlayedVideo))
+                        ) {
                             HorizontalDivider(
                                 color = OnyxHairlineDivider,
                                 thickness = 0.6.dp,

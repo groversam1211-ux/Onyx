@@ -24,6 +24,7 @@ import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
@@ -85,6 +86,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -3385,7 +3387,11 @@ private fun OnyxCleanHeaderBar(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .then(
-                    if (onyxTheme.isPureGlassActive) {
+                    if (onyxTheme.isMaterialExpressive) {
+                        Modifier
+                            .clip(CircleShape)
+                            .background(onyxTheme.m3SurfaceContainerHigh)
+                    } else if (onyxTheme.isPureGlassActive) {
                         Modifier.onyxGlassSurface(
                             shape = CircleShape,
                             theme = onyxTheme,
@@ -3671,12 +3677,29 @@ private fun OnyxFloatingResumeFab(
         androidx.compose.ui.graphics.lerp(Color(0x30FFFFFF), ambientTint, 0.35f)
     }
     val rimWidthDp = if (isLight) 1.0.dp else 0.85.dp
-    val trackColor = if (isLight) {
+    val isM3E = onyxTheme.isMaterialExpressive
+    val m3eCornerDp by animateDpAsState(
+        targetValue = if (isPressed && isInteractable) 26.dp else 18.dp,
+        animationSpec = if (reducedMotion) snap() else spring(dampingRatio = 0.68f, stiffness = 480f),
+        label = "resumeFabM3eCorner"
+    )
+    val m3ePressScale by animateFloatAsState(
+        targetValue = if (isPressed && isInteractable) 0.94f else 1f,
+        animationSpec = if (reducedMotion) snap() else spring(dampingRatio = 0.68f, stiffness = 480f),
+        label = "resumeFabM3ePressScale"
+    )
+    val fabShape = if (isM3E) RoundedCornerShape(m3eCornerDp) else CircleShape
+    val effectivePressScale = if (isM3E) m3ePressScale else pressScale
+    val trackColor = if (isM3E) {
+        onyxTheme.m3OnPrimaryContainer.copy(alpha = 0.16f)
+    } else if (isLight) {
         Color(0x20111318)
     } else {
         androidx.compose.ui.graphics.lerp(Color(0x22FFFFFF), ambientTint.copy(alpha = 0.34f), 0.15f)
     }
-    val progressArcColor = if (isLight) {
+    val progressArcColor = if (isM3E) {
+        onyxTheme.m3OnPrimaryContainer
+    } else if (isLight) {
         if (onyxTheme.accentOption == com.example.model.AccentThemeOption.OBSIDIAN_MONOCHROME) {
             Color(0xFF14161C)
         } else {
@@ -3685,33 +3708,43 @@ private fun OnyxFloatingResumeFab(
     } else {
         Color(0xFFF4F6FA)
     }
-    val progressSheenColor = if (isLight) {
+    val progressSheenColor = if (isM3E) {
+        Color.Transparent
+    } else if (isLight) {
         progressArcColor.copy(alpha = 0.14f)
     } else {
         Color(0x28FFFFFF)
     }
-    val playIconTint = if (isLight) Color(0xFF111318) else Color.White
+    val playIconTint = if (isM3E) {
+        onyxTheme.m3OnPrimaryContainer
+    } else if (isLight) {
+        Color(0xFF111318)
+    } else {
+        Color.White
+    }
 
-    val isBackdropGlass = onyxTheme.glassStyle.isBackdropGlass || onyxTheme.isPureGlassActive
+    val isBackdropGlass = !isM3E && (onyxTheme.glassStyle.isBackdropGlass || onyxTheme.isPureGlassActive)
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(56.dp)
             .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
+                scaleX = effectivePressScale
+                scaleY = effectivePressScale
             }
             .then(
-                if (isBackdropGlass) {
-                    Modifier.onyxGlassSurface(
+                when {
+                    isM3E -> Modifier
+                        .clip(fabShape)
+                        .background(onyxTheme.m3PrimaryContainer)
+                    isBackdropGlass -> Modifier.onyxGlassSurface(
                         shape = CircleShape,
                         theme = onyxTheme,
                         useLiveBackdropBlur = true,
                         isElevated = true
                     )
-                } else {
-                    Modifier
+                    else -> Modifier
                 }
             )
             .focusProperties { canFocus = isInteractable }
@@ -3721,7 +3754,7 @@ private fun OnyxFloatingResumeFab(
                 indication = ripple(
                     bounded = true,
                     radius = 28.dp,
-                    color = if (isLight) Color(0xFF111318) else Color.White
+                    color = if (isM3E) onyxTheme.m3OnPrimaryContainer else if (isLight) Color(0xFF111318) else Color.White
                 ),
                 onClick = {
                     if (isInteractable) {
@@ -3737,7 +3770,7 @@ private fun OnyxFloatingResumeFab(
 
             // 1. Theme-Tinted Obsidian / Light Disc Base + Crisp Outer Rim (for the 4 original styles;
             //    backdrop glass styles render live frosted glass disc + specular rim via onyxGlassSurface above)
-            if (!isBackdropGlass) {
+            if (!isBackdropGlass && !isM3E) {
                 drawCircle(
                     brush = Brush.verticalGradient(
                         colors = listOf(discTopColor, discBottomColor),
@@ -3854,15 +3887,37 @@ private fun OnyxFloatingSettingsSearchFab(
     } else {
         androidx.compose.ui.graphics.lerp(Color(0x22FFFFFF), ambientTint.copy(alpha = 0.34f), 0.15f)
     }
-    val iconTint = if (isLight) Color(0xFF111318) else Color.White
-    val isBackdropGlass = onyxTheme.glassStyle.isBackdropGlass
+    val isM3E = onyxTheme.isMaterialExpressive
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val reducedMotion = rememberOnyxReducedMotion()
+    val m3eCornerDp by animateDpAsState(
+        targetValue = if (isPressed && isInteractable) 26.dp else 18.dp,
+        animationSpec = if (reducedMotion) snap() else spring(dampingRatio = 0.68f, stiffness = 480f),
+        label = "searchFabM3eCorner"
+    )
+    val m3ePressScale by animateFloatAsState(
+        targetValue = if (isPressed && isInteractable) 0.94f else 1f,
+        animationSpec = if (reducedMotion) snap() else spring(dampingRatio = 0.68f, stiffness = 480f),
+        label = "searchFabM3ePressScale"
+    )
+    val fabShape = if (isM3E) RoundedCornerShape(m3eCornerDp) else CircleShape
+    val iconTint = if (isM3E) onyxTheme.m3OnPrimaryContainer else if (isLight) Color(0xFF111318) else Color.White
+    val isBackdropGlass = !isM3E && onyxTheme.glassStyle.isBackdropGlass
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(56.dp)
             .then(
-                if (isBackdropGlass) {
+                if (isM3E) {
+                    Modifier
+                        .graphicsLayer {
+                            scaleX = m3ePressScale
+                            scaleY = m3ePressScale
+                        }
+                        .clip(fabShape)
+                        .background(onyxTheme.m3PrimaryContainer)
+                } else if (isBackdropGlass) {
                     Modifier.onyxGlassSurface(
                         shape = CircleShape,
                         theme = onyxTheme,
@@ -3880,7 +3935,7 @@ private fun OnyxFloatingSettingsSearchFab(
                 indication = ripple(
                     bounded = true,
                     radius = 28.dp,
-                    color = if (isLight) Color(0xFF111318) else Color.White
+                    color = if (isM3E) onyxTheme.m3OnPrimaryContainer else if (isLight) Color(0xFF111318) else Color.White
                 ),
                 onClick = {
                     if (isInteractable) {
@@ -3890,43 +3945,45 @@ private fun OnyxFloatingSettingsSearchFab(
             )
             .testTag("floating_settings_search_fab")
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val baseRadius = size.minDimension / 2f - 0.5.dp.toPx()
+        if (!isM3E) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val baseRadius = size.minDimension / 2f - 0.5.dp.toPx()
 
-            if (!isBackdropGlass) {
-                drawCircle(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(discTopColor, discBottomColor),
-                        startY = 0f,
-                        endY = size.height
-                    ),
-                    radius = baseRadius,
-                    center = center
+                if (!isBackdropGlass) {
+                    drawCircle(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(discTopColor, discBottomColor),
+                            startY = 0f,
+                            endY = size.height
+                        ),
+                        radius = baseRadius,
+                        center = center
+                    )
+                    drawCircle(
+                        color = rimColor,
+                        radius = baseRadius,
+                        center = center,
+                        style = Stroke(width = rimWidthDp.toPx())
+                    )
+                }
+
+                val strokeWidthPx = 2.2.dp.toPx()
+                val ringInset = strokeWidthPx / 2f + 2.2.dp.toPx()
+                val arcTopLeft = Offset(ringInset, ringInset)
+                val arcSize = Size(
+                    width = (size.width - ringInset * 2f).coerceAtLeast(1f),
+                    height = (size.height - ringInset * 2f).coerceAtLeast(1f)
                 )
-                drawCircle(
-                    color = rimColor,
-                    radius = baseRadius,
-                    center = center,
-                    style = Stroke(width = rimWidthDp.toPx())
+                drawArc(
+                    color = trackColor,
+                    startAngle = 0f,
+                    sweepAngle = 360f,
+                    useCenter = false,
+                    topLeft = arcTopLeft,
+                    size = arcSize,
+                    style = Stroke(width = strokeWidthPx)
                 )
             }
-
-            val strokeWidthPx = 2.2.dp.toPx()
-            val ringInset = strokeWidthPx / 2f + 2.2.dp.toPx()
-            val arcTopLeft = Offset(ringInset, ringInset)
-            val arcSize = Size(
-                width = (size.width - ringInset * 2f).coerceAtLeast(1f),
-                height = (size.height - ringInset * 2f).coerceAtLeast(1f)
-            )
-            drawArc(
-                color = trackColor,
-                startAngle = 0f,
-                sweepAngle = 360f,
-                useCenter = false,
-                topLeft = arcTopLeft,
-                size = arcSize,
-                style = Stroke(width = strokeWidthPx)
-            )
         }
 
         Icon(
@@ -5398,7 +5455,7 @@ internal fun OnyxHomeTabContent(
                                 .fillMaxSize()
                                 .testTag("folders_list")
                         ) {
-                            val renderListFolderItem: @Composable androidx.compose.foundation.lazy.LazyItemScope.(VideoFolder, Boolean) -> Unit = { folder, isPinned ->
+                            val renderListFolderItem: @Composable androidx.compose.foundation.lazy.LazyItemScope.(VideoFolder, Boolean, LibraryListSegment) -> Unit = { folder, isPinned, segment ->
                                 val isFolderSelected = folder.bucketId in selectedFolderBucketIds
                                 val rightFolderAction = remember(
                                     globalSettings.folderSwipeRightAction,
@@ -5459,7 +5516,8 @@ internal fun OnyxHomeTabContent(
                                             !isFolderSelectMode &&
                                             (rightFolderAction != null || leftFolderAction != null),
                                         startAction = rightFolderAction,
-                                        endAction = leftFolderAction
+                                        endAction = leftFolderAction,
+                                        pillCornerRadius = if (onyxTheme.isMaterialExpressive) 20.dp else 16.dp
                                     ) {
                                         OnyxBorderlessFolderRow(
                                             folder = folder,
@@ -5471,11 +5529,12 @@ internal fun OnyxHomeTabContent(
                                             isSelected = isFolderSelected,
                                             isPinned = isPinned,
                                             isMultiSelectMode = isFolderSelectMode,
+                                            segment = segment,
                                             onClick = onRowClick,
                                             onLongClick = onRowLongClick
                                         )
                                     }
-                                    if (!isTextOnlyCompact) {
+                                    if (!isTextOnlyCompact && !onyxTheme.isMaterialExpressive) {
                                         HorizontalDivider(
                                             color = OnyxHairlineDivider,
                                             thickness = 0.5.dp,
@@ -5496,16 +5555,16 @@ internal fun OnyxHomeTabContent(
                                 item(key = "folders_header_pinned_list", contentType = "section_header") {
                                     OnyxSectionOverlineHeader(title = "PINNED")
                                 }
-                                items(keyedPinnedFolders, key = { it.second }, contentType = { listItemContentType }) { (folder, _) ->
-                                    renderListFolderItem(folder, true)
+                                itemsIndexed(keyedPinnedFolders, key = { _, item -> item.second }, contentType = { _, _ -> listItemContentType }) { index, (folder, _) ->
+                                    renderListFolderItem(folder, true, resolveLibraryListSegment(index, keyedPinnedFolders.size))
                                 }
                             }
                             if (keyedUnpinnedFolders.isNotEmpty()) {
                                 item(key = "folders_header_list", contentType = "section_header") {
                                     OnyxSectionOverlineHeader(title = "DEVICE FOLDERS")
                                 }
-                                items(keyedUnpinnedFolders, key = { it.second }, contentType = { listItemContentType }) { (folder, _) ->
-                                    renderListFolderItem(folder, false)
+                                itemsIndexed(keyedUnpinnedFolders, key = { _, item -> item.second }, contentType = { _, _ -> listItemContentType }) { index, (folder, _) ->
+                                    renderListFolderItem(folder, false, resolveLibraryListSegment(index, keyedUnpinnedFolders.size))
                                 }
                             }
                         }
@@ -5533,6 +5592,30 @@ private fun homeMeasuredBottomContentPadding(isSelectionBarActive: Boolean): Dp 
     return if (isSelectionBarActive) measuredDockPadding + 84.dp else measuredDockPadding
 }
 
+internal enum class LibraryListSegment { SINGLE, FIRST, MIDDLE, LAST }
+
+internal fun resolveLibraryListSegment(index: Int, totalCount: Int): LibraryListSegment = when {
+    totalCount <= 1 -> LibraryListSegment.SINGLE
+    index <= 0 -> LibraryListSegment.FIRST
+    index >= totalCount - 1 -> LibraryListSegment.LAST
+    else -> LibraryListSegment.MIDDLE
+}
+
+private val M3eListShapeSingle = RoundedCornerShape(22.dp)
+private val M3eListShapeFirst = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 8.dp, bottomEnd = 8.dp)
+private val M3eListShapeMiddle = RoundedCornerShape(8.dp)
+private val M3eListShapeLast = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp, bottomStart = 22.dp, bottomEnd = 22.dp)
+private val M3eVideoThumbShape = RoundedCornerShape(14.dp)
+private val M3eGridCardShape = RoundedCornerShape(24.dp)
+private val M3eGridThumbShape = RoundedCornerShape(18.dp)
+
+internal fun m3eSegmentedListShape(segment: LibraryListSegment?): RoundedCornerShape = when (segment) {
+    LibraryListSegment.SINGLE, null -> M3eListShapeSingle
+    LibraryListSegment.FIRST -> M3eListShapeFirst
+    LibraryListSegment.MIDDLE -> M3eListShapeMiddle
+    LibraryListSegment.LAST -> M3eListShapeLast
+}
+
 @Composable
 private fun OnyxSectionOverlineHeader(
     title: String,
@@ -5540,13 +5623,15 @@ private fun OnyxSectionOverlineHeader(
     topPadding: Dp = 6.dp,
     bottomPadding: Dp = 6.dp
 ) {
+    val onyxTheme = LocalOnyxThemeState.current
+    val isM3E = onyxTheme.isMaterialExpressive
     Text(
         text = title,
-        fontFamily = JetBrainsMonoFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 11.sp,
-        letterSpacing = 1.4.sp,
-        color = TextSecondary,
+        fontFamily = if (isM3E) SpaceGroteskFontFamily else JetBrainsMonoFontFamily,
+        fontWeight = if (isM3E) FontWeight.SemiBold else FontWeight.Medium,
+        fontSize = if (isM3E) 12.sp else 11.sp,
+        letterSpacing = if (isM3E) 0.8.sp else 1.4.sp,
+        color = if (isM3E) onyxTheme.m3Primary else TextSecondary,
         modifier = Modifier.padding(
             start = horizontalPadding,
             end = horizontalPadding,
@@ -5810,6 +5895,7 @@ private fun OnyxBorderlessFolderRow(
     isSelected: Boolean = false,
     isPinned: Boolean = false,
     isMultiSelectMode: Boolean = false,
+    segment: LibraryListSegment? = null,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null
 ) {
@@ -5883,7 +5969,14 @@ private fun OnyxBorderlessFolderRow(
     val isLightTheme = onyxTheme.isLightTheme
     val rowInteractionSource = remember { MutableInteractionSource() }
 
-    val isPureGlass = onyxTheme.isPureGlassActive
+    val isM3E = onyxTheme.isMaterialExpressive
+    val m3eCardShape = m3eSegmentedListShape(segment)
+    val m3eCardBg = when {
+        isSelected -> onyxTheme.m3SecondaryContainer
+        onyxTheme.baseThemeMode == com.example.model.AppBaseThemeMode.AMOLED -> onyxTheme.m3SurfaceContainerLow
+        else -> onyxTheme.m3SurfaceContainer
+    }
+    val isPureGlass = !isM3E && onyxTheme.isPureGlassActive
     val pureCardShape = remember { RoundedCornerShape(16.dp) }
     val pureRimBrush = remember(
         isPureGlass,
@@ -5897,26 +5990,33 @@ private fun OnyxBorderlessFolderRow(
     }
     Column(modifier = Modifier.fillMaxWidth()) {
         Box(
-            modifier = if (isPureGlass) {
-                val cardBg = if (onyxTheme.enableBackdropBlur) {
-                    onyxTheme.glassSurfaceColor
-                } else {
-                    resolveSolidFallbackSurfaceColor(onyxTheme)
-                }
-                val cardBorderModifier = if (pureRimBrush != null) {
-                    Modifier.border(1.0.dp, pureRimBrush, pureCardShape)
-                } else {
-                    Modifier.border(1.0.dp, resolveSolidFallbackBorderColor(onyxTheme), pureCardShape)
-                }
-                Modifier
+            modifier = when {
+                isM3E -> Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 3.5.dp)
+                    .padding(horizontal = 14.dp, vertical = 1.75.dp)
                     .graphicsLayer { alpha = dimAlphaState.value }
-                    .clip(pureCardShape)
-                    .background(cardBg)
-                    .then(cardBorderModifier)
-            } else {
-                Modifier.fillMaxWidth()
+                    .clip(m3eCardShape)
+                    .background(m3eCardBg)
+                isPureGlass -> {
+                    val cardBg = if (onyxTheme.enableBackdropBlur) {
+                        onyxTheme.glassSurfaceColor
+                    } else {
+                        resolveSolidFallbackSurfaceColor(onyxTheme)
+                    }
+                    val cardBorderModifier = if (pureRimBrush != null) {
+                        Modifier.border(1.0.dp, pureRimBrush, pureCardShape)
+                    } else {
+                        Modifier.border(1.0.dp, resolveSolidFallbackBorderColor(onyxTheme), pureCardShape)
+                    }
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 3.5.dp)
+                        .graphicsLayer { alpha = dimAlphaState.value }
+                        .clip(pureCardShape)
+                        .background(cardBg)
+                        .then(cardBorderModifier)
+                }
+                else -> Modifier.fillMaxWidth()
             }
         ) {
             if (isPureGlass && onyxTheme.enableFolderEffects) {
@@ -5930,13 +6030,19 @@ private fun OnyxBorderlessFolderRow(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .then(if (isPureGlass) Modifier else Modifier.graphicsLayer { alpha = dimAlphaState.value })
-                .drawBehind {
-                    drawInsetRoundedSelectionBackdrop(
-                        progress = selectionProgressState.value,
-                        isLightTheme = isLightTheme
-                    )
-                }
+                .then(if (isPureGlass || isM3E) Modifier else Modifier.graphicsLayer { alpha = dimAlphaState.value })
+                .then(
+                    if (isM3E) {
+                        Modifier
+                    } else {
+                        Modifier.drawBehind {
+                            drawInsetRoundedSelectionBackdrop(
+                                progress = selectionProgressState.value,
+                                isLightTheme = isLightTheme
+                            )
+                        }
+                    }
+                )
                 .combinedClickable(
                     interactionSource = rowInteractionSource,
                     indication = null,
@@ -5951,7 +6057,7 @@ private fun OnyxBorderlessFolderRow(
                         }
                     } else null
                 )
-                .padding(horizontal = if (isPureGlass) 12.dp else 16.dp, vertical = rowVerticalPadding)
+                .padding(horizontal = if (isPureGlass || isM3E) 12.dp else 16.dp, vertical = rowVerticalPadding)
                 .testTag("folder_row_${folder.bucketId}")
         ) {
             OnyxAnimatedInlineCheckbox(
@@ -6165,7 +6271,7 @@ private fun OnyxBorderlessFolderRow(
         }
         }
 
-        if (isTextOnlyCompact && !isPureGlass) {
+        if (isTextOnlyCompact && !isPureGlass && !isM3E) {
             HorizontalDivider(
                 color = onyxTheme.glassBorderColor.copy(alpha = if (onyxTheme.isLightTheme) 0.55f else 0.35f),
                 thickness = 0.6.dp,
@@ -6189,8 +6295,18 @@ private fun OnyxCinemaFolderGridCard(
     val onyxTheme = LocalOnyxThemeState.current
     val haptic = LocalHapticFeedback.current
     val latestVideo = folder.latestVideo
-    val gridShape = remember(onyxTheme.thumbnailCornerRadius) {
-        RoundedCornerShape(onyxTheme.thumbnailCornerRadius)
+    val isM3E = onyxTheme.isMaterialExpressive
+    val m3eCardBg = when {
+        isSelected -> onyxTheme.m3SecondaryContainer
+        onyxTheme.baseThemeMode == com.example.model.AppBaseThemeMode.AMOLED -> onyxTheme.m3SurfaceContainerLow
+        else -> onyxTheme.m3SurfaceContainer
+    }
+    val gridShape = if (isM3E) {
+        M3eGridThumbShape
+    } else {
+        remember(onyxTheme.thumbnailCornerRadius) {
+            RoundedCornerShape(onyxTheme.thumbnailCornerRadius)
+        }
     }
 
     val metaParts = remember(
@@ -6212,6 +6328,15 @@ private fun OnyxCinemaFolderGridCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .then(
+                if (isM3E) {
+                    Modifier
+                        .clip(M3eGridCardShape)
+                        .background(m3eCardBg)
+                } else {
+                    Modifier
+                }
+            )
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = if (onLongClick != null) {
@@ -6221,6 +6346,7 @@ private fun OnyxCinemaFolderGridCard(
                     }
                 } else null
             )
+            .then(if (isM3E) Modifier.padding(8.dp) else Modifier)
             .testTag("folder_grid_card_${folder.bucketId}")
     ) {
         Box(
@@ -6228,11 +6354,17 @@ private fun OnyxCinemaFolderGridCard(
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
                 .clip(gridShape)
-                .background(Color(0xFF18181B))
-                .border(
-                    width = if (isSelected) 1.5.dp else 0.6.dp,
-                    color = if (isSelected) TextPrimary else Color.White.copy(alpha = 0.12f),
-                    shape = gridShape
+                .background(if (isM3E) onyxTheme.m3SurfaceContainerHigh else Color(0xFF18181B))
+                .then(
+                    if (isM3E) {
+                        Modifier
+                    } else {
+                        Modifier.border(
+                            width = if (isSelected) 1.5.dp else 0.6.dp,
+                            color = if (isSelected) TextPrimary else Color.White.copy(alpha = 0.12f),
+                            shape = gridShape
+                        )
+                    }
                 )
         ) {
             if (latestVideo != null) {
@@ -6250,7 +6382,7 @@ private fun OnyxCinemaFolderGridCard(
                 Icon(
                     imageVector = if (isSelected) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank,
                     contentDescription = "Select Folder",
-                    tint = TextPrimary,
+                    tint = if (isM3E && isSelected) onyxTheme.m3Primary else TextPrimary,
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(6.dp)
@@ -6263,14 +6395,14 @@ private fun OnyxCinemaFolderGridCard(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .padding(6.dp)
-                    .clip(OnyxListBadgeShape6Dp)
-                    .background(Color(0xCC000000))
+                    .clip(if (isM3E) RoundedCornerShape(8.dp) else OnyxListBadgeShape6Dp)
+                    .background(if (isM3E) onyxTheme.m3SurfaceContainerHigh.copy(alpha = 0.92f) else Color(0xCC000000))
                     .padding(horizontal = 6.dp, vertical = 3.dp)
             ) {
                 Icon(
                     imageVector = Icons.Default.Folder,
                     contentDescription = null,
-                    tint = Color.White,
+                    tint = if (isM3E) onyxTheme.m3OnSurface else Color.White,
                     modifier = Modifier.size(12.dp)
                 )
                 if (globalSettings.showFolderVideoCount) {
@@ -6280,7 +6412,7 @@ private fun OnyxCinemaFolderGridCard(
                         fontFamily = JetBrainsMonoFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 10.sp,
-                        color = Color.White
+                        color = if (isM3E) onyxTheme.m3OnSurface else Color.White
                     )
                 }
             }
@@ -6290,9 +6422,15 @@ private fun OnyxCinemaFolderGridCard(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(6.dp)
-                        .clip(RoundedCornerShape(5.dp))
-                        .background(onyxTheme.badgeFillColor)
-                        .border(onyxTheme.badgeBorderWidth, onyxTheme.badgeBorderColor, RoundedCornerShape(5.dp))
+                        .clip(RoundedCornerShape(if (isM3E) 8.dp else 5.dp))
+                        .background(if (isM3E) onyxTheme.m3PrimaryContainer else onyxTheme.badgeFillColor)
+                        .then(
+                            if (isM3E) {
+                                Modifier
+                            } else {
+                                Modifier.border(onyxTheme.badgeBorderWidth, onyxTheme.badgeBorderColor, RoundedCornerShape(5.dp))
+                            }
+                        )
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
                     Text(
@@ -6300,21 +6438,24 @@ private fun OnyxCinemaFolderGridCard(
                         fontFamily = JetBrainsMonoFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 9.sp,
-                        color = TextPrimary
+                        color = if (isM3E) onyxTheme.m3OnPrimaryContainer else TextPrimary
                     )
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(if (isM3E) 8.dp else 6.dp))
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = if (isM3E) Modifier.padding(horizontal = 4.dp) else Modifier
+        ) {
             Text(
                 text = folder.name,
                 fontFamily = SpaceGroteskFontFamily,
                 fontWeight = FontWeight.Bold,
                 fontSize = 14.sp,
-                color = TextPrimary,
+                color = if (isM3E && isSelected) onyxTheme.m3OnSecondaryContainer else if (isM3E) onyxTheme.m3OnSurface else TextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false)
@@ -6324,7 +6465,7 @@ private fun OnyxCinemaFolderGridCard(
                 Icon(
                     imageVector = OnyxPinTopIcon,
                     contentDescription = "Pinned",
-                    tint = TextSecondary.copy(alpha = 0.78f),
+                    tint = (if (isM3E && isSelected) onyxTheme.m3OnSecondaryContainer else TextSecondary).copy(alpha = 0.78f),
                     modifier = Modifier.size(13.dp)
                 )
             }
@@ -6333,8 +6474,9 @@ private fun OnyxCinemaFolderGridCard(
             Text(
                 text = metaParts.joinToString(" • "),
                 fontSize = 11.sp,
-                color = TextSecondary,
-                maxLines = 1
+                color = if (isM3E && isSelected) onyxTheme.m3OnSecondaryContainer.copy(alpha = 0.80f) else if (isM3E) onyxTheme.m3OnSurfaceVariant else TextSecondary,
+                maxLines = 1,
+                modifier = if (isM3E) Modifier.padding(horizontal = 4.dp, vertical = 1.dp) else Modifier
             )
         }
     }
@@ -6963,6 +7105,7 @@ private fun OnyxVideosCollectionContent(
                 )
             }
         }
+        val onyxTheme = LocalOnyxThemeState.current
         val itemReducedMotion = rememberOnyxReducedMotion()
         val itemPlacementSpec = remember(itemReducedMotion) {
             OnyxMotion.itemPlacementSpec(itemReducedMotion)
@@ -6978,7 +7121,7 @@ private fun OnyxVideosCollectionContent(
                 .fillMaxSize()
                 .testTag("videos_list")
         ) {
-            val renderVideoListRow: @Composable androidx.compose.foundation.lazy.LazyItemScope.(VideoItem, Boolean) -> Unit = { video, isPinned ->
+            val renderVideoListRow: @Composable androidx.compose.foundation.lazy.LazyItemScope.(VideoItem, Boolean, LibraryListSegment) -> Unit = { video, isPinned, segment ->
                 val uriStr = video.uriString
                 val itemKey = video.stableItemKey
                 val isSelected = uriStr in selectedVideoUris
@@ -7072,7 +7215,8 @@ private fun OnyxVideosCollectionContent(
                     OnyxSwipeActionRow(
                         enabled = swipeEnabled,
                         startAction = startSwipeAction,
-                        endAction = endSwipeAction
+                        endAction = endSwipeAction,
+                        pillCornerRadius = if (onyxTheme.isMaterialExpressive) 20.dp else 16.dp
                     ) {
                         OnyxBorderlessVideoRow(
                             video = video,
@@ -7084,6 +7228,7 @@ private fun OnyxVideosCollectionContent(
                             isLastPlayed = isLastPlayed,
                             isSeen = isSeen,
                             isMultiSelectMode = isListMultiSelect,
+                            segment = segment,
                             onClick = onRowClick,
                             onLongClick = onRowLongClick,
                             onThumbnailClick = onRowThumbClick,
@@ -7098,7 +7243,7 @@ private fun OnyxVideosCollectionContent(
                             onInspectVideo = remember(video, onInspectVideo) { { onInspectVideo(video) } }
                         )
                     }
-                    if (!isLastPlayed) {
+                    if (!isLastPlayed && !onyxTheme.isMaterialExpressive) {
                         HorizontalDivider(
                             color = OnyxHairlineDivider,
                             thickness = 0.5.dp,
@@ -7112,25 +7257,26 @@ private fun OnyxVideosCollectionContent(
                 item(key = "videos_pinned_header", contentType = "section_header") {
                     OnyxSectionOverlineHeader(title = "PINNED")
                 }
-                items(keyedPinnedListVideos, key = { it.second }, contentType = { videoListContentType }) { (video, _) ->
-                    renderVideoListRow(video, true)
+                itemsIndexed(keyedPinnedListVideos, key = { _, item -> item.second }, contentType = { _, _ -> videoListContentType }) { index, (video, _) ->
+                    renderVideoListRow(video, true, resolveLibraryListSegment(index, keyedPinnedListVideos.size))
                 }
                 if (keyedUnpinnedListVideos.isNotEmpty()) {
                     item(key = "videos_section_header", contentType = "section_header") {
                         OnyxSectionOverlineHeader(title = sectionHeaderTitle)
                     }
-                    items(keyedUnpinnedListVideos, key = { it.second }, contentType = { videoListContentType }) { (video, _) ->
-                        renderVideoListRow(video, false)
+                    itemsIndexed(keyedUnpinnedListVideos, key = { _, item -> item.second }, contentType = { _, _ -> videoListContentType }) { index, (video, _) ->
+                        renderVideoListRow(video, false, resolveLibraryListSegment(index, keyedUnpinnedListVideos.size))
                     }
                 }
             } else {
                 item(key = "videos_section_header", contentType = "section_header") {
                     OnyxSectionOverlineHeader(title = sectionHeaderTitle)
                 }
-                items(keyedVisibleListVideos, key = { it.second }, contentType = { videoListContentType }) { (video, _) ->
+                itemsIndexed(keyedVisibleListVideos, key = { _, item -> item.second }, contentType = { _, _ -> videoListContentType }) { index, (video, _) ->
                     renderVideoListRow(
                         video,
-                        if (pinnedVideoUris.isEmpty()) false else video.uriString in pinnedVideoUris
+                        if (pinnedVideoUris.isEmpty()) false else video.uriString in pinnedVideoUris,
+                        resolveLibraryListSegment(index, keyedVisibleListVideos.size)
                     )
                 }
             }
@@ -7252,7 +7398,8 @@ internal fun OnyxBorderlessVideoRow(
     onInspectVideo: () -> Unit,
     onShareVideo: (() -> Unit)? = null,
     removeFromPlaylistLabel: String? = null,
-    onRemoveFromPlaylist: (() -> Unit)? = null
+    onRemoveFromPlaylist: (() -> Unit)? = null,
+    segment: LibraryListSegment? = null
 ) {
     val onyxTheme = LocalOnyxThemeState.current
     val rowContext = LocalContext.current
@@ -7284,8 +7431,13 @@ internal fun OnyxBorderlessVideoRow(
     }
     val durationLabel = video.formattedDuration
 
-    val thumbShape = remember(onyxTheme.thumbnailCornerRadius) {
-        RoundedCornerShape(onyxTheme.thumbnailCornerRadius)
+    val isM3E = onyxTheme.isMaterialExpressive
+    val thumbShape = if (isM3E) {
+        M3eVideoThumbShape
+    } else {
+        remember(onyxTheme.thumbnailCornerRadius) {
+            RoundedCornerShape(onyxTheme.thumbnailCornerRadius)
+        }
     }
     val rowHighlightShape = remember(onyxTheme.thumbnailCornerRadius) {
         RoundedCornerShape((onyxTheme.thumbnailCornerRadius + 4.dp).coerceIn(10.dp, 18.dp))
@@ -7334,7 +7486,13 @@ internal fun OnyxBorderlessVideoRow(
     val rowInteractionSource = remember { MutableInteractionSource() }
     val thumbInteractionSource = remember { MutableInteractionSource() }
 
-    val isPureGlass = onyxTheme.isPureGlassActive
+    val m3eCardShape = m3eSegmentedListShape(segment)
+    val m3eCardBg = when {
+        isSelected -> onyxTheme.m3SecondaryContainer
+        onyxTheme.baseThemeMode == com.example.model.AppBaseThemeMode.AMOLED -> onyxTheme.m3SurfaceContainerLow
+        else -> onyxTheme.m3SurfaceContainer
+    }
+    val isPureGlass = !isM3E && onyxTheme.isPureGlassActive
     val pureCardShape = remember { RoundedCornerShape(16.dp) }
     val pureRimBrush = remember(
         isPureGlass,
@@ -7347,26 +7505,33 @@ internal fun OnyxBorderlessVideoRow(
         if (isPureGlass && onyxTheme.enableBackdropBlur) pureGlassDirectionalRimBrush(onyxTheme) else null
     }
     Box(
-        modifier = if (isPureGlass) {
-            val cardBg = if (onyxTheme.enableBackdropBlur) {
-                onyxTheme.glassSurfaceColor
-            } else {
-                resolveSolidFallbackSurfaceColor(onyxTheme)
-            }
-            val cardBorderModifier = if (pureRimBrush != null) {
-                Modifier.border(1.0.dp, pureRimBrush, pureCardShape)
-            } else {
-                Modifier.border(1.0.dp, resolveSolidFallbackBorderColor(onyxTheme), pureCardShape)
-            }
-            Modifier
+        modifier = when {
+            isM3E -> Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 3.5.dp)
+                .padding(horizontal = 14.dp, vertical = 1.75.dp)
                 .graphicsLayer { alpha = dimAlphaState.value }
-                .clip(pureCardShape)
-                .background(cardBg)
-                .then(cardBorderModifier)
-        } else {
-            Modifier.fillMaxWidth()
+                .clip(m3eCardShape)
+                .background(m3eCardBg)
+            isPureGlass -> {
+                val cardBg = if (onyxTheme.enableBackdropBlur) {
+                    onyxTheme.glassSurfaceColor
+                } else {
+                    resolveSolidFallbackSurfaceColor(onyxTheme)
+                }
+                val cardBorderModifier = if (pureRimBrush != null) {
+                    Modifier.border(1.0.dp, pureRimBrush, pureCardShape)
+                } else {
+                    Modifier.border(1.0.dp, resolveSolidFallbackBorderColor(onyxTheme), pureCardShape)
+                }
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 3.5.dp)
+                    .graphicsLayer { alpha = dimAlphaState.value }
+                    .clip(pureCardShape)
+                    .background(cardBg)
+                    .then(cardBorderModifier)
+            }
+            else -> Modifier.fillMaxWidth()
         }
     ) {
         if (isPureGlass && onyxTheme.enableFolderEffects) {
@@ -7380,13 +7545,19 @@ internal fun OnyxBorderlessVideoRow(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .then(if (isPureGlass) Modifier else Modifier.graphicsLayer { alpha = dimAlphaState.value })
-            .drawBehind {
-                drawInsetRoundedSelectionBackdrop(
-                    progress = selectionProgressState.value,
-                    isLightTheme = isLightTheme
-                )
-            }
+            .then(if (isPureGlass || isM3E) Modifier else Modifier.graphicsLayer { alpha = dimAlphaState.value })
+            .then(
+                if (isM3E) {
+                    Modifier
+                } else {
+                    Modifier.drawBehind {
+                        drawInsetRoundedSelectionBackdrop(
+                            progress = selectionProgressState.value,
+                            isLightTheme = isLightTheme
+                        )
+                    }
+                }
+            )
             .combinedClickable(
                 interactionSource = rowInteractionSource,
                 indication = null,
@@ -7400,7 +7571,7 @@ internal fun OnyxBorderlessVideoRow(
                 }
             )
             .padding(
-                horizontal = if (isPureGlass) 12.dp else 16.dp,
+                horizontal = if (isPureGlass || isM3E) 12.dp else 16.dp,
                 vertical = rowVerticalPadding
             )
             .testTag("video_row_${video.id}")
@@ -7512,13 +7683,13 @@ internal fun OnyxBorderlessVideoRow(
                         .align(Alignment.BottomStart)
                         .fillMaxWidth()
                         .height(2.5.dp)
-                        .background(Color(0x55000000))
+                        .background(if (isM3E) onyxTheme.m3SurfaceContainerHighest.copy(alpha = 0.85f) else Color(0x55000000))
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxHeight()
                             .fillMaxWidth(video.progressFraction)
-                            .background(onyxTheme.accentColor)
+                            .background(if (isM3E) onyxTheme.m3Primary else onyxTheme.accentColor)
                     )
                 }
             }
@@ -7531,9 +7702,9 @@ internal fun OnyxBorderlessVideoRow(
             Text(
                 text = video.title,
                 fontFamily = SpaceGroteskFontFamily,
-                fontWeight = titleWeight,
+                fontWeight = if (isM3E) FontWeight.Medium else titleWeight,
                 fontSize = if (compact) 14.sp else 15.sp,
-                color = titleColor,
+                color = if (isM3E && isSelected) onyxTheme.m3OnSecondaryContainer else titleColor,
                 maxLines = if (compact) 1 else 2,
                 overflow = TextOverflow.Ellipsis
             )
@@ -7543,9 +7714,15 @@ internal fun OnyxBorderlessVideoRow(
                     Box(
                         modifier = Modifier
                             .padding(end = 6.dp)
-                            .clip(OnyxListBadgeShape4Dp)
-                            .background(onyxTheme.badgeFillColor)
-                            .border(onyxTheme.badgeBorderWidth, onyxTheme.badgeBorderColor, OnyxListBadgeShape4Dp)
+                            .clip(if (isM3E) RoundedCornerShape(6.dp) else OnyxListBadgeShape4Dp)
+                            .background(if (isM3E) onyxTheme.m3SurfaceContainerHighest else onyxTheme.badgeFillColor)
+                            .then(
+                                if (isM3E) {
+                                    Modifier
+                                } else {
+                                    Modifier.border(onyxTheme.badgeBorderWidth, onyxTheme.badgeBorderColor, OnyxListBadgeShape4Dp)
+                                }
+                            )
                             .padding(horizontal = 5.dp, vertical = 1.dp)
                     ) {
                         Text(
@@ -7553,7 +7730,7 @@ internal fun OnyxBorderlessVideoRow(
                             fontFamily = JetBrainsMonoFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 9.sp,
-                            color = TextPrimary
+                            color = if (isM3E) onyxTheme.m3OnSurfaceVariant else TextPrimary
                         )
                     }
                 }
@@ -7561,12 +7738,18 @@ internal fun OnyxBorderlessVideoRow(
                     Box(
                         modifier = Modifier
                             .padding(end = 6.dp)
-                            .clip(OnyxListBadgeShape4Dp)
-                            .background(lastPillFillColor)
-                            .border(
-                                width = if (isWireframe) 1.0.dp else 0.75.dp,
-                                color = lastPillBorderColor,
-                                shape = OnyxListBadgeShape4Dp
+                            .clip(if (isM3E) RoundedCornerShape(6.dp) else OnyxListBadgeShape4Dp)
+                            .background(if (isM3E) onyxTheme.m3TertiaryContainer else lastPillFillColor)
+                            .then(
+                                if (isM3E) {
+                                    Modifier
+                                } else {
+                                    Modifier.border(
+                                        width = if (isWireframe) 1.0.dp else 0.75.dp,
+                                        color = lastPillBorderColor,
+                                        shape = OnyxListBadgeShape4Dp
+                                    )
+                                }
                             )
                             .padding(horizontal = 5.dp, vertical = 1.dp)
                             .testTag("video_last_badge_${video.id}")
@@ -7576,7 +7759,7 @@ internal fun OnyxBorderlessVideoRow(
                             fontFamily = JetBrainsMonoFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 9.sp,
-                            color = lastAccentTextColor
+                            color = if (isM3E) onyxTheme.m3OnTertiaryContainer else lastAccentTextColor
                         )
                     }
                 }
@@ -7584,9 +7767,15 @@ internal fun OnyxBorderlessVideoRow(
                     Box(
                         modifier = Modifier
                             .padding(end = 6.dp)
-                            .clip(OnyxListBadgeShape4Dp)
-                            .background(onyxTheme.badgeFillColor)
-                            .border(onyxTheme.badgeBorderWidth, onyxTheme.badgeBorderColor, OnyxListBadgeShape4Dp)
+                            .clip(if (isM3E) RoundedCornerShape(6.dp) else OnyxListBadgeShape4Dp)
+                            .background(if (isM3E) onyxTheme.m3PrimaryContainer else onyxTheme.badgeFillColor)
+                            .then(
+                                if (isM3E) {
+                                    Modifier
+                                } else {
+                                    Modifier.border(onyxTheme.badgeBorderWidth, onyxTheme.badgeBorderColor, OnyxListBadgeShape4Dp)
+                                }
+                            )
                             .padding(horizontal = 5.dp, vertical = 1.dp)
                     ) {
                         Text(
@@ -7594,14 +7783,14 @@ internal fun OnyxBorderlessVideoRow(
                             fontFamily = JetBrainsMonoFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 9.sp,
-                            color = TextPrimary
+                            color = if (isM3E) onyxTheme.m3OnPrimaryContainer else TextPrimary
                         )
                     }
                 }
                 Text(
                     text = metadataLine,
                     fontSize = 12.sp,
-                    color = TextSecondary,
+                    color = if (isM3E && isSelected) onyxTheme.m3OnSecondaryContainer.copy(alpha = 0.80f) else if (isM3E) onyxTheme.m3OnSurfaceVariant else TextSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -8384,6 +8573,7 @@ private fun OnyxHistoryTabContent(
         } else {
             historyNavBarInset + 24.dp
         }
+        val onyxTheme = LocalOnyxThemeState.current
         val itemReducedMotion = rememberOnyxReducedMotion()
         val itemPlacementSpec = remember(itemReducedMotion) {
             OnyxMotion.itemPlacementSpec(itemReducedMotion)
@@ -8401,7 +8591,7 @@ private fun OnyxHistoryTabContent(
         ) {
             if (keyedTodayVideos.isNotEmpty()) {
                 item(key = "history_hdr_today", contentType = "history_section_header") { HistorySectionHeader("Today") }
-                items(keyedTodayVideos, key = { it.second }, contentType = { "history_video_row" }) { (video, _) ->
+                itemsIndexed(keyedTodayVideos, key = { _, item -> item.second }, contentType = { _, _ -> "history_video_row" }) { index, (video, _) ->
                     val uriStr = video.uriString
                     val itemKey = video.stableItemKey
                     val restartAction = remember(video, visibleHistoryVideos, onPlayVideoFromStart) {
@@ -8434,11 +8624,13 @@ private fun OnyxHistoryTabContent(
                         OnyxSwipeActionRow(
                             enabled = listSwipeGesturesEnabled,
                             startAction = restartAction,
-                            endAction = removeAction
+                            endAction = removeAction,
+                            pillCornerRadius = if (onyxTheme.isMaterialExpressive) 20.dp else 16.dp
                         ) {
                             OnyxHistoryVideoRow(
                                 video = video,
                                 isFavorite = uriStr in favoriteVideoUris,
+                                segment = resolveLibraryListSegment(index, keyedTodayVideos.size),
                                 onClick = remember(video, visibleHistoryVideos, onPlayVideo) { { onPlayVideo(video, visibleHistoryVideos) } },
                                 onToggleFavorite = remember(uriStr, onToggleFavorite) { { onToggleFavorite(uriStr) } },
                                 onRemoveFromHistory = remember(video, onRemoveFromHistory) { { onRemoveFromHistory(video) } },
@@ -8446,17 +8638,19 @@ private fun OnyxHistoryTabContent(
                                 onInspectVideo = remember(video, onInspectVideo) { { onInspectVideo(video) } }
                             )
                         }
-                        HorizontalDivider(
-                            color = OnyxHairlineDivider,
-                            thickness = 0.6.dp,
-                            modifier = Modifier.padding(start = 124.dp, end = 16.dp)
-                        )
+                        if (!onyxTheme.isMaterialExpressive) {
+                            HorizontalDivider(
+                                color = OnyxHairlineDivider,
+                                thickness = 0.6.dp,
+                                modifier = Modifier.padding(start = 124.dp, end = 16.dp)
+                            )
+                        }
                     }
                 }
             }
             if (keyedYesterdayVideos.isNotEmpty()) {
                 item(key = "history_hdr_yesterday", contentType = "history_section_header") { HistorySectionHeader("Yesterday") }
-                items(keyedYesterdayVideos, key = { it.second }, contentType = { "history_video_row" }) { (video, _) ->
+                itemsIndexed(keyedYesterdayVideos, key = { _, item -> item.second }, contentType = { _, _ -> "history_video_row" }) { index, (video, _) ->
                     val uriStr = video.uriString
                     val itemKey = video.stableItemKey
                     val restartAction = remember(video, visibleHistoryVideos, onPlayVideoFromStart) {
@@ -8489,11 +8683,13 @@ private fun OnyxHistoryTabContent(
                         OnyxSwipeActionRow(
                             enabled = listSwipeGesturesEnabled,
                             startAction = restartAction,
-                            endAction = removeAction
+                            endAction = removeAction,
+                            pillCornerRadius = if (onyxTheme.isMaterialExpressive) 20.dp else 16.dp
                         ) {
                             OnyxHistoryVideoRow(
                                 video = video,
                                 isFavorite = uriStr in favoriteVideoUris,
+                                segment = resolveLibraryListSegment(index, keyedYesterdayVideos.size),
                                 onClick = remember(video, visibleHistoryVideos, onPlayVideo) { { onPlayVideo(video, visibleHistoryVideos) } },
                                 onToggleFavorite = remember(uriStr, onToggleFavorite) { { onToggleFavorite(uriStr) } },
                                 onRemoveFromHistory = remember(video, onRemoveFromHistory) { { onRemoveFromHistory(video) } },
@@ -8501,17 +8697,19 @@ private fun OnyxHistoryTabContent(
                                 onInspectVideo = remember(video, onInspectVideo) { { onInspectVideo(video) } }
                             )
                         }
-                        HorizontalDivider(
-                            color = OnyxHairlineDivider,
-                            thickness = 0.6.dp,
-                            modifier = Modifier.padding(start = 124.dp, end = 16.dp)
-                        )
+                        if (!onyxTheme.isMaterialExpressive) {
+                            HorizontalDivider(
+                                color = OnyxHairlineDivider,
+                                thickness = 0.6.dp,
+                                modifier = Modifier.padding(start = 124.dp, end = 16.dp)
+                            )
+                        }
                     }
                 }
             }
             if (keyedEarlierVideos.isNotEmpty()) {
                 item(key = "history_hdr_earlier", contentType = "history_section_header") { HistorySectionHeader("Earlier") }
-                items(keyedEarlierVideos, key = { it.second }, contentType = { "history_video_row" }) { (video, _) ->
+                itemsIndexed(keyedEarlierVideos, key = { _, item -> item.second }, contentType = { _, _ -> "history_video_row" }) { index, (video, _) ->
                     val uriStr = video.uriString
                     val itemKey = video.stableItemKey
                     val restartAction = remember(video, visibleHistoryVideos, onPlayVideoFromStart) {
@@ -8544,11 +8742,13 @@ private fun OnyxHistoryTabContent(
                         OnyxSwipeActionRow(
                             enabled = listSwipeGesturesEnabled,
                             startAction = restartAction,
-                            endAction = removeAction
+                            endAction = removeAction,
+                            pillCornerRadius = if (onyxTheme.isMaterialExpressive) 20.dp else 16.dp
                         ) {
                             OnyxHistoryVideoRow(
                                 video = video,
                                 isFavorite = uriStr in favoriteVideoUris,
+                                segment = resolveLibraryListSegment(index, keyedEarlierVideos.size),
                                 onClick = remember(video, visibleHistoryVideos, onPlayVideo) { { onPlayVideo(video, visibleHistoryVideos) } },
                                 onToggleFavorite = remember(uriStr, onToggleFavorite) { { onToggleFavorite(uriStr) } },
                                 onRemoveFromHistory = remember(video, onRemoveFromHistory) { { onRemoveFromHistory(video) } },
@@ -8556,11 +8756,13 @@ private fun OnyxHistoryTabContent(
                                 onInspectVideo = remember(video, onInspectVideo) { { onInspectVideo(video) } }
                             )
                         }
-                        HorizontalDivider(
-                            color = OnyxHairlineDivider,
-                            thickness = 0.6.dp,
-                            modifier = Modifier.padding(start = 124.dp, end = 16.dp)
-                        )
+                        if (!onyxTheme.isMaterialExpressive) {
+                            HorizontalDivider(
+                                color = OnyxHairlineDivider,
+                                thickness = 0.6.dp,
+                                modifier = Modifier.padding(start = 124.dp, end = 16.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -8570,12 +8772,15 @@ private fun OnyxHistoryTabContent(
 
 @Composable
 private fun HistorySectionHeader(title: String) {
+    val onyxTheme = LocalOnyxThemeState.current
+    val isM3E = onyxTheme.isMaterialExpressive
     Text(
         text = title,
         fontFamily = SpaceGroteskFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 14.sp,
-        color = TextPrimary,
+        fontWeight = if (isM3E) FontWeight.SemiBold else FontWeight.Bold,
+        fontSize = if (isM3E) 13.sp else 14.sp,
+        letterSpacing = if (isM3E) 0.3.sp else 0.sp,
+        color = if (isM3E) onyxTheme.m3Primary else TextPrimary,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
     )
 }
@@ -8584,6 +8789,7 @@ private fun HistorySectionHeader(title: String) {
 private fun OnyxHistoryVideoRow(
     video: VideoItem,
     isFavorite: Boolean = false,
+    segment: LibraryListSegment? = null,
     onClick: () -> Unit,
     onToggleFavorite: () -> Unit = {},
     onRemoveFromHistory: () -> Unit,
@@ -8593,15 +8799,26 @@ private fun OnyxHistoryVideoRow(
     val onyxTheme = LocalOnyxThemeState.current
     val historyRowContext = LocalContext.current
     var showMenu by remember { mutableStateOf(false) }
-    val thumbShape = remember(onyxTheme.thumbnailCornerRadius) {
-        RoundedCornerShape(onyxTheme.thumbnailCornerRadius)
+    val isM3E = onyxTheme.isMaterialExpressive
+    val thumbShape = if (isM3E) {
+        M3eVideoThumbShape
+    } else {
+        remember(onyxTheme.thumbnailCornerRadius) {
+            RoundedCornerShape(onyxTheme.thumbnailCornerRadius)
+        }
     }
     val durationLabel = video.formattedDuration
     val watchedSubtitle = video.watchedUpToLabel
     val thumbH = onyxTheme.rowThumbnailHeight
     val thumbW = onyxTheme.rowVideoThumbWidth
 
-    val isPureGlass = onyxTheme.isPureGlassActive
+    val m3eCardShape = m3eSegmentedListShape(segment)
+    val m3eCardBg = if (onyxTheme.baseThemeMode == com.example.model.AppBaseThemeMode.AMOLED) {
+        onyxTheme.m3SurfaceContainerLow
+    } else {
+        onyxTheme.m3SurfaceContainer
+    }
+    val isPureGlass = !isM3E && onyxTheme.isPureGlassActive
     val pureCardShape = remember { RoundedCornerShape(16.dp) }
     val pureRimBrush = remember(
         isPureGlass,
@@ -8614,25 +8831,31 @@ private fun OnyxHistoryVideoRow(
         if (isPureGlass && onyxTheme.enableBackdropBlur) pureGlassDirectionalRimBrush(onyxTheme) else null
     }
     Box(
-        modifier = if (isPureGlass) {
-            val cardBg = if (onyxTheme.enableBackdropBlur) {
-                onyxTheme.glassSurfaceColor
-            } else {
-                resolveSolidFallbackSurfaceColor(onyxTheme)
-            }
-            val cardBorderModifier = if (pureRimBrush != null) {
-                Modifier.border(1.0.dp, pureRimBrush, pureCardShape)
-            } else {
-                Modifier.border(1.0.dp, resolveSolidFallbackBorderColor(onyxTheme), pureCardShape)
-            }
-            Modifier
+        modifier = when {
+            isM3E -> Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 3.5.dp)
-                .clip(pureCardShape)
-                .background(cardBg)
-                .then(cardBorderModifier)
-        } else {
-            Modifier.fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 1.75.dp)
+                .clip(m3eCardShape)
+                .background(m3eCardBg)
+            isPureGlass -> {
+                val cardBg = if (onyxTheme.enableBackdropBlur) {
+                    onyxTheme.glassSurfaceColor
+                } else {
+                    resolveSolidFallbackSurfaceColor(onyxTheme)
+                }
+                val cardBorderModifier = if (pureRimBrush != null) {
+                    Modifier.border(1.0.dp, pureRimBrush, pureCardShape)
+                } else {
+                    Modifier.border(1.0.dp, resolveSolidFallbackBorderColor(onyxTheme), pureCardShape)
+                }
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 3.5.dp)
+                    .clip(pureCardShape)
+                    .background(cardBg)
+                    .then(cardBorderModifier)
+            }
+            else -> Modifier.fillMaxWidth()
         }
     ) {
         if (isPureGlass && onyxTheme.enableFolderEffects) {
@@ -8647,15 +8870,17 @@ private fun OnyxHistoryVideoRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = if (isPureGlass) 12.dp else 16.dp, vertical = onyxTheme.rowVerticalPadding)
+            .padding(horizontal = if (isPureGlass || isM3E) 12.dp else 16.dp, vertical = onyxTheme.rowVerticalPadding)
     ) {
         Box(
             modifier = Modifier
                 .width(thumbW)
                 .height(thumbH)
                 .clip(thumbShape)
-                .background(Color(0xFF141416))
-                .border(0.6.dp, Color.White.copy(alpha = 0.10f), thumbShape)
+                .background(if (isM3E) onyxTheme.m3SurfaceContainerHigh else Color(0xFF141416))
+                .then(
+                    if (isM3E) Modifier else Modifier.border(0.6.dp, Color.White.copy(alpha = 0.10f), thumbShape)
+                )
         ) {
             VideoAsyncThumbnail(
                 video = video,
@@ -8703,13 +8928,13 @@ private fun OnyxHistoryVideoRow(
                         .align(Alignment.BottomStart)
                         .fillMaxWidth()
                         .height(2.5.dp)
-                        .background(Color(0x55000000))
+                        .background(if (isM3E) onyxTheme.m3SurfaceContainerHighest.copy(alpha = 0.85f) else Color(0x55000000))
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxHeight()
                             .fillMaxWidth(video.progressFraction)
-                            .background(onyxTheme.accentColor)
+                            .background(if (isM3E) onyxTheme.m3Primary else onyxTheme.accentColor)
                     )
                 }
             }
@@ -9078,19 +9303,22 @@ private fun OnyxSearchTabContent(
                 item(key = "search_folders_header", contentType = "section_header") {
                     OnyxSectionOverlineHeader(title = "MATCHING FOLDERS")
                 }
-                items(keyedSearchFolders, key = { it.second }, contentType = { "search_folder_row" }) { (folder, _) ->
+                itemsIndexed(keyedSearchFolders, key = { _, item -> item.second }, contentType = { _, _ -> "search_folder_row" }) { index, (folder, _) ->
                     OnyxBorderlessFolderRow(
                         folder = folder,
                         globalSettings = globalSettings,
                         isPinned = folder.bucketId in pinnedFolderIds,
+                        segment = resolveLibraryListSegment(index, keyedSearchFolders.size),
                         onClick = remember(folder, onOpenFolder) { { onOpenFolder(folder) } },
                         onLongClick = remember(folder, onFolderLongClick) { { onFolderLongClick(folder) } }
                     )
-                    HorizontalDivider(
-                        color = OnyxHairlineDivider,
-                        thickness = 0.5.dp,
-                        modifier = Modifier.padding(start = 94.dp, end = 16.dp)
-                    )
+                    if (!onyxTheme.isMaterialExpressive) {
+                        HorizontalDivider(
+                            color = OnyxHairlineDivider,
+                            thickness = 0.5.dp,
+                            modifier = Modifier.padding(start = 94.dp, end = 16.dp)
+                        )
+                    }
                 }
             }
 
@@ -9100,7 +9328,7 @@ private fun OnyxSearchTabContent(
                 }
             }
 
-            items(keyedSearchVideos, key = { it.second }, contentType = { "search_video_row" }) { (video, _) ->
+            itemsIndexed(keyedSearchVideos, key = { _, item -> item.second }, contentType = { _, _ -> "search_video_row" }) { index, (video, _) ->
                 val uriStr = video.uriString
                 val searchItemKey = video.stableItemKey
                 val isSelected = uriStr in selectedVideoUris
@@ -9195,7 +9423,8 @@ private fun OnyxSearchTabContent(
                     OnyxSwipeActionRow(
                         enabled = searchSwipeEnabled,
                         startAction = startSwipeAction,
-                        endAction = endSwipeAction
+                        endAction = endSwipeAction,
+                        pillCornerRadius = if (onyxTheme.isMaterialExpressive) 20.dp else 16.dp
                     ) {
                         OnyxBorderlessVideoRow(
                             video = video,
@@ -9207,6 +9436,7 @@ private fun OnyxSearchTabContent(
                             isLastPlayed = isLastPlayed,
                             isSeen = isSeen,
                             isMultiSelectMode = isSearchMultiSelect,
+                            segment = resolveLibraryListSegment(index, keyedSearchVideos.size),
                             onClick = onRowClick,
                             onLongClick = onRowLongClick,
                             onThumbnailClick = onRowThumbClick,
@@ -9221,7 +9451,7 @@ private fun OnyxSearchTabContent(
                             onInspectVideo = remember(video, onInspectVideo) { { onInspectVideo(video) } }
                         )
                     }
-                    if (!isLastPlayed) {
+                    if (!isLastPlayed && !onyxTheme.isMaterialExpressive) {
                         HorizontalDivider(
                             color = OnyxHairlineDivider,
                             thickness = 0.5.dp,
@@ -9422,17 +9652,26 @@ private fun FolderMultiSelectBatchActionBar(
     onClearSelection: () -> Unit
 ) {
     val onyxTheme = LocalOnyxThemeState.current
+    val isM3E = onyxTheme.isMaterialExpressive
     val canInspect = selectedCount == 1
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .onyxGlassSurface(
-                shape = RoundedCornerShape(22.dp),
-                theme = onyxTheme,
-                useLiveBackdropBlur = true
+            .then(
+                if (isM3E) {
+                    Modifier
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(onyxTheme.m3SurfaceContainerHigh)
+                } else {
+                    Modifier.onyxGlassSurface(
+                        shape = RoundedCornerShape(22.dp),
+                        theme = onyxTheme,
+                        useLiveBackdropBlur = true
+                    )
+                }
             )
-            .padding(horizontal = 10.dp, vertical = 10.dp)
+            .padding(horizontal = if (isM3E) 12.dp else 10.dp, vertical = if (isM3E) 12.dp else 10.dp)
             .testTag("folder_multi_select_batch_bar")
     ) {
         Row(
@@ -9444,7 +9683,7 @@ private fun FolderMultiSelectBatchActionBar(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .clip(CircleShape)
-                    .background(OnyxActivePill)
+                    .background(if (isM3E) onyxTheme.m3PrimaryContainer else OnyxActivePill)
                     .padding(horizontal = 10.dp, vertical = 4.dp)
             ) {
                 Text(
@@ -9452,7 +9691,7 @@ private fun FolderMultiSelectBatchActionBar(
                     fontFamily = JetBrainsMonoFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 11.sp,
-                    color = TextPrimary,
+                    color = if (isM3E) onyxTheme.m3OnPrimaryContainer else TextPrimary,
                     maxLines = 1,
                     softWrap = false
                 )
@@ -9541,7 +9780,8 @@ private fun FolderMultiSelectBatchActionBar(
             BatchActionButton(
                 label = "Delete",
                 icon = Icons.Default.DeleteOutline,
-                tintColor = NocturneCoral,
+                tintColor = if (isM3E) MaterialTheme.colorScheme.onErrorContainer else NocturneCoral,
+                containerColorOverride = if (isM3E) MaterialTheme.colorScheme.errorContainer else null,
                 onClick = onDeleteSelected,
                 modifier = Modifier
                     .weight(1f)
@@ -9666,15 +9906,19 @@ private fun SelectionPinActionPill(
     testTag: String
 ) {
     val haptic = LocalHapticFeedback.current
-    val containerColor = if (allPinned) {
-        MaterialTheme.colorScheme.onSurface
-    } else {
-        OnyxActivePill
+    val onyxTheme = LocalOnyxThemeState.current
+    val isM3E = onyxTheme.isMaterialExpressive
+    val containerColor = when {
+        isM3E && allPinned -> onyxTheme.m3Primary
+        isM3E -> onyxTheme.m3SurfaceContainerHighest
+        allPinned -> MaterialTheme.colorScheme.onSurface
+        else -> OnyxActivePill
     }
-    val contentColor = if (allPinned) {
-        MaterialTheme.colorScheme.surface
-    } else {
-        MaterialTheme.colorScheme.onSurface
+    val contentColor = when {
+        isM3E && allPinned -> onyxTheme.m3OnPrimary
+        isM3E -> onyxTheme.m3OnSurface
+        allPinned -> MaterialTheme.colorScheme.surface
+        else -> MaterialTheme.colorScheme.onSurface
     }
     val label = if (allPinned) "Unpin" else "Pin"
 
@@ -9719,7 +9963,9 @@ private fun SelectionShareActionPill(
     testTag: String
 ) {
     val haptic = LocalHapticFeedback.current
-    val contentColor = MaterialTheme.colorScheme.onSurface
+    val onyxTheme = LocalOnyxThemeState.current
+    val isM3E = onyxTheme.isMaterialExpressive
+    val contentColor = if (isM3E) onyxTheme.m3OnSurface else MaterialTheme.colorScheme.onSurface
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -9727,7 +9973,7 @@ private fun SelectionShareActionPill(
         modifier = Modifier
             .heightIn(min = 30.dp)
             .clip(CircleShape)
-            .background(OnyxActivePill)
+            .background(if (isM3E) onyxTheme.m3SurfaceContainerHighest else OnyxActivePill)
             .clickable {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onClick()
@@ -9762,18 +10008,28 @@ private fun BatchActionButton(
     icon: ImageVector,
     enabled: Boolean = true,
     tintColor: Color = TextPrimary,
+    containerColorOverride: Color? = null,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val onyxTheme = LocalOnyxThemeState.current
+    val isM3E = onyxTheme.isMaterialExpressive
     val contentColor = if (enabled) tintColor else TextMuted.copy(alpha = 0.45f)
+    val bgColor = when {
+        containerColorOverride != null && enabled -> containerColorOverride
+        isM3E && enabled -> onyxTheme.m3SurfaceContainerHighest
+        isM3E -> onyxTheme.m3SurfaceContainer
+        enabled -> OnyxActivePill
+        else -> onyxTheme.glassElevatedColor
+    }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (enabled) OnyxActivePill else LocalOnyxThemeState.current.glassElevatedColor)
+            .clip(RoundedCornerShape(if (isM3E) 18.dp else 12.dp))
+            .background(bgColor)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(vertical = 7.dp, horizontal = 2.dp)
+            .padding(vertical = if (isM3E) 8.dp else 7.dp, horizontal = 2.dp)
     ) {
         Icon(
             imageVector = icon,
@@ -9966,6 +10222,7 @@ private fun OnyxFolderOptionsBottomSheet(
         }
     }
 
+    val isM3E = onyxTheme.isMaterialExpressive
     ModalBottomSheet(
         onDismissRequest = {
             if (!isDismissing) {
@@ -9974,10 +10231,23 @@ private fun OnyxFolderOptionsBottomSheet(
             }
         },
         sheetState = sheetState,
-        containerColor = onyxTheme.modalSurfaceColor,
-        contentColor = TextPrimary,
+        containerColor = if (isM3E) onyxTheme.m3SurfaceContainerHigh else onyxTheme.modalSurfaceColor,
+        contentColor = if (isM3E) onyxTheme.m3OnSurface else TextPrimary,
         scrimColor = Color(0xAA000000),
-        shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
+        shape = RoundedCornerShape(topStart = if (isM3E) 28.dp else 26.dp, topEnd = if (isM3E) 28.dp else 26.dp),
+        dragHandle = if (isM3E) {
+            {
+                Box(
+                    modifier = Modifier
+                        .padding(top = 12.dp, bottom = 10.dp)
+                        .size(width = 36.dp, height = 4.dp)
+                        .clip(CircleShape)
+                        .background(onyxTheme.m3OnSurfaceVariant.copy(alpha = 0.38f))
+                )
+            }
+        } else {
+            { androidx.compose.material3.BottomSheetDefaults.DragHandle() }
+        }
     ) {
         Column(
             modifier = Modifier
@@ -9998,14 +10268,20 @@ private fun OnyxFolderOptionsBottomSheet(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .size(42.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(onyxTheme.glassElevatedColor)
-                        .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(if (isM3E) 14.dp else 12.dp))
+                        .background(if (isM3E) onyxTheme.m3PrimaryContainer else onyxTheme.glassElevatedColor)
+                        .then(
+                            if (isM3E) {
+                                Modifier
+                            } else {
+                                Modifier.border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(12.dp))
+                            }
+                        )
                 ) {
                     Icon(
                         imageVector = Icons.Default.Folder,
                         contentDescription = null,
-                        tint = onyxTheme.accentColor,
+                        tint = if (isM3E) onyxTheme.m3OnPrimaryContainer else onyxTheme.accentColor,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -10016,7 +10292,7 @@ private fun OnyxFolderOptionsBottomSheet(
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 17.sp,
-                        color = TextPrimary,
+                        color = if (isM3E) onyxTheme.m3OnSurface else TextPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -10025,65 +10301,77 @@ private fun OnyxFolderOptionsBottomSheet(
                         text = folder.folderSubtitle,
                         fontFamily = JetBrainsMonoFontFamily,
                         fontSize = 11.5.sp,
-                        color = TextSecondary,
+                        color = if (isM3E) onyxTheme.m3OnSurfaceVariant else TextSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
             }
 
-            HorizontalDivider(color = OnyxHairlineDivider, thickness = 0.7.dp)
-            Spacer(modifier = Modifier.height(8.dp))
+            if (!isM3E) {
+                HorizontalDivider(color = OnyxHairlineDivider, thickness = 0.7.dp)
+            }
+            Spacer(modifier = Modifier.height(if (isM3E) 4.dp else 8.dp))
 
-            FolderOptionSheetRow(
-                icon = Icons.Default.PlayArrow,
-                title = "Play Folder",
-                subtitle = "Play folder queue from recent or first video",
-                iconTint = onyxTheme.accentColor,
-                testTag = "folder_action_play",
-                onClick = { dismissSmoothly(onPlayFolder) }
-            )
-            FolderOptionSheetRow(
-                icon = OnyxPinTopIcon,
-                title = if (isPinned) "Unpin Folder" else "Pin Folder to Top",
-                subtitle = if (isPinned) "Remove folder from top pinned section" else "Keep this folder pinned at the top of Home",
-                iconTint = TextPrimary,
-                testTag = "folder_action_pin",
-                onClick = { dismissSmoothly(onTogglePinFolder) }
-            )
-            FolderOptionSheetRow(
-                icon = Icons.Default.VisibilityOff,
-                title = "Hide Folder",
-                subtitle = "Hide from library scan without deleting files",
-                iconTint = TextPrimary,
-                testTag = "folder_action_hide",
-                onClick = { dismissSmoothly(onHideFolder) }
-            )
-            FolderOptionSheetRow(
-                icon = Icons.Default.DoneAll,
-                title = if (allVideosWatched) "Mark All as Unwatched" else "Mark All as Watched",
-                subtitle = if (allVideosWatched) "Reset watched status for all videos in folder" else "Mark every video in this folder as watched",
-                iconTint = TextPrimary,
-                testTag = "folder_action_toggle_watched",
-                onClick = { dismissSmoothly(onToggleMarkAllWatched) }
-            )
-            FolderOptionSheetRow(
-                icon = Icons.Default.Info,
-                title = "Folder Properties",
-                subtitle = "View directory path, size, count, and total duration",
-                iconTint = TextPrimary,
-                testTag = "folder_action_info",
-                onClick = { dismissSmoothly(onFolderInfo) }
-            )
-            FolderOptionSheetRow(
-                icon = Icons.Default.DeleteOutline,
-                title = "Delete Folder Videos",
-                subtitle = "Permanently delete all $countLabel in this folder",
-                iconTint = NocturneCoral,
-                titleColor = NocturneCoral,
-                testTag = "folder_action_delete",
-                onClick = { dismissSmoothly(onDeleteFolder) }
-            )
+            val sheetRowGap = if (isM3E) 3.dp else 0.dp
+            Column(verticalArrangement = Arrangement.spacedBy(sheetRowGap)) {
+                FolderOptionSheetRow(
+                    icon = Icons.Default.PlayArrow,
+                    title = "Play Folder",
+                    subtitle = "Play folder queue from recent or first video",
+                    iconTint = if (isM3E) onyxTheme.m3Primary else onyxTheme.accentColor,
+                    segment = LibraryListSegment.FIRST,
+                    testTag = "folder_action_play",
+                    onClick = { dismissSmoothly(onPlayFolder) }
+                )
+                FolderOptionSheetRow(
+                    icon = OnyxPinTopIcon,
+                    title = if (isPinned) "Unpin Folder" else "Pin Folder to Top",
+                    subtitle = if (isPinned) "Remove folder from top pinned section" else "Keep this folder pinned at the top of Home",
+                    iconTint = if (isM3E) onyxTheme.m3OnSurface else TextPrimary,
+                    segment = LibraryListSegment.MIDDLE,
+                    testTag = "folder_action_pin",
+                    onClick = { dismissSmoothly(onTogglePinFolder) }
+                )
+                FolderOptionSheetRow(
+                    icon = Icons.Default.VisibilityOff,
+                    title = "Hide Folder",
+                    subtitle = "Hide from library scan without deleting files",
+                    iconTint = if (isM3E) onyxTheme.m3OnSurface else TextPrimary,
+                    segment = LibraryListSegment.MIDDLE,
+                    testTag = "folder_action_hide",
+                    onClick = { dismissSmoothly(onHideFolder) }
+                )
+                FolderOptionSheetRow(
+                    icon = Icons.Default.DoneAll,
+                    title = if (allVideosWatched) "Mark All as Unwatched" else "Mark All as Watched",
+                    subtitle = if (allVideosWatched) "Reset watched status for all videos in folder" else "Mark every video in this folder as watched",
+                    iconTint = if (isM3E) onyxTheme.m3OnSurface else TextPrimary,
+                    segment = LibraryListSegment.MIDDLE,
+                    testTag = "folder_action_toggle_watched",
+                    onClick = { dismissSmoothly(onToggleMarkAllWatched) }
+                )
+                FolderOptionSheetRow(
+                    icon = Icons.Default.Info,
+                    title = "Folder Properties",
+                    subtitle = "View directory path, size, count, and total duration",
+                    iconTint = if (isM3E) onyxTheme.m3OnSurface else TextPrimary,
+                    segment = LibraryListSegment.MIDDLE,
+                    testTag = "folder_action_info",
+                    onClick = { dismissSmoothly(onFolderInfo) }
+                )
+                FolderOptionSheetRow(
+                    icon = Icons.Default.DeleteOutline,
+                    title = "Delete Folder Videos",
+                    subtitle = "Permanently delete all $countLabel in this folder",
+                    iconTint = if (isM3E) MaterialTheme.colorScheme.onErrorContainer else NocturneCoral,
+                    titleColor = if (isM3E) MaterialTheme.colorScheme.onErrorContainer else NocturneCoral,
+                    containerColorOverride = if (isM3E) MaterialTheme.colorScheme.errorContainer else null,
+                    segment = LibraryListSegment.LAST,
+                    testTag = "folder_action_delete",
+                    onClick = { dismissSmoothly(onDeleteFolder) }
+                )
+            }
         }
     }
 }
@@ -10095,17 +10383,29 @@ private fun FolderOptionSheetRow(
     subtitle: String,
     iconTint: Color,
     titleColor: Color = TextPrimary,
+    containerColorOverride: Color? = null,
+    segment: LibraryListSegment? = null,
     testTag: String,
     onClick: () -> Unit
 ) {
+    val onyxTheme = LocalOnyxThemeState.current
+    val isM3E = onyxTheme.isMaterialExpressive
+    val rowShape = if (isM3E) m3eSegmentedListShape(segment) else RoundedCornerShape(14.dp)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 52.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(rowShape)
+            .then(
+                if (isM3E) {
+                    Modifier.background(containerColorOverride ?: onyxTheme.m3SurfaceContainer)
+                } else {
+                    Modifier
+                }
+            )
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 10.dp)
+            .padding(horizontal = if (isM3E) 14.dp else 10.dp, vertical = 10.dp)
             .testTag(testTag)
     ) {
         Icon(
@@ -10128,7 +10428,7 @@ private fun FolderOptionSheetRow(
             Text(
                 text = subtitle,
                 fontSize = 11.5.sp,
-                color = TextSecondary,
+                color = if (isM3E && containerColorOverride != null) titleColor.copy(alpha = 0.78f) else if (isM3E) onyxTheme.m3OnSurfaceVariant else TextSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -10142,6 +10442,7 @@ private fun OnyxFolderPropertiesDialog(
     onDismiss: () -> Unit
 ) {
     val onyxTheme = LocalOnyxThemeState.current
+    val isM3E = onyxTheme.isMaterialExpressive
     val totalDurationMs = remember(folder.videos) {
         folder.videos.sumOf { it.durationMs.coerceAtLeast(0L) }
     }
@@ -10152,11 +10453,19 @@ private fun OnyxFolderPropertiesDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 420.dp)
-                .onyxGlassSurface(
-                    shape = RoundedCornerShape(24.dp),
-                    theme = onyxTheme,
-                    useLiveBackdropBlur = false,
-                    isModal = true
+                .then(
+                    if (isM3E) {
+                        Modifier
+                            .clip(RoundedCornerShape(28.dp))
+                            .background(onyxTheme.m3SurfaceContainerHigh)
+                    } else {
+                        Modifier.onyxGlassSurface(
+                            shape = RoundedCornerShape(24.dp),
+                            theme = onyxTheme,
+                            useLiveBackdropBlur = false,
+                            isModal = true
+                        )
+                    }
                 )
                 .padding(22.dp)
                 .testTag("folder_properties_dialog")

@@ -523,6 +523,41 @@ private fun resolveFolioThemeSpec(onyxTheme: OnyxThemeState): FolioThemeSpec {
     val isPureGlass = onyxTheme.isPureGlassActive
     val accent = onyxTheme.accentColor
 
+    if (onyxTheme.isMaterialExpressive) {
+        val m3Back = onyxTheme.m3SurfaceContainer
+        val m3Front = onyxTheme.m3SurfaceContainerHigh
+        val m3Rim = onyxTheme.m3OutlineVariant.copy(alpha = 0.28f)
+        val transparentBrush = Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Transparent)
+        return FolioThemeSpec(
+            backBaseColor = m3Back,
+            backWashOverlay = transparentBrush,
+            backRimColor = m3Rim,
+            frostGlowFallback = Brush.verticalGradient(0f to m3Front, 1f to m3Front),
+            frostFrontScrim = transparentBrush,
+            frostLipSpecularBrush = transparentBrush,
+            frostInnerLipGlowColor = Color.Transparent,
+            crystalGlassWash = transparentBrush,
+            crystalBottomVignette = transparentBrush,
+            crystalLipSpecularBrush = transparentBrush,
+            crystalOuterRimColor = m3Rim,
+            crystalInnerLipGlowColor = Color.Transparent,
+            crystalSheenColor = Color.Transparent,
+            crystalPillSurface = m3Front,
+            crystalPillBorder = m3Rim,
+            mouthInnerShadowColor = Color.Black.copy(alpha = if (isLight) 0.06f else 0.16f),
+            bottomDepthColor = Color.Transparent,
+            cardEdgeStrokeColor = m3Rim,
+            cardBackEdgeStrokeColor = m3Rim,
+            placeholderMidColor = onyxTheme.m3SurfaceContainerHigh,
+            placeholderFarColor = onyxTheme.m3SurfaceContainerHighest,
+            titleColor = onyxTheme.m3OnSurface,
+            subtitleColor = onyxTheme.m3OnSurfaceVariant,
+            indicatorAccentColor = onyxTheme.m3Primary,
+            indicatorHaloColor = m3Front,
+            indicatorLastRingColor = onyxTheme.m3Primary
+        )
+    }
+
     if (isPureGlass) {
         return if (isLight) {
             FolioThemeSpec(
@@ -1142,7 +1177,7 @@ private fun getOrBuildFolioFrontChromeBitmap(
                 endY = contentSize.height
             )
             drawPath(frontFlapPath, brush = bottomDepthBrush)
-            if (themeKey.enableFolderEffects && themeKey.enableBackdropBlur) {
+            if (themeKey.appUiTheme != AppUiTheme.MATERIAL_EXPRESSIVE && themeKey.enableFolderEffects && themeKey.enableBackdropBlur) {
                 drawPath(lipPath, color = themeSpec.frostInnerLipGlowColor, style = innerGlowStroke)
                 drawPath(lipPath, brush = themeSpec.frostLipSpecularBrush, style = specularLipStroke)
             }
@@ -1257,22 +1292,43 @@ internal fun FolioCompactStatusPills(
         modifier = modifier
     ) {
         if (showNew) {
-            val newBg = if (isLight) Color(0xFFFFFFFF) else Color(0xFF1C2029)
-            val newBorder = if (isLight) {
+            val isM3E = onyxTheme.isMaterialExpressive
+            val newBg = if (isM3E) {
+                onyxTheme.m3PrimaryContainer
+            } else if (isLight) {
+                Color(0xFFFFFFFF)
+            } else {
+                Color(0xFF1C2029)
+            }
+            val newBorder = if (isM3E) {
+                Color.Transparent
+            } else if (isLight) {
                 onyxTheme.primaryTextColor.copy(alpha = 0.24f)
             } else {
                 Color.White.copy(alpha = 0.34f)
             }
-            val newText = if (isLight) Color(0xFF161920) else Color(0xFFF6F7FB)
+            val newText = if (isM3E) {
+                onyxTheme.m3OnPrimaryContainer
+            } else if (isLight) {
+                Color(0xFF161920)
+            } else {
+                Color(0xFFF6F7FB)
+            }
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .clip(pillShape)
                     .background(newBg)
-                    .border(
-                        width = borderWidth,
-                        color = newBorder,
-                        shape = pillShape
+                    .then(
+                        if (!isM3E) {
+                            Modifier.border(
+                                width = borderWidth,
+                                color = newBorder,
+                                shape = pillShape
+                            )
+                        } else {
+                            Modifier
+                        }
                     )
                     .padding(horizontal = horizontalPad, vertical = verticalPad)
             ) {
@@ -1291,14 +1347,25 @@ internal fun FolioCompactStatusPills(
             }
         }
         if (showLast) {
-            val lastBg = if (isLight) {
+            val isM3E = onyxTheme.isMaterialExpressive
+            val lastBg = if (isM3E) {
+                onyxTheme.m3TertiaryContainer
+            } else if (isLight) {
                 Color(0xFF161920)
             } else {
                 val accent = onyxTheme.accentColor
                 if (isWireframe || accent.luminance() < 0.28f) Color(0xFFF4F6FA) else accent
             }
-            val lastText = if (lastBg.luminance() > 0.52f) Color(0xFF0E1015) else Color.White
-            val lastBorder = if (isLight) {
+            val lastText = if (isM3E) {
+                onyxTheme.m3OnTertiaryContainer
+            } else if (lastBg.luminance() > 0.52f) {
+                Color(0xFF0E1015)
+            } else {
+                Color.White
+            }
+            val lastBorder = if (isM3E) {
+                Color.Transparent
+            } else if (isLight) {
                 Color.White.copy(alpha = 0.90f)
             } else if (lastBg.luminance() > 0.52f) {
                 Color.Black.copy(alpha = 0.45f)
@@ -1310,10 +1377,16 @@ internal fun FolioCompactStatusPills(
                 modifier = Modifier
                     .clip(pillShape)
                     .background(lastBg)
-                    .border(
-                        width = borderWidth,
-                        color = lastBorder,
-                        shape = pillShape
+                    .then(
+                        if (!isM3E) {
+                            Modifier.border(
+                                width = borderWidth,
+                                color = lastBorder,
+                                shape = pillShape
+                            )
+                        } else {
+                            Modifier
+                        }
                     )
                     .padding(horizontal = horizontalPad, vertical = verticalPad)
             ) {
@@ -1442,7 +1515,7 @@ internal fun OnyxFolioFolderCard(
         video = frontVideo,
         targetWidthPx = frontW,
         targetHeightPx = frontH,
-        enabled = onyxTheme.enableFolderEffects
+        enabled = onyxTheme.enableFolderEffects && !onyxTheme.isMaterialExpressive
     )
 
     val baseOuterRimColor = themeSpec.backRimColor
@@ -1715,7 +1788,20 @@ internal fun OnyxFolioFolderCard(
                     )
 
                     onDrawBehind {
-                        if (onyxTheme.isPureGlassActive) {
+                        if (onyxTheme.isMaterialExpressive) {
+                            val pSel = selectionProgressState.value
+                            val m3Front = lerp(
+                                onyxTheme.m3SurfaceContainerHigh,
+                                onyxTheme.m3SecondaryContainer,
+                                pSel
+                            )
+                            drawPath(frontFlapPath, color = m3Front)
+                            drawImage(
+                                image = chromeEntry.bitmap,
+                                dstOffset = IntOffset(-chromeEntry.padPx, -chromeEntry.padPx),
+                                dstSize = IntSize(chromeEntry.bitmap.width, chromeEntry.bitmap.height)
+                            )
+                        } else if (onyxTheme.isPureGlassActive) {
                             val isPureGlassTheme = onyxTheme.appUiTheme == AppUiTheme.PURE_GLASS
                             if (!onyxTheme.enableBackdropBlur) {
                                 drawPath(frontFlapPath, color = pureGlassFallbackTint)
@@ -1996,8 +2082,20 @@ internal fun OnyxGlassPocketUnboundCard(
             )
         }
     }
-    val frontPocketOpaqueColor = remember(isLight, isWireframe, isAmoled, palette, onyxTheme.modalSurfaceColor) {
-        if (isLight) {
+    val frontPocketOpaqueColor = remember(
+        onyxTheme.isMaterialExpressive,
+        onyxTheme.m3SurfaceContainerHigh,
+        onyxTheme.m3SecondaryContainer,
+        isSelected,
+        isLight,
+        isWireframe,
+        isAmoled,
+        palette,
+        onyxTheme.modalSurfaceColor
+    ) {
+        if (onyxTheme.isMaterialExpressive) {
+            if (isSelected) onyxTheme.m3SecondaryContainer else onyxTheme.m3SurfaceContainerHigh
+        } else if (isLight) {
             if (isWireframe) {
                 Color(0xFFF7F8FB)
             } else {
@@ -2293,7 +2391,9 @@ internal fun OnyxGlassPocketUnboundCard(
                     spotShadowColor = Color.Black.copy(alpha = if (isLight) 0.24f else 0.65f)
                 }
                 .then(
-                    if (isPureGlass) {
+                    if (onyxTheme.isMaterialExpressive) {
+                        Modifier.background(frontPocketOpaqueColor)
+                    } else if (isPureGlass) {
                         if (!onyxTheme.enableBackdropBlur) {
                             Modifier.background(solidFallbackFill)
                         } else if (isPureGlassTheme) {
@@ -2613,7 +2713,7 @@ private fun OnyxFolioUnboundCard(
         video = data.frontVideo,
         targetWidthPx = 360,
         targetHeightPx = 240,
-        enabled = onyxTheme.enableFolderEffects
+        enabled = onyxTheme.enableFolderEffects && !onyxTheme.isMaterialExpressive
     )
     val shaderBrushHolder = remember { FolioShaderBrushHolder() }
     val accentColor = onyxTheme.accentColor
@@ -2855,7 +2955,20 @@ private fun OnyxFolioUnboundCard(
                     )
 
                     onDrawBehind {
-                        if (onyxTheme.isPureGlassActive) {
+                        if (onyxTheme.isMaterialExpressive) {
+                            val pSel = selectionProgressState.value
+                            val m3Front = lerp(
+                                onyxTheme.m3SurfaceContainerHigh,
+                                onyxTheme.m3SecondaryContainer,
+                                pSel
+                            )
+                            drawPath(frontFlapPath, color = m3Front)
+                            drawImage(
+                                image = chromeEntry.bitmap,
+                                dstOffset = IntOffset(-chromeEntry.padPx, -chromeEntry.padPx),
+                                dstSize = IntSize(chromeEntry.bitmap.width, chromeEntry.bitmap.height)
+                            )
+                        } else if (onyxTheme.isPureGlassActive) {
                             val isPureGlassTheme = onyxTheme.appUiTheme == AppUiTheme.PURE_GLASS
                             if (!onyxTheme.enableBackdropBlur) {
                                 drawPath(frontFlapPath, color = pureGlassFallbackTint)

@@ -707,6 +707,25 @@ private fun resolveFrostedPocketThemeSpec(onyxTheme: OnyxThemeState): FrostedPoc
     val isPureGlass = onyxTheme.isPureGlassActive
     val accent = onyxTheme.accentColor
 
+    if (onyxTheme.isMaterialExpressive) {
+        val rim = onyxTheme.m3OutlineVariant.copy(alpha = 0.25f)
+        val transparentBrush = Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Transparent)
+        return FrostedPocketThemeSpec(
+            frostScrimBrush = transparentBrush,
+            specularBorderBrush = Brush.verticalGradient(0f to rim, 1f to rim),
+            topLipHighlightBrush = transparentBrush,
+            topLipRimBrush = transparentBrush,
+            ambientFallbackBrush = transparentBrush,
+            bleedAlpha = 0f,
+            backplateFill = onyxTheme.m3SurfaceContainer,
+            backplateBorderColor = rim,
+            pocketMouthShadowBrush = transparentBrush,
+            titleColor = onyxTheme.m3OnSurface,
+            subtitleColor = onyxTheme.m3OnSurfaceVariant,
+            cardRimHighlight = rim
+        )
+    }
+
     if (isPureGlass) {
         return if (isLight) {
             FrostedPocketThemeSpec(
@@ -1243,7 +1262,13 @@ internal fun FrostedPocketFolderCard(
                     }
                 }
         ) {
-            if (onyxTheme.isPureGlassActive) {
+            if (onyxTheme.isMaterialExpressive) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(if (isSelected) onyxTheme.m3SecondaryContainer else onyxTheme.m3SurfaceContainerHigh)
+                )
+            } else if (onyxTheme.isPureGlassActive) {
                 val isPureGlassTheme = onyxTheme.appUiTheme == AppUiTheme.PURE_GLASS
                 if (!onyxTheme.enableBackdropBlur) {
                     Box(
@@ -1274,7 +1299,7 @@ internal fun FrostedPocketFolderCard(
             }
 
             // Crisp luminous top-edge specular lip highlight
-            if (onyxTheme.enableFolderEffects && onyxTheme.enableBackdropBlur) {
+            if (!onyxTheme.isMaterialExpressive && onyxTheme.enableFolderEffects && onyxTheme.enableBackdropBlur) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopCenter)

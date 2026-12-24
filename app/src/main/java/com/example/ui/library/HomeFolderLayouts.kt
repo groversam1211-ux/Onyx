@@ -162,6 +162,22 @@ internal data class FolderDeckVisualSpec(
 )
 
 internal fun resolveFolderDeckVisualSpec(onyxTheme: OnyxThemeState): FolderDeckVisualSpec {
+    if (onyxTheme.isMaterialExpressive) {
+        val rim = onyxTheme.m3OutlineVariant.copy(alpha = 0.25f)
+        return FolderDeckVisualSpec(
+            frontBorderColor = rim,
+            frontBorderWidth = 0.75.dp,
+            backMidBorderColor = rim,
+            backFarBorderColor = rim,
+            ghostMidFillColor = onyxTheme.m3SurfaceContainerHigh,
+            ghostFarFillColor = onyxTheme.m3SurfaceContainerHighest,
+            ghostMidBorderColor = rim,
+            ghostFarBorderColor = rim,
+            ghostSpecularColor = Color.Transparent,
+            cardFallbackBg = onyxTheme.m3SurfaceContainer,
+            rimShadowElevation = 0.dp
+        )
+    }
     val accent = onyxTheme.accentColor
     return when {
         onyxTheme.isLightTheme -> FolderDeckVisualSpec(
@@ -256,15 +272,22 @@ private fun FolderGhostCardSurface(
         modifier = modifier
             .clip(shape)
             .background(fillColor)
-            .background(verticalSheenBrush)
-            .drawWithContent {
-                drawContent()
-                // Subtle luminous specular edge along the top rim (zero extra child Box)
-                drawRect(
-                    brush = topRimBrush,
-                    size = Size(size.width, 0.9.dp.toPx())
-                )
-            }
+            .then(
+                if (spec.ghostSpecularColor != Color.Transparent) {
+                    Modifier
+                        .background(verticalSheenBrush)
+                        .drawWithContent {
+                            drawContent()
+                            // Subtle luminous specular edge along the top rim (zero extra child Box)
+                            drawRect(
+                                brush = topRimBrush,
+                                size = Size(size.width, 0.9.dp.toPx())
+                            )
+                        }
+                } else {
+                    Modifier
+                }
+            )
             .border(borderWidth, borderColor, shape)
     )
 }
@@ -444,6 +467,7 @@ internal fun FolderSelectionCheckboxBadge(
     val bounceScale = rememberCheckboxToggleBounce(isSelected)
     val badgeSize = if (compact) 20.dp else 24.dp
     val iconSize = if (compact) 13.5.dp else 16.dp
+    val isM3E = onyxTheme.isMaterialExpressive
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
@@ -454,17 +478,33 @@ internal fun FolderSelectionCheckboxBadge(
                 scaleY = s
             }
             .clip(CircleShape)
-            .background(Color(0xC2090B10))
+            .background(
+                when {
+                    isM3E && isSelected -> onyxTheme.m3Primary
+                    isM3E -> onyxTheme.m3SurfaceContainerHigh.copy(alpha = 0.92f)
+                    else -> Color(0xC2090B10)
+                }
+            )
             .border(
-                width = 0.9.dp,
-                color = if (isSelected) onyxTheme.accentColor else Color.White.copy(alpha = 0.30f),
+                width = if (isM3E && isSelected) 0.dp else 0.9.dp,
+                color = when {
+                    isM3E && isSelected -> Color.Transparent
+                    isM3E -> onyxTheme.m3OutlineVariant.copy(alpha = 0.55f)
+                    isSelected -> onyxTheme.accentColor
+                    else -> Color.White.copy(alpha = 0.30f)
+                },
                 shape = CircleShape
             )
     ) {
         Icon(
             imageVector = if (isSelected) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank,
             contentDescription = "Select Folder",
-            tint = if (isSelected) onyxTheme.accentColor else Color.White,
+            tint = when {
+                isM3E && isSelected -> onyxTheme.m3OnPrimary
+                isM3E -> onyxTheme.m3OnSurfaceVariant
+                isSelected -> onyxTheme.accentColor
+                else -> Color.White
+            },
             modifier = Modifier.size(iconSize)
         )
     }
@@ -507,14 +547,27 @@ internal fun FolderOverlayStatusBadges(
         modifier = modifier
     ) {
         if (showNew) {
+            val isM3E = onyxTheme.isMaterialExpressive
             Box(
                 modifier = Modifier
                     .clip(pillShape)
-                    .background(if (onDarkMedia) Color(0xD410131B) else onyxTheme.badgeFillColor)
-                    .border(
-                        width = if (onDarkMedia) 0.75.dp else onyxTheme.badgeBorderWidth,
-                        color = if (onDarkMedia) Color.White.copy(alpha = 0.28f) else onyxTheme.badgeBorderColor,
-                        shape = pillShape
+                    .background(
+                        when {
+                            isM3E -> onyxTheme.m3PrimaryContainer
+                            onDarkMedia -> Color(0xD410131B)
+                            else -> onyxTheme.badgeFillColor
+                        }
+                    )
+                    .then(
+                        if (isM3E) {
+                            Modifier
+                        } else {
+                            Modifier.border(
+                                width = if (onDarkMedia) 0.75.dp else onyxTheme.badgeBorderWidth,
+                                color = if (onDarkMedia) Color.White.copy(alpha = 0.28f) else onyxTheme.badgeBorderColor,
+                                shape = pillShape
+                            )
+                        }
                     )
                     .padding(horizontal = hPadNew, vertical = vPad)
             ) {
@@ -527,11 +580,16 @@ internal fun FolderOverlayStatusBadges(
                         compact -> 8.sp
                         else -> 9.sp
                     },
-                    color = if (onDarkMedia) Color.White else TextPrimary
+                    color = when {
+                        isM3E -> onyxTheme.m3OnPrimaryContainer
+                        onDarkMedia -> Color.White
+                        else -> TextPrimary
+                    }
                 )
             }
         }
         if (showLast) {
+            val isM3E = onyxTheme.isMaterialExpressive
             val accentPillColor = if (onDarkMedia) {
                 if (onyxTheme.isLightTheme) Color(0xFFF5F7FA) else onyxTheme.accentColor
             } else {
@@ -542,19 +600,26 @@ internal fun FolderOverlayStatusBadges(
                     .clip(pillShape)
                     .background(
                         when {
+                            isM3E -> onyxTheme.m3TertiaryContainer
                             onDarkMedia -> Color(0xCC10131B)
                             onyxTheme.appThemePalette.isWireframe -> Color.Transparent
                             else -> onyxTheme.accentColor.copy(alpha = 0.20f)
                         }
                     )
-                    .border(
-                        width = if (!onDarkMedia && onyxTheme.appThemePalette.isWireframe) 1.1.dp else 0.8.dp,
-                        color = if (!onDarkMedia && onyxTheme.appThemePalette.isWireframe) {
-                            onyxTheme.badgeBorderColor
+                    .then(
+                        if (isM3E) {
+                            Modifier
                         } else {
-                            accentPillColor.copy(alpha = 0.88f)
-                        },
-                        shape = pillShape
+                            Modifier.border(
+                                width = if (!onDarkMedia && onyxTheme.appThemePalette.isWireframe) 1.1.dp else 0.8.dp,
+                                color = if (!onDarkMedia && onyxTheme.appThemePalette.isWireframe) {
+                                    onyxTheme.badgeBorderColor
+                                } else {
+                                    accentPillColor.copy(alpha = 0.88f)
+                                },
+                                shape = pillShape
+                            )
+                        }
                     )
                     .padding(horizontal = hPadLast, vertical = vPad)
             ) {
@@ -567,7 +632,7 @@ internal fun FolderOverlayStatusBadges(
                         compact -> 7.5.sp
                         else -> 8.5.sp
                     },
-                    color = accentPillColor
+                    color = if (isM3E) onyxTheme.m3OnTertiaryContainer else accentPillColor
                 )
             }
         }
@@ -650,7 +715,12 @@ fun OnyxGlassPocketFolderCard(
 
     val onyxTheme = LocalOnyxThemeState.current
     val haptic = LocalHapticFeedback.current
-    val spec = remember(onyxTheme.isLightTheme, onyxTheme.baseThemeMode, onyxTheme.accentColor) {
+    val spec = remember(
+        onyxTheme.isMaterialExpressive,
+        onyxTheme.isLightTheme,
+        onyxTheme.baseThemeMode,
+        onyxTheme.accentColor
+    ) {
         resolveFolderDeckVisualSpec(onyxTheme)
     }
     val previewVideos = folder.previewVideos
@@ -851,7 +921,16 @@ fun OnyxGlassPocketFolderCard(
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .then(
-                    if (onyxTheme.isPureGlassActive && pureRimBrush != null) {
+                    if (onyxTheme.isMaterialExpressive) {
+                        Modifier
+                            .clip(pocketLipShape)
+                            .background(if (isSelected) onyxTheme.m3SecondaryContainer else onyxTheme.m3SurfaceContainerHigh)
+                            .border(
+                                width = 0.75.dp,
+                                color = if (isSelected) Color.Transparent else onyxTheme.m3OutlineVariant.copy(alpha = 0.25f),
+                                shape = pocketLipShape
+                            )
+                    } else if (onyxTheme.isPureGlassActive && pureRimBrush != null) {
                         Modifier
                             .clip(pocketLipShape)
                             .border(
@@ -930,7 +1009,7 @@ fun OnyxGlassPocketFolderCard(
             }
 
             // Luminous top-edge specular lip highlight
-            if (onyxTheme.enableFolderEffects && onyxTheme.enableBackdropBlur) {
+            if (!onyxTheme.isMaterialExpressive && onyxTheme.enableFolderEffects && onyxTheme.enableBackdropBlur) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
@@ -956,7 +1035,12 @@ fun OnyxGlassPocketFolderCard(
                         Icon(
                             imageVector = Icons.Default.Folder,
                             contentDescription = null,
-                            tint = if (isSelected) onyxTheme.accentColor else TextSecondary,
+                            tint = when {
+                                onyxTheme.isMaterialExpressive && isSelected -> onyxTheme.m3OnSecondaryContainer
+                                onyxTheme.isMaterialExpressive -> onyxTheme.m3Primary
+                                isSelected -> onyxTheme.accentColor
+                                else -> TextSecondary
+                            },
                             modifier = Modifier.size(14.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
@@ -966,7 +1050,11 @@ fun OnyxGlassPocketFolderCard(
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = if (isThreeCol) 12.sp else 14.sp,
-                        color = TextPrimary,
+                        color = when {
+                            onyxTheme.isMaterialExpressive && isSelected -> onyxTheme.m3OnSecondaryContainer
+                            onyxTheme.isMaterialExpressive -> onyxTheme.m3OnSurface
+                            else -> TextPrimary
+                        },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
@@ -976,7 +1064,11 @@ fun OnyxGlassPocketFolderCard(
                         Icon(
                             imageVector = OnyxPinTopIcon,
                             contentDescription = "Pinned",
-                            tint = TextSecondary.copy(alpha = 0.78f),
+                            tint = if (onyxTheme.isMaterialExpressive) {
+                                (if (isSelected) onyxTheme.m3OnSecondaryContainer else onyxTheme.m3OnSurfaceVariant).copy(alpha = 0.85f)
+                            } else {
+                                TextSecondary.copy(alpha = 0.78f)
+                            },
                             modifier = Modifier.size(13.dp)
                         )
                     }
@@ -989,7 +1081,11 @@ fun OnyxGlassPocketFolderCard(
                     text = subtitleText.ifEmpty { "Folder" },
                     fontFamily = JetBrainsMonoFontFamily,
                     fontSize = if (isThreeCol) 9.5.sp else 11.sp,
-                    color = TextSecondary,
+                    color = when {
+                        onyxTheme.isMaterialExpressive && isSelected -> onyxTheme.m3OnSecondaryContainer.copy(alpha = 0.82f)
+                        onyxTheme.isMaterialExpressive -> onyxTheme.m3OnSurfaceVariant
+                        else -> TextSecondary
+                    },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth()
