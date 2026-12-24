@@ -808,6 +808,10 @@ enum class PlayerControlsTheme(
     PURE_GLASS(
         label = "Pure Glass",
         subtitle = "Translucent curved optical-glass discs with directional specular rims"
+    ),
+    MATERIAL_EXPRESSIVE(
+        label = "Material Expressive",
+        subtitle = "Tonal pills & shape-morphing controls"
     )
 }
 
@@ -846,6 +850,10 @@ enum class PlayerSliderTheme(
     LIQUID_CAPSULE(
         label = "Liquid Capsule",
         subtitle = "Knobless frosted-glass capsule that springs thicker while scrubbing"
+    ),
+    MATERIAL_EXPRESSIVE(
+        label = "Material Expressive",
+        subtitle = "Animated wavy track & pill handle"
     )
 }
 

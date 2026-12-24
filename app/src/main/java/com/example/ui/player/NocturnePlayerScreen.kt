@@ -3628,6 +3628,40 @@ fun NocturnePlayerScreen(
                         padlockContent()
                     }
                 }
+
+                PlayerControlsTheme.MATERIAL_EXPRESSIVE -> {
+                    // 9. Material Expressive: Solid dark tonal squircle lock medallion with tactile press spring
+                    val m3LockAccent = LocalOnyxThemeState.current.cinemaSafeAccent
+                    val m3 = remember(m3LockAccent) {
+                        resolveM3eCinemaTokens(m3LockAccent)
+                    }
+                    val unlockInteraction = remember { MutableInteractionSource() }
+                    val unlockPressed by unlockInteraction.collectIsPressedAsState()
+                    val unlockPressScale by animateFloatAsState(
+                        targetValue = if (unlockPressed) 0.93f else 1f,
+                        animationSpec = spring(dampingRatio = 0.68f, stiffness = 480f),
+                        label = "m3eUnlockScale"
+                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(52.dp)
+                            .graphicsLayer {
+                                scaleX = medallionScale.value * unlockPressScale
+                                scaleY = medallionScale.value * unlockPressScale
+                            }
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(m3.surfaceContainerHigh)
+                            .clickable(
+                                interactionSource = unlockInteraction,
+                                indication = null,
+                                onClick = handleUnlockClick
+                            )
+                            .testTag("unlock_padlock_button")
+                    ) {
+                        padlockContent()
+                    }
+                }
             }
         }
 
@@ -3809,12 +3843,13 @@ fun NocturnePlayerScreen(
                 ) {
                     // Permanently locked Back button (NO (-) badge in Customize Mode)
                     val isPureGlassControls = globalSettings.playerControlsTheme == PlayerControlsTheme.PURE_GLASS
+                    val isM3eControls = globalSettings.playerControlsTheme == PlayerControlsTheme.MATERIAL_EXPRESSIVE
                     val topBarGlow = onyxTheme.borderGlowIntensity.coerceIn(0f, 1f)
                     val topBarAccent = onyxTheme.cinemaSafeAccent
                     val backInteraction = remember { MutableInteractionSource() }
                     val backPressed by backInteraction.collectIsPressedAsState()
                     val backScale by animateFloatAsState(
-                        targetValue = if (isPureGlassControls && backPressed) 0.93f else 1f,
+                        targetValue = if ((isPureGlassControls || isM3eControls) && backPressed) 0.93f else 1f,
                         animationSpec = spring(dampingRatio = 0.68f, stiffness = 560f),
                         label = "pureGlassBackScale"
                     )
@@ -3855,6 +3890,19 @@ fun NocturnePlayerScreen(
                             }
                         }
                         Spacer(modifier = Modifier.width(8.dp)) // + 4.dp hitbox inset = 12.dp rim-to-title gap
+                    } else if (isM3eControls) {
+                        M3eTopBarIconButton(
+                            icon = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back",
+                            accentColor = topBarAccent,
+                            interactionSource = backInteraction,
+                            scale = backScale,
+                            iconSize = 20.dp,
+                            isLit = false,
+                            testTag = "player_back_button",
+                            onClick = handleExitPlayer
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
                     } else {
                         IconButton(
                             onClick = handleExitPlayer,
@@ -3973,7 +4021,7 @@ fun NocturnePlayerScreen(
                     val moreInteraction = remember { MutableInteractionSource() }
                     val morePressed by moreInteraction.collectIsPressedAsState()
                     val moreScale by animateFloatAsState(
-                        targetValue = if (isPureGlassControls && morePressed) 0.93f else 1f,
+                        targetValue = if ((isPureGlassControls || isM3eControls) && morePressed) 0.93f else 1f,
                         animationSpec = spring(dampingRatio = 0.68f, stiffness = 560f),
                         label = "pureGlassMoreScale"
                     )
@@ -4019,6 +4067,25 @@ fun NocturnePlayerScreen(
                                 )
                             }
                         }
+                    } else if (isM3eControls) {
+                        val isMoreLit = activeRightDrawer == ActiveRightDrawer.MORE_POWER_GRID
+                        M3eTopBarIconButton(
+                            icon = Icons.Default.MoreVert,
+                            contentDescription = "More Controls",
+                            accentColor = topBarAccent,
+                            interactionSource = moreInteraction,
+                            scale = moreScale,
+                            iconSize = 19.dp,
+                            isLit = isMoreLit,
+                            testTag = "player_more_button",
+                            onClick = {
+                                activeRightDrawer = if (isMoreLit) {
+                                    ActiveRightDrawer.NONE
+                                } else {
+                                    ActiveRightDrawer.MORE_POWER_GRID
+                                }
+                            }
+                        )
                     } else {
                         IconButton(
                             onClick = {
@@ -4391,113 +4458,20 @@ fun NocturnePlayerScreen(
                 }
 
                 // Floating A-B Repeat Controller Pill
-                AnimatedVisibility(visible = showAbControls || abPointAMs != null) {
-                    val isPointASet = abPointAMs != null
-                    val isPointBSet = abPointBMs != null
-                    val isAbPortrait = !isLandscape
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(if (isAbPortrait) 6.dp else 8.dp),
-                        modifier = Modifier
-                            .padding(top = 8.dp, start = 6.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (isAbPortrait) Color(0xFF0E0E0E).copy(alpha = 0.88f)
-                                else Color.Black.copy(alpha = 0.72f)
-                            )
-                            .border(
-                                1.dp,
-                                Color.White.copy(alpha = if (isAbPortrait) 0.14f else 0.16f),
-                                CircleShape
-                            )
-                            .padding(
-                                horizontal = if (isAbPortrait) 10.dp else 12.dp,
-                                vertical = if (isAbPortrait) 5.dp else 6.dp
-                            )
-                    ) {
-                        Text(
-                            text = "A-B Loop:",
-                            fontFamily = SpaceGroteskFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = if (isAbPortrait) 11.sp else 12.sp,
-                            color = Color.White.copy(alpha = 0.85f),
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(
-                                    if (isPointASet) Color.White else Color.White.copy(alpha = 0.10f)
-                                )
-                                .border(
-                                    width = 1.dp,
-                                    color = if (isPointASet) Color.White else Color.White.copy(alpha = 0.22f),
-                                    shape = CircleShape
-                                )
-                                .clickable { playerEngine.setAbPointA() }
-                                .padding(horizontal = if (isAbPortrait) 8.dp else 10.dp, vertical = 4.dp)
-                        ) {
-                            Text(
-                                text = abPointAMs?.let { "A: ${formatDuration(it)}" } ?: "Set A",
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontWeight = if (isPointASet) FontWeight.Bold else FontWeight.Medium,
-                                fontSize = if (isAbPortrait) 10.5.sp else 11.sp,
-                                color = if (isPointASet) Color.Black else Color.White,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(
-                                    if (isPointBSet) Color.White else Color.White.copy(alpha = 0.10f)
-                                )
-                                .border(
-                                    width = 1.dp,
-                                    color = if (isPointBSet) Color.White else Color.White.copy(alpha = 0.22f),
-                                    shape = CircleShape
-                                )
-                                .clickable { playerEngine.setAbPointB() }
-                                .padding(horizontal = if (isAbPortrait) 8.dp else 10.dp, vertical = 4.dp)
-                        ) {
-                            Text(
-                                text = abPointBMs?.let { "B: ${formatDuration(it)}" } ?: "Set B",
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontWeight = if (isPointBSet) FontWeight.Bold else FontWeight.Medium,
-                                fontSize = if (isAbPortrait) 10.5.sp else 11.sp,
-                                color = if (isPointBSet) Color.Black else Color.White,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.10f))
-                                .border(
-                                    width = 1.dp,
-                                    color = Color.White.copy(alpha = 0.22f),
-                                    shape = CircleShape
-                                )
-                                .clickable {
-                                    playerEngine.clearAbRepeat(showToast = true)
-                                    showAbControls = false
-                                }
-                                .padding(horizontal = if (isAbPortrait) 8.dp else 10.dp, vertical = 4.dp)
-                        ) {
-                            Text(
-                                text = "Clear",
-                                fontWeight = FontWeight.Medium,
-                                fontSize = if (isAbPortrait) 10.5.sp else 11.sp,
-                                color = Color.White,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
+                FloatingAbRepeatPill(
+                    visible = showAbControls || abPointAMs != null,
+                    abPointAMs = abPointAMs,
+                    abPointBMs = abPointBMs,
+                    isLandscape = isLandscape,
+                    isM3e = globalSettings.playerControlsTheme == PlayerControlsTheme.MATERIAL_EXPRESSIVE,
+                    accentColor = onyxTheme.cinemaSafeAccent,
+                    onSetPointA = { playerEngine.setAbPointA() },
+                    onSetPointB = { playerEngine.setAbPointB() },
+                    onClear = {
+                        playerEngine.clearAbRepeat(showToast = true)
+                        showAbControls = false
                     }
-                }
+                )
                 }
             }
         }
@@ -4644,10 +4618,13 @@ fun NocturnePlayerScreen(
                     calibrationOffsetMs = calibrationOffsetMs,
                     sliderTheme = globalSettings.playerSliderTheme,
                     isPlaying = displayedIsPlaying,
-                    playedTrackColor = if (globalSettings.playerControlsTheme == PlayerControlsTheme.DYNAMIC_ACCENT_GLOW) {
-                        onyxTheme.cinemaSafeAccent
-                    } else {
-                        Color.White.copy(alpha = 0.92f)
+                    playedTrackColor = when {
+                        globalSettings.playerControlsTheme == PlayerControlsTheme.MATERIAL_EXPRESSIVE ||
+                            globalSettings.playerSliderTheme == PlayerSliderTheme.MATERIAL_EXPRESSIVE ->
+                            resolveM3eCinemaTokens(onyxTheme.cinemaSafeAccent).primary
+                        globalSettings.playerControlsTheme == PlayerControlsTheme.DYNAMIC_ACCENT_GLOW ->
+                            onyxTheme.cinemaSafeAccent
+                        else -> Color.White.copy(alpha = 0.92f)
                     },
                     accentColor = onyxTheme.cinemaSafeAccent,
                     showRemainingTimeOnTimeline = displaySettings.showRemainingTimeOnTimeline,
@@ -7104,6 +7081,117 @@ private fun ThemedTransportCluster(
                 }
             }
         }
+
+        PlayerControlsTheme.MATERIAL_EXPRESSIVE -> {
+            // 9. Material Expressive: Solid dark tonal Prev/Next squircles + signature shape-morphing hero Play/Pause
+            val m3 = remember(accentColor) { resolveM3eCinemaTokens(accentColor) }
+            val heroCorner by animateDpAsState(
+                targetValue = if (isPlaying) 22.dp else centerSize / 2f,
+                animationSpec = spring(dampingRatio = 0.68f, stiffness = 480f),
+                label = "m3ePlayPauseCorner"
+            )
+            val prevInteraction = remember { MutableInteractionSource() }
+            val playInteraction = remember { MutableInteractionSource() }
+            val nextInteraction = remember { MutableInteractionSource() }
+            val prevPressed by prevInteraction.collectIsPressedAsState()
+            val playPressed by playInteraction.collectIsPressedAsState()
+            val nextPressed by nextInteraction.collectIsPressedAsState()
+            val prevScale by animateFloatAsState(
+                targetValue = if (prevPressed) 0.93f else 1f,
+                animationSpec = spring(dampingRatio = 0.68f, stiffness = 480f),
+                label = "m3ePrevScale"
+            )
+            val playScale by animateFloatAsState(
+                targetValue = if (playPressed) 0.93f else 1f,
+                animationSpec = spring(dampingRatio = 0.68f, stiffness = 480f),
+                label = "m3ePlayScale"
+            )
+            val nextScale by animateFloatAsState(
+                targetValue = if (nextPressed) 0.93f else 1f,
+                animationSpec = spring(dampingRatio = 0.68f, stiffness = 480f),
+                label = "m3eNextScale"
+            )
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(spacing),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(46.dp)
+                        .graphicsLayer {
+                            scaleX = prevScale
+                            scaleY = prevScale
+                        }
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(m3.surfaceContainerHigh)
+                        .clickable(
+                            interactionSource = prevInteraction,
+                            indication = null,
+                            onClick = onPrevious
+                        )
+                        .testTag("previous_video_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.SkipPrevious,
+                        contentDescription = "Previous Video",
+                        tint = m3.onSurface,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(centerSize)
+                        .graphicsLayer {
+                            scaleX = playScale
+                            scaleY = playScale
+                        }
+                        .clip(RoundedCornerShape(heroCorner))
+                        .background(m3.primaryContainer)
+                        .clickable(
+                            interactionSource = playInteraction,
+                            indication = null,
+                            onClick = onPlayPause
+                        )
+                        .testTag("play_pause_button")
+                ) {
+                    Icon(
+                        imageVector = playIcon,
+                        contentDescription = playContentDesc,
+                        tint = m3.onPrimaryContainer,
+                        modifier = Modifier.size(30.dp)
+                    )
+                }
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(46.dp)
+                        .graphicsLayer {
+                            scaleX = nextScale
+                            scaleY = nextScale
+                        }
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(m3.surfaceContainerHigh)
+                        .clickable(
+                            interactionSource = nextInteraction,
+                            indication = null,
+                            onClick = onNext
+                        )
+                        .testTag("next_video_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.SkipNext,
+                        contentDescription = "Next Video",
+                        tint = m3.onSurface,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+        }
     }
     }
 }
@@ -7165,8 +7253,11 @@ private fun OnyxCapsuleTimelineScrubber(
 
     // Smooth wave phase driven by withInfiniteAnimationFrameMillis ONLY when isPlaying && !isDragging
     var wavePhase by remember { mutableFloatStateOf(0f) }
-    val animateWave = isPlaying && !isDragging &&
-        (sliderTheme == PlayerSliderTheme.WAVY || sliderTheme == PlayerSliderTheme.SQUIGGLY)
+    val animateWave = isPlaying && !isDragging && (
+        sliderTheme == PlayerSliderTheme.WAVY ||
+            sliderTheme == PlayerSliderTheme.SQUIGGLY ||
+            sliderTheme == PlayerSliderTheme.MATERIAL_EXPRESSIVE
+        )
 
     LaunchedEffect(animateWave) {
         if (animateWave) {
@@ -7929,6 +8020,88 @@ private fun OnyxCapsuleTimelineScrubber(
                         style = Stroke(width = rimStroke)
                     )
                 }
+
+                PlayerSliderTheme.MATERIAL_EXPRESSIVE -> {
+                    // 9. Material Expressive: Animated wavy played track + gap + bold vertical pill handle + straight unplayed track with end-stop dot
+                    val trackH = 4.dp.toPx()
+                    val thumbW = 4.5.dp.toPx()
+                    val thumbH = if (isDragging) 21.dp.toPx() else 18.dp.toPx()
+                    val gapPx = 6.dp.toPx()
+                    val clampedThumbX = thumbX.coerceIn(thumbW / 2f, totalW - thumbW / 2f)
+
+                    // Unplayed straight track to the right of the thumb gap
+                    val unplayedStart = (clampedThumbX + gapPx).coerceAtMost(totalW)
+                    if (unplayedStart < totalW) {
+                        drawLine(
+                            color = Color.White.copy(alpha = 0.24f),
+                            start = Offset(unplayedStart, centerY),
+                            end = Offset(totalW, centerY),
+                            strokeWidth = trackH,
+                            cap = StrokeCap.Round
+                        )
+                        if (bufferedX > unplayedStart) {
+                            drawLine(
+                                color = bufferedColor,
+                                start = Offset(unplayedStart, centerY),
+                                end = Offset(bufferedX, centerY),
+                                strokeWidth = trackH,
+                                cap = StrokeCap.Round
+                            )
+                        }
+                        // Crisp Material 3 end-stop dot
+                        drawCircle(
+                            color = Color.White.copy(alpha = 0.55f),
+                            radius = trackH * 0.52f,
+                            center = Offset(totalW - trackH * 0.5f, centerY)
+                        )
+                    }
+
+                    // Played wavy track (straightens cleanly when paused or dragging)
+                    val playedEnd = (clampedThumbX - gapPx).coerceAtLeast(0f)
+                    if (playedEnd > 1f) {
+                        val amp = if (isPlaying && !isDragging) 3.dp.toPx() else 0f
+                        if (amp > 0.1f) {
+                            val wavelength = 26.dp.toPx()
+                            val freq = (2f * PI.toFloat()) / wavelength
+                            val step = 3.dp.toPx()
+                            reusableWavePath.reset()
+                            reusableWavePath.moveTo(0f, centerY + kotlin.math.sin(wavePhase) * amp)
+                            var x = step
+                            while (x < playedEnd) {
+                                reusableWavePath.lineTo(
+                                    x,
+                                    centerY + kotlin.math.sin(x * freq + wavePhase) * amp
+                                )
+                                x += step
+                            }
+                            reusableWavePath.lineTo(
+                                playedEnd,
+                                centerY + kotlin.math.sin(playedEnd * freq + wavePhase) * amp
+                            )
+                            drawPath(
+                                path = reusableWavePath,
+                                color = playedTrackColor,
+                                style = Stroke(width = trackH, cap = StrokeCap.Round)
+                            )
+                        } else {
+                            drawLine(
+                                color = playedTrackColor,
+                                start = Offset(0f, centerY),
+                                end = Offset(playedEnd, centerY),
+                                strokeWidth = trackH,
+                                cap = StrokeCap.Round
+                            )
+                        }
+                    }
+
+                    // Bold vertical rounded pill handle
+                    drawRoundRect(
+                        color = playedTrackColor,
+                        topLeft = Offset(clampedThumbX - thumbW / 2f, centerY - thumbH / 2f),
+                        size = Size(thumbW, thumbH),
+                        cornerRadius = CornerRadius(thumbW / 2f, thumbW / 2f)
+                    )
+                }
             }
 
             // Native MKV/MP4 Chapter Divider Ticks (drawn only when chapters are present, works across all 7 slider styles)
@@ -7989,18 +8162,25 @@ private fun resolveRibbonButtonSpec(
     userAccentColor: Color
 ): RibbonButtonSpec {
     val isRoundedRect = controlsTheme == PlayerControlsTheme.FROSTED_SQUIRCLE ||
-        controlsTheme == PlayerControlsTheme.SEGMENTED_PILL
+        controlsTheme == PlayerControlsTheme.SEGMENTED_PILL ||
+        controlsTheme == PlayerControlsTheme.MATERIAL_EXPRESSIVE
     val cornerRadius = when (controlsTheme) {
         PlayerControlsTheme.FROSTED_SQUIRCLE -> 13.dp
         PlayerControlsTheme.SEGMENTED_PILL -> 17.dp
+        PlayerControlsTheme.MATERIAL_EXPRESSIVE -> 16.dp
         else -> 20.dp
     }
     val width = if (controlsTheme == PlayerControlsTheme.SEGMENTED_PILL) 44.dp else 40.dp
     val height = if (controlsTheme == PlayerControlsTheme.SEGMENTED_PILL) 34.dp else 40.dp
+    val m3Ribbon = if (controlsTheme == PlayerControlsTheme.MATERIAL_EXPRESSIVE) {
+        remember(userAccentColor) { resolveM3eCinemaTokens(userAccentColor) }
+    } else {
+        null
+    }
 
     val isAbActiveVisual = isAbPendingA || isAbLoopActiveItem
     val coreFill = if (isAbActiveVisual && controlsTheme != PlayerControlsTheme.PURE_GLASS) {
-        Color.White
+        if (m3Ribbon != null) m3Ribbon.primaryContainer else Color.White
     } else when (controlsTheme) {
         PlayerControlsTheme.DEFAULT_ONYX_CLASSIC ->
             if (isLit) Color(0xFFF5F7FA) else Color(0xD912141A)
@@ -8018,9 +8198,12 @@ private fun resolveRibbonButtonSpec(
             if (isLit) Color(0xFFF5F7FA) else Color(0xD912141A)
         PlayerControlsTheme.PURE_GLASS ->
             Color.Transparent // Optical lens + illuminated frosted glass layers drawn directly inside drawPureGlassDisc
+        PlayerControlsTheme.MATERIAL_EXPRESSIVE ->
+            if (isLit) m3Ribbon!!.secondaryContainer else m3Ribbon!!.surfaceContainerHigh
     }
 
     val rimColor = when {
+        controlsTheme == PlayerControlsTheme.MATERIAL_EXPRESSIVE -> Color.Transparent
         isAbActiveVisual && controlsTheme != PlayerControlsTheme.PURE_GLASS -> Color.White.copy(alpha = 0.55f)
         else -> when (controlsTheme) {
             PlayerControlsTheme.DEFAULT_ONYX_CLASSIC ->
@@ -8039,11 +8222,13 @@ private fun resolveRibbonButtonSpec(
                 if (isLit) userAccentColor else userAccentColor.copy(alpha = 0.78f)
             PlayerControlsTheme.PURE_GLASS ->
                 if (isLit) Color.White.copy(alpha = 0.78f) else Color.White.copy(alpha = 0.52f)
+            PlayerControlsTheme.MATERIAL_EXPRESSIVE ->
+                Color.Transparent
         }
     }
 
     val iconTint = if (isAbActiveVisual && controlsTheme != PlayerControlsTheme.PURE_GLASS) {
-        Color.Black
+        if (m3Ribbon != null) m3Ribbon.onPrimaryContainer else Color.Black
     } else when (controlsTheme) {
         PlayerControlsTheme.MINIMAL_WIREFRAME ->
             if (isLit) Color(0xFF0A0C10) else Color.White
@@ -8051,11 +8236,15 @@ private fun resolveRibbonButtonSpec(
             if (isLit) Color(0xFF0B0B0F) else Color(0xFFF2F5FA)
         PlayerControlsTheme.PURE_GLASS ->
             Color.White
+        PlayerControlsTheme.MATERIAL_EXPRESSIVE ->
+            if (isLit) m3Ribbon!!.onSecondaryContainer else m3Ribbon!!.onSurface
         else ->
             if (isLit) Color(0xFF0A0C10) else Color(0xFFF2F5FA)
     }
 
-    val rimWidth = if (isAbActiveVisual && controlsTheme != PlayerControlsTheme.PURE_GLASS) {
+    val rimWidth = if (controlsTheme == PlayerControlsTheme.MATERIAL_EXPRESSIVE) {
+        0.dp
+    } else if (isAbActiveVisual && controlsTheme != PlayerControlsTheme.PURE_GLASS) {
         1.5.dp
     } else when (controlsTheme) {
         PlayerControlsTheme.DEFAULT_ONYX_CLASSIC -> if (isLit) 1.5.dp else 1.dp
@@ -8066,9 +8255,16 @@ private fun resolveRibbonButtonSpec(
         PlayerControlsTheme.TACTILE_MATTE -> if (isLit) 1.5.dp else 1.3.dp
         PlayerControlsTheme.DYNAMIC_ACCENT_GLOW -> if (isLit) 1.8.dp else 1.3.dp
         PlayerControlsTheme.PURE_GLASS -> if (isLit) 1.25.dp else 1.0.dp
+        PlayerControlsTheme.MATERIAL_EXPRESSIVE -> 0.dp
     }
 
-    val coreInset = if (isLit || isAbActiveVisual) rimWidth else 0.5.dp
+    val coreInset = if (controlsTheme == PlayerControlsTheme.MATERIAL_EXPRESSIVE) {
+        0.dp
+    } else if (isLit || isAbActiveVisual) {
+        rimWidth
+    } else {
+        0.5.dp
+    }
 
     return RibbonButtonSpec(
         width = width,
@@ -10103,6 +10299,15 @@ private fun resolvePlayerHudPillTokens(
             speedChevronTint = Color.White,
             textShadow = shadow
         )
+        PlayerControlsTheme.MATERIAL_EXPRESSIVE -> {
+            val m3 = resolveM3eCinemaTokens(accentColor)
+            PlayerHudPillVisualTokens(
+                textColor = m3.onSurface,
+                accentIconTint = m3.primary,
+                speedChevronTint = m3.primary,
+                textShadow = shadow
+            )
+        }
     }
 }
 
@@ -10453,6 +10658,14 @@ private fun ThemedPlayerHudPill(
                     shape = CircleShape
                 )
         }
+
+        PlayerControlsTheme.MATERIAL_EXPRESSIVE -> {
+            // 9. Material Expressive: Clean solid dark tonal capsule — zero blur, zero sheen, zero border
+            val m3 = remember(accentColor) { resolveM3eCinemaTokens(accentColor) }
+            Modifier
+                .clip(CircleShape)
+                .background(m3.surfaceContainerHigh)
+        }
     }
 
     Row(
@@ -10468,4 +10681,189 @@ private fun ThemedPlayerHudPill(
         content = { content(tokens) }
     )
 }
+
+@Composable
+private fun M3eTopBarIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    accentColor: Color,
+    interactionSource: MutableInteractionSource,
+    scale: Float,
+    iconSize: Dp,
+    isLit: Boolean,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    val m3 = remember(accentColor) { resolveM3eCinemaTokens(accentColor) }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(48.dp)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            )
+            .testTag(testTag)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(40.dp)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .clip(RoundedCornerShape(16.dp))
+                .background(if (isLit) m3.primaryContainer else m3.surfaceContainerHigh)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = if (isLit) m3.onPrimaryContainer else m3.onSurface,
+                modifier = Modifier.size(iconSize)
+            )
+        }
+    }
+}
+
+@Composable
+private fun FloatingAbRepeatPill(
+    visible: Boolean,
+    abPointAMs: Long?,
+    abPointBMs: Long?,
+    isLandscape: Boolean,
+    isM3e: Boolean,
+    accentColor: Color,
+    onSetPointA: () -> Unit,
+    onSetPointB: () -> Unit,
+    onClear: () -> Unit
+) {
+    AnimatedVisibility(visible = visible) {
+        val isPointASet = abPointAMs != null
+        val isPointBSet = abPointBMs != null
+        val isAbPortrait = !isLandscape
+        val m3Ab = remember(accentColor) { resolveM3eCinemaTokens(accentColor) }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(if (isAbPortrait) 6.dp else 8.dp),
+            modifier = Modifier
+                .padding(top = 8.dp, start = 6.dp)
+                .clip(CircleShape)
+                .background(
+                    when {
+                        isM3e -> m3Ab.surfaceContainerHigh
+                        isAbPortrait -> Color(0xFF0E0E0E).copy(alpha = 0.88f)
+                        else -> Color.Black.copy(alpha = 0.72f)
+                    }
+                )
+                .then(
+                    if (isM3e) {
+                        Modifier
+                    } else {
+                        Modifier.border(
+                            1.dp,
+                            Color.White.copy(alpha = if (isAbPortrait) 0.14f else 0.16f),
+                            CircleShape
+                        )
+                    }
+                )
+                .padding(
+                    horizontal = if (isAbPortrait) 10.dp else 12.dp,
+                    vertical = if (isAbPortrait) 5.dp else 6.dp
+                )
+        ) {
+            Text(
+                text = "A-B Loop:",
+                fontFamily = SpaceGroteskFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = if (isAbPortrait) 11.sp else 12.sp,
+                color = if (isM3e) m3Ab.onSurface else Color.White.copy(alpha = 0.85f),
+                maxLines = 1,
+                softWrap = false
+            )
+            AbPillActionChip(
+                text = abPointAMs?.let { "A: ${formatDuration(it)}" } ?: "Set A",
+                isSet = isPointASet,
+                isPortrait = isAbPortrait,
+                isM3e = isM3e,
+                m3 = m3Ab,
+                isClear = false,
+                onClick = onSetPointA
+            )
+            AbPillActionChip(
+                text = abPointBMs?.let { "B: ${formatDuration(it)}" } ?: "Set B",
+                isSet = isPointBSet,
+                isPortrait = isAbPortrait,
+                isM3e = isM3e,
+                m3 = m3Ab,
+                isClear = false,
+                onClick = onSetPointB
+            )
+            AbPillActionChip(
+                text = "Clear",
+                isSet = false,
+                isPortrait = isAbPortrait,
+                isM3e = isM3e,
+                m3 = m3Ab,
+                isClear = true,
+                onClick = onClear
+            )
+        }
+    }
+}
+
+@Composable
+private fun AbPillActionChip(
+    text: String,
+    isSet: Boolean,
+    isPortrait: Boolean,
+    isM3e: Boolean,
+    m3: M3eCinemaTokens,
+    isClear: Boolean,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(
+                when {
+                    isM3e && isSet -> m3.primaryContainer
+                    isM3e -> m3.surfaceContainerHighest
+                    isSet -> Color.White
+                    else -> Color.White.copy(alpha = 0.10f)
+                }
+            )
+            .then(
+                if (isM3e) {
+                    Modifier
+                } else {
+                    Modifier.border(
+                        width = 1.dp,
+                        color = if (isSet) Color.White else Color.White.copy(alpha = 0.22f),
+                        shape = CircleShape
+                    )
+                }
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = if (isPortrait) 8.dp else 10.dp, vertical = 4.dp)
+    ) {
+        Text(
+            text = text,
+            fontFamily = if (isClear) SpaceGroteskFontFamily else JetBrainsMonoFontFamily,
+            fontWeight = if (isSet) FontWeight.Bold else FontWeight.Medium,
+            fontSize = if (isPortrait) 10.5.sp else 11.sp,
+            color = when {
+                isM3e && isSet -> m3.onPrimaryContainer
+                isM3e && isClear -> m3.onSurfaceVariant
+                isM3e -> m3.onSurface
+                isSet -> Color.Black
+                else -> Color.White
+            },
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
 

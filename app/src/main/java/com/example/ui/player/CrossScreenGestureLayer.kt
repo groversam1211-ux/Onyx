@@ -1523,7 +1523,97 @@ private fun ThemedCenterPlayPauseOverlay(
                 )
             }
         }
+
+        PlayerControlsTheme.MATERIAL_EXPRESSIVE -> {
+            // 9. Material Expressive: Solid cinema-safe dark tonal squircle with primaryContainer core
+            val m3 = remember(accentColor) { resolveM3eCinemaTokens(accentColor) }
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(82.dp)
+                    .clip(RoundedCornerShape(26.dp))
+                    .background(m3.surfaceContainerHigh)
+                    .testTag("center_play_pause_feedback_circle")
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(58.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(m3.primaryContainer)
+                ) {
+                    Icon(
+                        imageVector = glyphIcon,
+                        contentDescription = glyphDescription,
+                        tint = m3.onPrimaryContainer,
+                        modifier = Modifier.size(34.dp)
+                    )
+                }
+            }
+        }
     }
+}
+
+internal data class M3eCinemaTokens(
+    val surfaceContainer: Color,
+    val surfaceContainerHigh: Color,
+    val surfaceContainerHighest: Color,
+    val primary: Color,
+    val onPrimary: Color,
+    val primaryContainer: Color,
+    val onPrimaryContainer: Color,
+    val secondaryContainer: Color,
+    val onSecondaryContainer: Color,
+    val onSurface: Color,
+    val onSurfaceVariant: Color,
+    val outlineVariant: Color
+)
+
+internal fun resolveM3eCinemaTokens(accentColor: Color): M3eCinemaTokens {
+    // Cinema-safe dark Material 3 tonal palette regardless of Light/Dark/AMOLED app mode.
+    val isNeutralAccent = kotlin.math.abs(accentColor.red - accentColor.green) +
+        kotlin.math.abs(accentColor.green - accentColor.blue) < 0.08f
+    val primary = if (isNeutralAccent) {
+        Color(0xFFB3C5FF)
+    } else {
+        androidx.compose.ui.graphics.lerp(accentColor, Color.White, 0.28f)
+    }
+    val onPrimary = if (
+        (0.299f * primary.red + 0.587f * primary.green + 0.114f * primary.blue) > 0.58f
+    ) {
+        Color(0xFF0E1B3A)
+    } else {
+        Color.White
+    }
+    val primaryContainer = if (isNeutralAccent) {
+        Color(0xFF2B438A)
+    } else {
+        androidx.compose.ui.graphics.lerp(accentColor, Color(0xFF0C0E14), 0.56f)
+    }
+    val onPrimaryContainer = if (isNeutralAccent) {
+        Color(0xFFDBE2FF)
+    } else {
+        androidx.compose.ui.graphics.lerp(accentColor, Color.White, 0.80f)
+    }
+    val secondaryContainer = if (isNeutralAccent) {
+        Color(0xFF343E56)
+    } else {
+        androidx.compose.ui.graphics.lerp(accentColor, Color(0xFF1A1E28), 0.70f)
+    }
+    return M3eCinemaTokens(
+        surfaceContainer = Color(0xEB181B22),
+        surfaceContainerHigh = Color(0xF0222630),
+        surfaceContainerHighest = Color(0xF52B303B),
+        primary = primary,
+        onPrimary = onPrimary,
+        primaryContainer = primaryContainer,
+        onPrimaryContainer = onPrimaryContainer,
+        secondaryContainer = secondaryContainer,
+        onSecondaryContainer = Color(0xFFE4E8F5),
+        onSurface = Color(0xFFECEEF6),
+        onSurfaceVariant = Color(0xFFC0C5D4),
+        outlineVariant = Color(0xFF444854)
+    )
 }
 
 internal data class HudFittedMeterGeometry(
@@ -1540,6 +1630,7 @@ internal fun defaultVerticalMeterHeightDp(theme: PlayerControlsTheme): Dp = when
     PlayerControlsTheme.TACTILE_MATTE -> 162.dp
     PlayerControlsTheme.DYNAMIC_ACCENT_GLOW -> 158.dp
     PlayerControlsTheme.PURE_GLASS -> 158.dp
+    PlayerControlsTheme.MATERIAL_EXPRESSIVE -> 160.dp
 }
 
 internal fun expandedVerticalMeterHeightDp(
@@ -2205,6 +2296,70 @@ private fun ThemedVerticalGestureMeter(
                 )
             }
         }
+
+        PlayerControlsTheme.MATERIAL_EXPRESSIVE -> {
+            // 9. Material Expressive: Solid dark tonal rounded capsule with bold filled track pill & icon badge
+            val m3 = remember(accentColor) { resolveM3eCinemaTokens(accentColor) }
+            val meterWidth = 44.dp + widthExtraDp
+            val cornerRadius = meterWidth / 2f
+            val meterFill = when {
+                isOverdrive -> NocturneAmber
+                fillFraction <= 0.001f -> m3.onSurfaceVariant.copy(alpha = 0.55f)
+                else -> m3.primary
+            }
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .width(meterWidth)
+                    .height(meterHeightDp)
+                    .clip(RoundedCornerShape(cornerRadius))
+                    .background(m3.surfaceContainerHigh)
+                    .padding(vertical = verticalPadDp, horizontal = 4.dp + hPadExtraDp)
+            ) {
+                Text(
+                    text = readoutText,
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = readoutFontSize,
+                    lineHeight = readoutLineHeight,
+                    maxLines = 1,
+                    softWrap = false,
+                    color = m3.onSurface
+                )
+                Spacer(modifier = Modifier.height(6.dp + gapExtraDp))
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .width(10.dp + trackExtraDp)
+                        .clip(CircleShape)
+                        .background(m3.outlineVariant.copy(alpha = 0.42f)),
+                    contentAlignment = Alignment.BottomCenter
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .fillMaxHeight(fillFraction)
+                            .clip(CircleShape)
+                            .background(meterFill)
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp + gapExtraDp))
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(24.dp + iconExtraDp)
+                        .clip(CircleShape)
+                        .background(m3.primaryContainer)
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = m3.onPrimaryContainer,
+                        modifier = Modifier.size(14.dp + iconExtraDp)
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -2608,6 +2763,29 @@ private fun ThemedDoubleTapSkipBadge(
                     label = label,
                     iconTint = Color.White,
                     textColor = Color(0xFFF7F9FC),
+                    iconSize = stackedIconSize,
+                    labelFontSize = stackedLabelSize,
+                    textShadow = legibleTextShadow
+                )
+            }
+        }
+
+        PlayerControlsTheme.MATERIAL_EXPRESSIVE -> {
+            // 9. Material Expressive: Solid dark tonal squircle with primaryContainer icon accent
+            val m3 = remember(accentColor) { resolveM3eCinemaTokens(accentColor) }
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(82.dp)
+                    .clip(RoundedCornerShape(26.dp))
+                    .background(m3.surfaceContainerHigh)
+                    .testTag(badgeTestTag)
+            ) {
+                DoubleTapSkipBadgeContent(
+                    icon = icon,
+                    label = label,
+                    iconTint = m3.primary,
+                    textColor = m3.onSurface,
                     iconSize = stackedIconSize,
                     labelFontSize = stackedLabelSize,
                     textShadow = legibleTextShadow

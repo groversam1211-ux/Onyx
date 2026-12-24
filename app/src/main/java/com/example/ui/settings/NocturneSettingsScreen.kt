@@ -2538,6 +2538,9 @@ private fun PlayerControlsThemePreviewCard(
                     shape = RoundedCornerShape(10.dp)
                 )
         ) {
+            val m3Preview = remember(previewAccent) {
+                com.example.ui.player.resolveM3eCinemaTokens(previewAccent)
+            }
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2767,6 +2770,45 @@ private fun PlayerControlsThemePreviewCard(
                                 cornerRadius = CornerRadius(3.dp.toPx())
                             )
                         }
+                        PlayerControlsTheme.MATERIAL_EXPRESSIVE -> {
+                            // Light preview: tonal squircle Prev/Next + bold rounded-squircle hero Play + tonal vertical meter
+                            drawRoundRect(
+                                color = Color(0xFFDEE2EC),
+                                topLeft = Offset(cx - 31.dp.toPx(), cy - 7.5.dp.toPx()),
+                                size = Size(15.dp.toPx(), 15.dp.toPx()),
+                                cornerRadius = CornerRadius(5.5.dp.toPx())
+                            )
+                            drawRoundRect(
+                                color = m3Preview.primary.copy(alpha = 0.24f),
+                                topLeft = Offset(cx - 11.5.dp.toPx(), cy - 11.5.dp.toPx()),
+                                size = Size(23.dp.toPx(), 23.dp.toPx()),
+                                cornerRadius = CornerRadius(8.dp.toPx())
+                            )
+                            drawRoundRect(
+                                color = m3Preview.primary,
+                                topLeft = Offset(cx - 3.5.dp.toPx(), cy - 3.5.dp.toPx()),
+                                size = Size(7.dp.toPx(), 7.dp.toPx()),
+                                cornerRadius = CornerRadius(2.5.dp.toPx())
+                            )
+                            drawRoundRect(
+                                color = Color(0xFFDEE2EC),
+                                topLeft = Offset(cx + 16.dp.toPx(), cy - 7.5.dp.toPx()),
+                                size = Size(15.dp.toPx(), 15.dp.toPx()),
+                                cornerRadius = CornerRadius(5.5.dp.toPx())
+                            )
+                            drawRoundRect(
+                                color = Color(0xFFDEE2EC),
+                                topLeft = Offset(meterX - 5.dp.toPx(), cy - 11.5.dp.toPx()),
+                                size = Size(10.dp.toPx(), 23.dp.toPx()),
+                                cornerRadius = CornerRadius(5.dp.toPx())
+                            )
+                            drawRoundRect(
+                                color = m3Preview.primary,
+                                topLeft = Offset(meterX - 2.5.dp.toPx(), cy - 1.dp.toPx()),
+                                size = Size(5.dp.toPx(), 10.dp.toPx()),
+                                cornerRadius = CornerRadius(2.5.dp.toPx())
+                            )
+                        }
                     }
                 } else {
                     when (style) {
@@ -2985,6 +3027,45 @@ private fun PlayerControlsThemePreviewCard(
                                 cornerRadius = CornerRadius(3.dp.toPx())
                             )
                         }
+                        PlayerControlsTheme.MATERIAL_EXPRESSIVE -> {
+                            // Cinema dark preview: tonal squircle Prev/Next + bold rounded-squircle primaryContainer hero + tonal meter pill
+                            drawRoundRect(
+                                color = m3Preview.surfaceContainerHigh,
+                                topLeft = Offset(cx - 31.dp.toPx(), cy - 7.5.dp.toPx()),
+                                size = Size(15.dp.toPx(), 15.dp.toPx()),
+                                cornerRadius = CornerRadius(5.5.dp.toPx())
+                            )
+                            drawRoundRect(
+                                color = m3Preview.primaryContainer,
+                                topLeft = Offset(cx - 11.5.dp.toPx(), cy - 11.5.dp.toPx()),
+                                size = Size(23.dp.toPx(), 23.dp.toPx()),
+                                cornerRadius = CornerRadius(8.dp.toPx())
+                            )
+                            drawRoundRect(
+                                color = m3Preview.onPrimaryContainer,
+                                topLeft = Offset(cx - 3.5.dp.toPx(), cy - 3.5.dp.toPx()),
+                                size = Size(7.dp.toPx(), 7.dp.toPx()),
+                                cornerRadius = CornerRadius(2.5.dp.toPx())
+                            )
+                            drawRoundRect(
+                                color = m3Preview.surfaceContainerHigh,
+                                topLeft = Offset(cx + 16.dp.toPx(), cy - 7.5.dp.toPx()),
+                                size = Size(15.dp.toPx(), 15.dp.toPx()),
+                                cornerRadius = CornerRadius(5.5.dp.toPx())
+                            )
+                            drawRoundRect(
+                                color = m3Preview.surfaceContainerHigh,
+                                topLeft = Offset(meterX - 5.dp.toPx(), cy - 11.5.dp.toPx()),
+                                size = Size(10.dp.toPx(), 23.dp.toPx()),
+                                cornerRadius = CornerRadius(5.dp.toPx())
+                            )
+                            drawRoundRect(
+                                color = m3Preview.primary,
+                                topLeft = Offset(meterX - 2.5.dp.toPx(), cy - 1.dp.toPx()),
+                                size = Size(5.dp.toPx(), 10.dp.toPx()),
+                                cornerRadius = CornerRadius(2.5.dp.toPx())
+                            )
+                        }
                     }
                 }
             }
@@ -3065,6 +3146,10 @@ private fun PlayerSliderThemePreviewCard(
                 )
                 .padding(horizontal = 10.dp)
         ) {
+            val m3SliderPreview = remember(previewAccent) {
+                com.example.ui.player.resolveM3eCinemaTokens(previewAccent)
+            }
+            val m3WavePreviewPath = remember { Path() }
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -3355,6 +3440,54 @@ private fun PlayerSliderThemePreviewCard(
                             size = Size(size.width, barH),
                             cornerRadius = r,
                             style = Stroke(width = 0.85.dp.toPx())
+                        )
+                    }
+
+                    PlayerSliderTheme.MATERIAL_EXPRESSIVE -> {
+                        val trackH = 3.6.dp.toPx()
+                        val gapPx = 5.5.dp.toPx()
+                        val handleW = 4.dp.toPx()
+                        val handleH = 16.dp.toPx()
+                        val waveEnd = (thumbX - gapPx).coerceAtLeast(0f)
+                        val waveColor = m3SliderPreview.primary
+                        if (waveEnd > 1f) {
+                            val amp = 2.6.dp.toPx()
+                            val waveLen = 19.dp.toPx()
+                            val freq = (2f * PI.toFloat()) / waveLen
+                            m3WavePreviewPath.reset()
+                            m3WavePreviewPath.moveTo(0f, centerY)
+                            var x = 2f
+                            while (x < waveEnd) {
+                                m3WavePreviewPath.lineTo(x, centerY + amp * sin(x * freq))
+                                x += 2f
+                            }
+                            m3WavePreviewPath.lineTo(waveEnd, centerY + amp * sin(waveEnd * freq))
+                            drawPath(
+                                path = m3WavePreviewPath,
+                                color = waveColor,
+                                style = Stroke(width = trackH, cap = StrokeCap.Round)
+                            )
+                        }
+                        val rightStart = (thumbX + gapPx).coerceAtMost(size.width)
+                        if (rightStart < size.width) {
+                            drawLine(
+                                color = unplayedColor,
+                                start = Offset(rightStart, centerY),
+                                end = Offset(size.width, centerY),
+                                strokeWidth = trackH,
+                                cap = StrokeCap.Round
+                            )
+                            drawCircle(
+                                color = if (isLight) Color(0xFF7B8599) else Color.White.copy(alpha = 0.55f),
+                                radius = trackH * 0.52f,
+                                center = Offset(size.width - trackH * 0.5f, centerY)
+                            )
+                        }
+                        drawRoundRect(
+                            color = waveColor,
+                            topLeft = Offset(thumbX - handleW / 2f, centerY - handleH / 2f),
+                            size = Size(handleW, handleH),
+                            cornerRadius = CornerRadius(handleW / 2f, handleW / 2f)
                         )
                     }
                 }

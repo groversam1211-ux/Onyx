@@ -353,9 +353,9 @@ class ExampleRobolectricTest {
         assertEquals(0.1f, com.example.ui.player.PLAYBACK_SPEED_PRESETS.first())
         assertEquals(5.0f, com.example.ui.player.PLAYBACK_SPEED_PRESETS.last())
 
-        // Verify 8x8 PlayerControlsTheme and PlayerSliderTheme persistence
-        assertEquals(8, com.example.model.PlayerControlsTheme.entries.size)
-        assertEquals(8, com.example.model.PlayerSliderTheme.entries.size)
+        // Verify 9x9 PlayerControlsTheme and PlayerSliderTheme persistence
+        assertEquals(9, com.example.model.PlayerControlsTheme.entries.size)
+        assertEquals(9, com.example.model.PlayerSliderTheme.entries.size)
         prefs.globalSettings = prefs.globalSettings.copy(
             playerControlsTheme = com.example.model.PlayerControlsTheme.PURE_GLASS,
             playerSliderTheme = com.example.model.PlayerSliderTheme.LIQUID_CAPSULE
