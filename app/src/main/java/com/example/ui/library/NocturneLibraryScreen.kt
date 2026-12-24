@@ -154,6 +154,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -3343,15 +3344,17 @@ private fun OnyxCleanHeaderBar(
                     modifier = Modifier
                         .size(38.dp)
                         .then(
-                            if (onyxTheme.isPureGlassActive) {
-                                Modifier.onyxGlassSurface(
+                            when {
+                                onyxTheme.isMaterialExpressive -> Modifier
+                                    .clip(CircleShape)
+                                    .background(onyxTheme.m3SecondaryContainer)
+                                onyxTheme.isPureGlassActive -> Modifier.onyxGlassSurface(
                                     shape = CircleShape,
                                     theme = onyxTheme,
                                     useLiveBackdropBlur = true,
                                     isElevated = true
                                 )
-                            } else {
-                                Modifier
+                                else -> Modifier
                                     .clip(CircleShape)
                                     .background(onyxTheme.glassElevatedColor)
                                     .border(onyxTheme.dockBorderWidth, onyxTheme.dockBorderColor, CircleShape)
@@ -3362,7 +3365,7 @@ private fun OnyxCleanHeaderBar(
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "Back",
-                        tint = TextPrimary,
+                        tint = if (onyxTheme.isMaterialExpressive) onyxTheme.m3OnSecondaryContainer else TextPrimary,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -3371,7 +3374,7 @@ private fun OnyxCleanHeaderBar(
 
             if (!showBackArrow && title.equals("Onyx", ignoreCase = true)) {
                 OnyxDuneWordmark(
-                    color = TextPrimary,
+                    color = if (onyxTheme.isMaterialExpressive) onyxTheme.m3OnSurface else TextPrimary,
                     capHeight = 20.dp,
                     modifier = Modifier.testTag("onyx_header_title")
                 )
@@ -3381,7 +3384,7 @@ private fun OnyxCleanHeaderBar(
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 28.sp,
-                    color = TextPrimary,
+                    color = if (onyxTheme.isMaterialExpressive) onyxTheme.m3Primary else TextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.testTag("onyx_header_title")
@@ -3393,6 +3396,12 @@ private fun OnyxCleanHeaderBar(
 
         // Top-Right Smoked Capsule: Context-aware leading action (Home: Sort & View, Settings/History: single circular 3-dots button)
         val isSingleOverflowButton = !showSearchAction && !showSortAndViewAction
+        val capsuleIconTint = if (onyxTheme.isMaterialExpressive) onyxTheme.m3OnSecondaryContainer else TextPrimary
+        val capsuleDividerColor = if (onyxTheme.isMaterialExpressive) {
+            onyxTheme.m3OnSecondaryContainer.copy(alpha = 0.18f)
+        } else {
+            onyxTheme.glassBorderColor
+        }
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
@@ -3400,7 +3409,7 @@ private fun OnyxCleanHeaderBar(
                     if (onyxTheme.isMaterialExpressive) {
                         Modifier
                             .clip(CircleShape)
-                            .background(onyxTheme.m3SurfaceContainerHigh)
+                            .background(onyxTheme.m3SecondaryContainer)
                     } else if (onyxTheme.isPureGlassActive) {
                         Modifier.onyxGlassSurface(
                             shape = CircleShape,
@@ -3431,7 +3440,7 @@ private fun OnyxCleanHeaderBar(
                     Icon(
                         imageVector = Icons.Rounded.Search,
                         contentDescription = "Search Settings",
-                        tint = TextPrimary,
+                        tint = capsuleIconTint,
                         modifier = Modifier.size(19.dp)
                     )
                 }
@@ -3440,7 +3449,7 @@ private fun OnyxCleanHeaderBar(
                     modifier = Modifier
                         .width(0.8.dp)
                         .height(18.dp)
-                        .background(onyxTheme.glassBorderColor)
+                        .background(capsuleDividerColor)
                 )
             } else if (showSortAndViewAction) {
                 if (promotedShortcut != null) {
@@ -3465,7 +3474,7 @@ private fun OnyxCleanHeaderBar(
                         Icon(
                             imageVector = promotedShortcut.navIcon(),
                             contentDescription = promotedShortcut.label,
-                            tint = TextPrimary,
+                            tint = capsuleIconTint,
                             modifier = Modifier.size(19.dp)
                         )
                     }
@@ -3475,7 +3484,7 @@ private fun OnyxCleanHeaderBar(
                         modifier = Modifier
                             .width(0.8.dp)
                             .height(18.dp)
-                            .background(onyxTheme.glassBorderColor)
+                            .background(capsuleDividerColor)
                     )
                 }
 
@@ -3489,7 +3498,7 @@ private fun OnyxCleanHeaderBar(
                     Icon(
                         imageVector = Icons.Default.Tune,
                         contentDescription = "Sort & View",
-                        tint = TextPrimary,
+                        tint = capsuleIconTint,
                         modifier = Modifier.size(19.dp)
                     )
                 }
@@ -3499,7 +3508,7 @@ private fun OnyxCleanHeaderBar(
                     modifier = Modifier
                         .width(0.8.dp)
                         .height(18.dp)
-                        .background(onyxTheme.glassBorderColor)
+                        .background(capsuleDividerColor)
                 )
             }
 
@@ -3513,7 +3522,7 @@ private fun OnyxCleanHeaderBar(
                 Icon(
                     imageVector = Icons.Default.MoreVert,
                     contentDescription = "More Options",
-                    tint = TextPrimary,
+                    tint = capsuleIconTint,
                     modifier = Modifier.size(19.dp)
                 )
             }
@@ -3726,7 +3735,7 @@ private fun OnyxFloatingResumeFab(
         Color(0x28FFFFFF)
     }
     val playIconTint = if (isM3E) {
-        onyxTheme.m3OnPrimaryContainer
+        onyxTheme.m3OnPrimary
     } else if (isLight) {
         Color(0xFF111318)
     } else {
@@ -3742,12 +3751,19 @@ private fun OnyxFloatingResumeFab(
             .graphicsLayer {
                 scaleX = effectivePressScale
                 scaleY = effectivePressScale
+                if (isM3E) {
+                    shape = fabShape
+                    shadowElevation = 6.dp.toPx()
+                    ambientShadowColor = if (isLight) Color(0xFF0F172A).copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.36f)
+                    spotShadowColor = if (isLight) Color(0xFF0F172A).copy(alpha = 0.20f) else Color.Black.copy(alpha = 0.44f)
+                    clip = false
+                }
             }
             .then(
                 when {
                     isM3E -> Modifier
                         .clip(fabShape)
-                        .background(onyxTheme.m3PrimaryContainer)
+                        .background(onyxTheme.m3Primary)
                     isBackdropGlass -> Modifier.onyxGlassSurface(
                         shape = CircleShape,
                         theme = onyxTheme,
@@ -3764,7 +3780,7 @@ private fun OnyxFloatingResumeFab(
                 indication = ripple(
                     bounded = true,
                     radius = 28.dp,
-                    color = if (isM3E) onyxTheme.m3OnPrimaryContainer else if (isLight) Color(0xFF111318) else Color.White
+                    color = if (isM3E) onyxTheme.m3OnPrimary else if (isLight) Color(0xFF111318) else Color.White
                 ),
                 onClick = {
                     if (isInteractable) {
@@ -3775,77 +3791,79 @@ private fun OnyxFloatingResumeFab(
             )
             .testTag("floating_resume_fab")
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val baseRadius = size.minDimension / 2f - 0.5.dp.toPx()
+        if (!isM3E) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val baseRadius = size.minDimension / 2f - 0.5.dp.toPx()
 
-            // 1. Theme-Tinted Obsidian / Light Disc Base + Crisp Outer Rim (for the 4 original styles;
-            //    backdrop glass styles render live frosted glass disc + specular rim via onyxGlassSurface above)
-            if (!isBackdropGlass && !isM3E) {
-                drawCircle(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(discTopColor, discBottomColor),
-                        startY = 0f,
-                        endY = size.height
-                    ),
-                    radius = baseRadius,
-                    center = center
+                // 1. Theme-Tinted Obsidian / Light Disc Base + Crisp Outer Rim (for the 4 original styles;
+                //    backdrop glass styles render live frosted glass disc + specular rim via onyxGlassSurface above)
+                if (!isBackdropGlass) {
+                    drawCircle(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(discTopColor, discBottomColor),
+                            startY = 0f,
+                            endY = size.height
+                        ),
+                        radius = baseRadius,
+                        center = center
+                    )
+                    drawCircle(
+                        color = rimColor,
+                        radius = baseRadius,
+                        center = center,
+                        style = Stroke(width = rimWidthDp.toPx())
+                    )
+                }
+
+                // 2. Properly Inset Ring Geometry (zero edge clipping or pixelation)
+                val strokeWidthPx = 2.2.dp.toPx()
+                val ringInset = strokeWidthPx / 2f + 2.2.dp.toPx()
+                val arcTopLeft = Offset(ringInset, ringInset)
+                val arcSize = Size(
+                    width = (size.width - ringInset * 2f).coerceAtLeast(1f),
+                    height = (size.height - ringInset * 2f).coerceAtLeast(1f)
                 )
-                drawCircle(
-                    color = rimColor,
-                    radius = baseRadius,
-                    center = center,
-                    style = Stroke(width = rimWidthDp.toPx())
-                )
-            }
 
-            // 2. Properly Inset Ring Geometry (zero edge clipping or pixelation)
-            val strokeWidthPx = 2.2.dp.toPx()
-            val ringInset = strokeWidthPx / 2f + 2.2.dp.toPx()
-            val arcTopLeft = Offset(ringInset, ringInset)
-            val arcSize = Size(
-                width = (size.width - ringInset * 2f).coerceAtLeast(1f),
-                height = (size.height - ringInset * 2f).coerceAtLeast(1f)
-            )
-
-            // 3. Unified Recessed 360° Background Track
-            drawArc(
-                color = trackColor,
-                startAngle = 0f,
-                sweepAngle = 360f,
-                useCenter = false,
-                topLeft = arcTopLeft,
-                size = arcSize,
-                style = Stroke(width = strokeWidthPx)
-            )
-
-            // 4. Razor-Sharp Progress Arc + Compact Micro-Sheen (contained well inside button bounds)
-            val drawProgress = animatedProgress.value.coerceIn(0f, 1f)
-            if (drawProgress > 0.005f) {
-                val sweep = 360f * drawProgress
+                // 3. Unified Recessed 360° Background Track
                 drawArc(
-                    color = progressSheenColor,
-                    startAngle = -90f,
-                    sweepAngle = sweep,
+                    color = trackColor,
+                    startAngle = 0f,
+                    sweepAngle = 360f,
                     useCenter = false,
                     topLeft = arcTopLeft,
                     size = arcSize,
-                    style = Stroke(
-                        width = strokeWidthPx + 2.2.dp.toPx(),
-                        cap = StrokeCap.Round
-                    )
+                    style = Stroke(width = strokeWidthPx)
                 )
-                drawArc(
-                    color = progressArcColor,
-                    startAngle = -90f,
-                    sweepAngle = sweep,
-                    useCenter = false,
-                    topLeft = arcTopLeft,
-                    size = arcSize,
-                    style = Stroke(
-                        width = strokeWidthPx,
-                        cap = StrokeCap.Round
+
+                // 4. Razor-Sharp Progress Arc + Compact Micro-Sheen (contained well inside button bounds)
+                val drawProgress = animatedProgress.value.coerceIn(0f, 1f)
+                if (drawProgress > 0.005f) {
+                    val sweep = 360f * drawProgress
+                    drawArc(
+                        color = progressSheenColor,
+                        startAngle = -90f,
+                        sweepAngle = sweep,
+                        useCenter = false,
+                        topLeft = arcTopLeft,
+                        size = arcSize,
+                        style = Stroke(
+                            width = strokeWidthPx + 2.2.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
                     )
-                )
+                    drawArc(
+                        color = progressArcColor,
+                        startAngle = -90f,
+                        sweepAngle = sweep,
+                        useCenter = false,
+                        topLeft = arcTopLeft,
+                        size = arcSize,
+                        style = Stroke(
+                            width = strokeWidthPx,
+                            cap = StrokeCap.Round
+                        )
+                    )
+                }
             }
         }
 
@@ -3911,7 +3929,7 @@ private fun OnyxFloatingSettingsSearchFab(
         label = "searchFabM3ePressScale"
     )
     val fabShape = if (isM3E) RoundedCornerShape(m3eCornerDp) else CircleShape
-    val iconTint = if (isM3E) onyxTheme.m3OnPrimaryContainer else if (isLight) Color(0xFF111318) else Color.White
+    val iconTint = if (isM3E) onyxTheme.m3OnPrimary else if (isLight) Color(0xFF111318) else Color.White
     val isBackdropGlass = !isM3E && onyxTheme.glassStyle.isBackdropGlass
 
     Box(
@@ -3924,9 +3942,14 @@ private fun OnyxFloatingSettingsSearchFab(
                         .graphicsLayer {
                             scaleX = m3ePressScale
                             scaleY = m3ePressScale
+                            shape = fabShape
+                            shadowElevation = 6.dp.toPx()
+                            ambientShadowColor = if (isLight) Color(0xFF0F172A).copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.36f)
+                            spotShadowColor = if (isLight) Color(0xFF0F172A).copy(alpha = 0.20f) else Color.Black.copy(alpha = 0.44f)
+                            clip = false
                         }
                         .clip(fabShape)
-                        .background(onyxTheme.m3PrimaryContainer)
+                        .background(onyxTheme.m3Primary)
                 } else if (isBackdropGlass) {
                     Modifier.onyxGlassSurface(
                         shape = CircleShape,
@@ -3945,7 +3968,7 @@ private fun OnyxFloatingSettingsSearchFab(
                 indication = ripple(
                     bounded = true,
                     radius = 28.dp,
-                    color = if (isM3E) onyxTheme.m3OnPrimaryContainer else if (isLight) Color(0xFF111318) else Color.White
+                    color = if (isM3E) onyxTheme.m3OnPrimary else if (isLight) Color(0xFF111318) else Color.White
                 ),
                 onClick = {
                     if (isInteractable) {
@@ -8527,32 +8550,61 @@ private fun OnyxHistoryTabContent(
         }
     }
 
+    val historyOnyxTheme = LocalOnyxThemeState.current
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.End,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp)
+                .padding(horizontal = if (historyOnyxTheme.isMaterialExpressive) 16.dp else 12.dp, vertical = if (historyOnyxTheme.isMaterialExpressive) 4.dp else 0.dp)
         ) {
-            TextButton(
-                onClick = onClearAllHistory,
-                modifier = Modifier.testTag("clear_all_history_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Default.DeleteSweep,
-                    contentDescription = null,
-                    tint = TextSecondary,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "Clear All History",
-                    fontFamily = SpaceGroteskFontFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 12.sp,
-                    color = TextSecondary
-                )
+            if (historyOnyxTheme.isMaterialExpressive) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(50))
+                        .background(historyOnyxTheme.m3TertiaryContainer)
+                        .clickable(onClick = onClearAllHistory)
+                        .padding(horizontal = 14.dp, vertical = 9.dp)
+                        .testTag("clear_all_history_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.DeleteSweep,
+                        contentDescription = null,
+                        tint = historyOnyxTheme.m3OnTertiaryContainer,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Clear All History",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.sp,
+                        color = historyOnyxTheme.m3OnTertiaryContainer
+                    )
+                }
+            } else {
+                TextButton(
+                    onClick = onClearAllHistory,
+                    modifier = Modifier.testTag("clear_all_history_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.DeleteSweep,
+                        contentDescription = null,
+                        tint = TextSecondary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Clear All History",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.sp,
+                        color = TextSecondary
+                    )
+                }
             }
         }
 

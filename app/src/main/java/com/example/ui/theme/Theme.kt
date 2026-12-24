@@ -158,221 +158,147 @@ fun resolveMaterialTonalTokens(
         null
     }
 
-    val baseTokens = if (dynamicScheme != null) {
-        val vibrantPrimary = if (isLight) {
-            clampColorHsv(dynamicScheme.primary, minSat = 0.42f, maxSat = 0.80f, minVal = 0.42f, maxVal = 0.72f)
-        } else {
-            clampColorHsv(dynamicScheme.primary, minSat = 0.28f, maxSat = 0.62f, minVal = 0.84f, maxVal = 0.98f)
-        }
-        val vibrantPrimaryContainer = if (isLight) {
-            lerp(dynamicScheme.primaryContainer, vibrantPrimary, 0.14f)
-        } else {
-            lerp(dynamicScheme.primaryContainer, vibrantPrimary, 0.12f)
-        }
-        val vibrantSecondaryContainer = if (isLight) {
-            lerp(dynamicScheme.secondaryContainer, vibrantPrimary, 0.12f)
-        } else {
-            lerp(dynamicScheme.secondaryContainer, vibrantPrimary, 0.10f)
-        }
-        if (isLight) {
-            val tintedCanvas = lerp(dynamicScheme.surfaceContainer, vibrantPrimary, 0.045f)
-            val tintedLow = lerp(dynamicScheme.surfaceContainerLow, vibrantPrimary, 0.03f)
-            val tintedContainer = lerp(dynamicScheme.surfaceContainer, vibrantPrimary, 0.055f)
-            val tintedHigh = lerp(dynamicScheme.surfaceContainerHigh, vibrantPrimary, 0.08f)
-            val tintedHighest = lerp(dynamicScheme.surfaceContainerHighest, vibrantPrimary, 0.10f)
-            MaterialTonalTokens(
-                m3Surface = tintedCanvas,
-                m3SurfaceContainerLowest = Color.White,
-                m3SurfaceContainerLow = tintedLow,
-                m3SurfaceContainer = tintedContainer,
-                m3SurfaceContainerHigh = tintedHigh,
-                m3SurfaceContainerHighest = tintedHighest,
-                m3Primary = vibrantPrimary,
-                m3OnPrimary = dynamicScheme.onPrimary,
-                m3PrimaryContainer = vibrantPrimaryContainer,
-                m3OnPrimaryContainer = dynamicScheme.onPrimaryContainer,
-                m3SecondaryContainer = vibrantSecondaryContainer,
-                m3OnSecondaryContainer = dynamicScheme.onSecondaryContainer,
-                m3TertiaryContainer = dynamicScheme.tertiaryContainer,
-                m3OnTertiaryContainer = dynamicScheme.onTertiaryContainer,
-                m3OnSurface = dynamicScheme.onSurface,
-                m3OnSurfaceVariant = dynamicScheme.onSurfaceVariant,
-                m3OutlineVariant = dynamicScheme.outlineVariant
-            )
-        } else if (isAmoled) {
-            MaterialTonalTokens(
-                m3Surface = Color.Black,
-                m3SurfaceContainerLowest = Color.Black,
-                m3SurfaceContainerLow = lerp(Color(0xFF141820), vibrantPrimary, 0.07f),
-                m3SurfaceContainer = lerp(Color(0xFF1C212B), vibrantPrimary, 0.09f),
-                m3SurfaceContainerHigh = lerp(Color(0xFF252C38), vibrantPrimary, 0.11f),
-                m3SurfaceContainerHighest = lerp(Color(0xFF303847), vibrantPrimary, 0.13f),
-                m3Primary = vibrantPrimary,
-                m3OnPrimary = dynamicScheme.onPrimary,
-                m3PrimaryContainer = vibrantPrimaryContainer,
-                m3OnPrimaryContainer = dynamicScheme.onPrimaryContainer,
-                m3SecondaryContainer = vibrantSecondaryContainer,
-                m3OnSecondaryContainer = dynamicScheme.onSecondaryContainer,
-                m3TertiaryContainer = dynamicScheme.tertiaryContainer,
-                m3OnTertiaryContainer = dynamicScheme.onTertiaryContainer,
-                m3OnSurface = dynamicScheme.onSurface,
-                m3OnSurfaceVariant = dynamicScheme.onSurfaceVariant,
-                m3OutlineVariant = dynamicScheme.outlineVariant
-            )
-        } else {
-            val darkCanvas = lerp(Color(0xFF0F1217), vibrantPrimary, 0.04f)
-            MaterialTonalTokens(
-                m3Surface = darkCanvas,
-                m3SurfaceContainerLowest = lerp(Color(0xFF0A0C10), vibrantPrimary, 0.03f),
-                m3SurfaceContainerLow = lerp(Color(0xFF151921), vibrantPrimary, 0.06f),
-                m3SurfaceContainer = lerp(Color(0xFF1B2028), vibrantPrimary, 0.08f),
-                m3SurfaceContainerHigh = lerp(Color(0xFF242B36), vibrantPrimary, 0.10f),
-                m3SurfaceContainerHighest = lerp(Color(0xFF2F3745), vibrantPrimary, 0.12f),
-                m3Primary = vibrantPrimary,
-                m3OnPrimary = dynamicScheme.onPrimary,
-                m3PrimaryContainer = vibrantPrimaryContainer,
-                m3OnPrimaryContainer = dynamicScheme.onPrimaryContainer,
-                m3SecondaryContainer = vibrantSecondaryContainer,
-                m3OnSecondaryContainer = dynamicScheme.onSecondaryContainer,
-                m3TertiaryContainer = dynamicScheme.tertiaryContainer,
-                m3OnTertiaryContainer = dynamicScheme.onTertiaryContainer,
-                m3OnSurface = dynamicScheme.onSurface,
-                m3OnSurfaceVariant = dynamicScheme.onSurfaceVariant,
-                m3OutlineVariant = dynamicScheme.outlineVariant
-            )
-        }
-    } else if (isLight) {
-        MaterialTonalTokens(
-            m3Surface = Color(0xFFECEFF8),
-            m3SurfaceContainerLowest = Color(0xFFFFFFFF),
-            m3SurfaceContainerLow = Color(0xFFF3F5FC),
-            m3SurfaceContainer = Color(0xFFE7EBF6),
-            m3SurfaceContainerHigh = Color(0xFFDDE3F2),
-            m3SurfaceContainerHighest = Color(0xFFD1D9EC),
-            m3Primary = Color(0xFF2F52B8),
-            m3OnPrimary = Color(0xFFFFFFFF),
-            m3PrimaryContainer = Color(0xFFD4E0FF),
-            m3OnPrimaryContainer = Color(0xFF081C5C),
-            m3SecondaryContainer = Color(0xFFD5DEF5),
-            m3OnSecondaryContainer = Color(0xFF142142),
-            m3TertiaryContainer = Color(0xFFF6D2F0),
-            m3OnTertiaryContainer = Color(0xFF3E1038),
-            m3OnSurface = Color(0xFF151821),
-            m3OnSurfaceVariant = Color(0xFF43495C),
-            m3OutlineVariant = Color(0xFFBFC6D8)
-        )
-    } else if (isAmoled) {
-        MaterialTonalTokens(
-            m3Surface = Color.Black,
-            m3SurfaceContainerLowest = Color.Black,
-            m3SurfaceContainerLow = Color(0xFF141820),
-            m3SurfaceContainer = Color(0xFF1C212B),
-            m3SurfaceContainerHigh = Color(0xFF252C38),
-            m3SurfaceContainerHighest = Color(0xFF303847),
-            m3Primary = Color(0xFFB7CAFF),
-            m3OnPrimary = Color(0xFF0C2566),
-            m3PrimaryContainer = Color(0xFF2B49A1),
-            m3OnPrimaryContainer = Color(0xFFE0E7FF),
-            m3SecondaryContainer = Color(0xFF34446B),
-            m3OnSecondaryContainer = Color(0xFFDFE6FC),
-            m3TertiaryContainer = Color(0xFF613B5E),
-            m3OnTertiaryContainer = Color(0xFFFFD8F9),
-            m3OnSurface = Color(0xFFEAECF5),
-            m3OnSurfaceVariant = Color(0xFFC2C8DA),
-            m3OutlineVariant = Color(0xFF464C5C)
-        )
-    } else {
-        MaterialTonalTokens(
-            m3Surface = Color(0xFF0F1217),
-            m3SurfaceContainerLowest = Color(0xFF0A0C10),
-            m3SurfaceContainerLow = Color(0xFF151921),
-            m3SurfaceContainer = Color(0xFF1B2028),
-            m3SurfaceContainerHigh = Color(0xFF242B36),
-            m3SurfaceContainerHighest = Color(0xFF2F3745),
-            m3Primary = Color(0xFFB7CAFF),
-            m3OnPrimary = Color(0xFF0C2566),
-            m3PrimaryContainer = Color(0xFF2B49A1),
-            m3OnPrimaryContainer = Color(0xFFE0E7FF),
-            m3SecondaryContainer = Color(0xFF34446B),
-            m3OnSecondaryContainer = Color(0xFFDFE6FC),
-            m3TertiaryContainer = Color(0xFF613B5E),
-            m3OnTertiaryContainer = Color(0xFFFFD8F9),
-            m3OnSurface = Color(0xFFEAECF5),
-            m3OnSurfaceVariant = Color(0xFFC2C8DA),
-            m3OutlineVariant = Color(0xFF464C5C)
+    if (hasCustomChromaticAccent) {
+        val accentHue = extractHueHsl(Color(accentOption.hexColor), fallbackHue = 222f)
+        return buildPerceptualM3eTokens(hueDeg = accentHue, mode = mode)
+    }
+
+    if (dynamicScheme != null) {
+        val dynamicHue = extractHueHsl(dynamicScheme.primary, fallbackHue = 222f)
+        val clamped = buildPerceptualM3eTokens(hueDeg = dynamicHue, mode = mode)
+        // Preserve Android 12+ wallpaper-derived neutral typography/outline roles while enforcing
+        // strict perceptual bounds on surfaces, primary, and containers (zero neon, zero muddy tint).
+        val safeOnPrimary = if (isLight) Color.White else clamped.m3OnPrimary
+        return clamped.copy(
+            m3OnPrimary = safeOnPrimary,
+            m3OnSurface = dynamicScheme.onSurface,
+            m3OnSurfaceVariant = dynamicScheme.onSurfaceVariant,
+            m3OutlineVariant = dynamicScheme.outlineVariant
         )
     }
 
-    if (!hasCustomChromaticAccent) {
-        return baseTokens
-    }
+    // Curated flagship Cobalt/Indigo tonal fallback for API 24–30 and headless tests.
+    return buildPerceptualM3eTokens(hueDeg = 222f, mode = mode)
+}
 
-    val chosen = Color(accentOption.hexColor)
-    // Harmonize raw accents (e.g., Neon Cyan, Amber, Emerald) into authentic M3 Expressive
-    // tonal spots: vibrant yet refined, zero harsh neon glare.
-    val harmonizedSeed = clampColorHsv(
-        color = chosen,
-        minSat = 0.42f,
-        maxSat = if (isLight) 0.72f else 0.58f,
-        minVal = if (isLight) 0.52f else 0.76f,
-        maxVal = if (isLight) 0.76f else 0.90f
-    )
+/**
+ * Pure Kotlin perceptual HSL tonal generator for Material 3 Expressive.
+ * Enforces strict lightness & saturation bounds so neither saturated wallpapers nor bright curated
+ * accents (e.g., Cyan Ice, Amber Gold, Emerald Mint) can ever leak raw neon or muddy tints.
+ */
+private fun buildPerceptualM3eTokens(
+    hueDeg: Float,
+    mode: AppBaseThemeMode
+): MaterialTonalTokens {
+    val h = normalizeHue(hueDeg)
+    val tertiaryHue = normalizeHue(h + 50f)
+    val isLight = mode == AppBaseThemeMode.LIGHT
+    val isAmoled = mode == AppBaseThemeMode.AMOLED
+
     return if (isLight) {
-        val tintedPrimary = clampColorHsv(
-            lerp(harmonizedSeed, Color(0xFF141824), 0.14f),
-            minSat = 0.46f,
-            maxSat = 0.76f,
-            minVal = 0.40f,
-            maxVal = 0.64f
-        )
-        val tintedPrimaryContainer = lerp(harmonizedSeed, Color(0xFFFFFFFF), 0.72f)
-        val tintedSecondaryContainer = lerp(harmonizedSeed, Color(0xFFEEF1F8), 0.76f)
-        val tintedTertiary = clampColorHsv(harmonizedSeed, minSat = 0.28f, maxSat = 0.54f, minVal = 0.66f, maxVal = 0.88f)
-        val tintedTertiaryContainer = lerp(tintedTertiary, Color(0xFFFFFFFF), 0.70f)
-        baseTokens.copy(
-            m3Surface = lerp(Color(0xFFECEFF6), harmonizedSeed, 0.065f),
-            m3SurfaceContainerLowest = Color.White,
-            m3SurfaceContainerLow = lerp(Color(0xFFF3F5FA), harmonizedSeed, 0.045f),
-            m3SurfaceContainer = lerp(Color(0xFFE7EBF3), harmonizedSeed, 0.075f),
-            m3SurfaceContainerHigh = lerp(Color(0xFFDCE2EE), harmonizedSeed, 0.105f),
-            m3SurfaceContainerHighest = lerp(Color(0xFFD0D8E8), harmonizedSeed, 0.13f),
-            m3Primary = tintedPrimary,
-            m3OnPrimary = contrastContentColor(tintedPrimary),
-            m3PrimaryContainer = tintedPrimaryContainer,
-            m3OnPrimaryContainer = lerp(harmonizedSeed, Color(0xFF0A0F18), 0.66f),
-            m3SecondaryContainer = tintedSecondaryContainer,
-            m3OnSecondaryContainer = lerp(harmonizedSeed, Color(0xFF121822), 0.60f),
-            m3TertiaryContainer = tintedTertiaryContainer,
-            m3OnTertiaryContainer = lerp(tintedTertiary, Color(0xFF14171F), 0.64f)
+        // Warm/bright hues (yellow, lime, cyan) need slightly deeper Light primary tone so pure white
+        // foreground ink maintains crisp contrast on FABs, badges, and top screen titles.
+        val needsDeeperPrimary = h in 38f..195f
+        val primaryLightness = if (needsDeeperPrimary) 0.34f else 0.39f
+        val primarySat = if (needsDeeperPrimary) 0.62f else 0.58f
+        MaterialTonalTokens(
+            // Tone 97 airy canvas — bright & crisp, zero muddy grey-mint
+            m3Surface = colorFromHsl(h, 0.11f, 0.966f),
+            // Pure white elevated cards, Settings segments, rows & Folio front sleeves
+            m3SurfaceContainerLowest = Color(0xFFFFFFFF),
+            // Soft Tone 95 secondary wells & backwalls
+            m3SurfaceContainerLow = colorFromHsl(h, 0.10f, 0.950f),
+            m3SurfaceContainer = colorFromHsl(h, 0.11f, 0.942f),
+            // Bright airy Tone 96 floating bottom dock & elevated sheets
+            m3SurfaceContainerHigh = colorFromHsl(h, 0.12f, 0.958f),
+            m3SurfaceContainerHighest = colorFromHsl(h, 0.13f, 0.918f),
+            // Deep refined Tone 38–42 primary + pure white ink
+            m3Primary = colorFromHsl(h, primarySat, primaryLightness),
+            m3OnPrimary = Color(0xFFFFFFFF),
+            // Calm Tone 90 pastel container + deep Tone 16–20 ink (NEVER neon)
+            m3PrimaryContainer = colorFromHsl(h, 0.42f, 0.895f),
+            m3OnPrimaryContainer = colorFromHsl(h, 0.58f, 0.17f),
+            // Calm Tone 91 secondary container for active dock pill & chips
+            m3SecondaryContainer = colorFromHsl(h, 0.28f, 0.908f),
+            m3OnSecondaryContainer = colorFromHsl(h, 0.40f, 0.19f),
+            // +50° hue-shifted Tone 90 tertiary container for LAST badge & Clear History pill
+            m3TertiaryContainer = colorFromHsl(tertiaryHue, 0.38f, 0.902f),
+            m3OnTertiaryContainer = colorFromHsl(tertiaryHue, 0.50f, 0.18f),
+            m3OnSurface = colorFromHsl(h, 0.12f, 0.11f),
+            m3OnSurfaceVariant = colorFromHsl(h, 0.12f, 0.34f),
+            m3OutlineVariant = colorFromHsl(h, 0.12f, 0.78f)
         )
     } else {
-        val tintedPrimary = clampColorHsv(
-            lerp(harmonizedSeed, Color.White, 0.28f),
-            minSat = 0.28f,
-            maxSat = 0.54f,
-            minVal = 0.84f,
-            maxVal = 0.96f
-        )
-        val tintedPrimaryContainer = lerp(harmonizedSeed, Color(0xFF0E131D), 0.48f)
-        val tintedSecondaryContainer = lerp(harmonizedSeed, Color(0xFF1C2330), 0.62f)
-        val tintedTertiaryContainer = lerp(harmonizedSeed, Color(0xFF281D30), 0.54f)
-        baseTokens.copy(
-            m3Surface = if (isAmoled) Color.Black else lerp(Color(0xFF0F1217), harmonizedSeed, 0.055f),
-            m3SurfaceContainerLowest = if (isAmoled) Color.Black else lerp(Color(0xFF0A0C10), harmonizedSeed, 0.04f),
-            m3SurfaceContainerLow = lerp(if (isAmoled) Color(0xFF141820) else Color(0xFF151921), harmonizedSeed, 0.08f),
-            m3SurfaceContainer = lerp(if (isAmoled) Color(0xFF1C212B) else Color(0xFF1B2028), harmonizedSeed, 0.105f),
-            m3SurfaceContainerHigh = lerp(if (isAmoled) Color(0xFF252C38) else Color(0xFF242B36), harmonizedSeed, 0.13f),
-            m3SurfaceContainerHighest = lerp(if (isAmoled) Color(0xFF303847) else Color(0xFF2F3745), harmonizedSeed, 0.155f),
-            m3Primary = tintedPrimary,
-            m3OnPrimary = contrastContentColor(tintedPrimary),
-            m3PrimaryContainer = tintedPrimaryContainer,
-            m3OnPrimaryContainer = lerp(harmonizedSeed, Color.White, 0.78f),
-            m3SecondaryContainer = tintedSecondaryContainer,
-            m3OnSecondaryContainer = lerp(harmonizedSeed, Color.White, 0.82f),
-            m3TertiaryContainer = tintedTertiaryContainer,
-            m3OnTertiaryContainer = lerp(harmonizedSeed, Color.White, 0.80f)
+        MaterialTonalTokens(
+            // Pure OLED black in AMOLED; rich low-chroma charcoal (L≈0.068) in Dark
+            m3Surface = if (isAmoled) Color.Black else colorFromHsl(h, 0.12f, 0.068f),
+            m3SurfaceContainerLowest = if (isAmoled) Color.Black else colorFromHsl(h, 0.10f, 0.048f),
+            // Clearly stepped card surfaces (Low L≈0.10, Container L≈0.132, High L≈0.168)
+            m3SurfaceContainerLow = colorFromHsl(h, 0.14f, 0.100f),
+            m3SurfaceContainer = colorFromHsl(h, 0.15f, 0.132f),
+            m3SurfaceContainerHigh = colorFromHsl(h, 0.16f, 0.168f),
+            m3SurfaceContainerHighest = colorFromHsl(h, 0.16f, 0.212f),
+            // Tone 80 refined primary + Tone 14 ink
+            m3Primary = colorFromHsl(h, 0.56f, 0.79f),
+            m3OnPrimary = colorFromHsl(h, 0.60f, 0.14f),
+            // Tone 28–30 deep saturated container + Tone 91 ink
+            m3PrimaryContainer = colorFromHsl(h, 0.44f, 0.275f),
+            m3OnPrimaryContainer = colorFromHsl(h, 0.42f, 0.91f),
+            // Calm Tone 26 secondary container for active dock pill & chips
+            m3SecondaryContainer = colorFromHsl(h, 0.28f, 0.260f),
+            m3OnSecondaryContainer = colorFromHsl(h, 0.28f, 0.90f),
+            // +50° hue-shifted Tone 28 tertiary container
+            m3TertiaryContainer = colorFromHsl(tertiaryHue, 0.38f, 0.280f),
+            m3OnTertiaryContainer = colorFromHsl(tertiaryHue, 0.38f, 0.91f),
+            m3OnSurface = colorFromHsl(h, 0.10f, 0.92f),
+            m3OnSurfaceVariant = colorFromHsl(h, 0.12f, 0.76f),
+            m3OutlineVariant = colorFromHsl(h, 0.12f, 0.32f)
         )
     }
+}
+
+private fun normalizeHue(hueDeg: Float): Float {
+    val mod = hueDeg % 360f
+    return if (mod < 0f) mod + 360f else mod
+}
+
+private fun extractHueHsl(color: Color, fallbackHue: Float = 222f): Float {
+    val r = color.red.coerceIn(0f, 1f)
+    val g = color.green.coerceIn(0f, 1f)
+    val b = color.blue.coerceIn(0f, 1f)
+    val maxC = maxOf(r, g, b)
+    val minC = minOf(r, g, b)
+    val delta = maxC - minC
+    if (delta < 0.01f) return fallbackHue
+    val rawHue = when (maxC) {
+        r -> 60f * (((g - b) / delta) % 6f)
+        g -> 60f * (((b - r) / delta) + 2f)
+        else -> 60f * (((r - g) / delta) + 4f)
+    }
+    return normalizeHue(rawHue)
+}
+
+private fun colorFromHsl(hueDeg: Float, saturation: Float, lightness: Float): Color {
+    val h = normalizeHue(hueDeg)
+    val s = saturation.coerceIn(0f, 1f)
+    val l = lightness.coerceIn(0f, 1f)
+    val c = (1f - kotlin.math.abs(2f * l - 1f)) * s
+    val x = c * (1f - kotlin.math.abs((h / 60f) % 2f - 1f))
+    val m = l - c / 2f
+    val (r1, g1, b1) = when {
+        h < 60f -> Triple(c, x, 0f)
+        h < 120f -> Triple(x, c, 0f)
+        h < 180f -> Triple(0f, c, x)
+        h < 240f -> Triple(0f, x, c)
+        h < 300f -> Triple(x, 0f, c)
+        else -> Triple(c, 0f, x)
+    }
+    return Color(
+        red = (r1 + m).coerceIn(0f, 1f),
+        green = (g1 + m).coerceIn(0f, 1f),
+        blue = (b1 + m).coerceIn(0f, 1f),
+        alpha = 1f
+    )
 }
 
 /**
@@ -466,12 +392,12 @@ fun resolveAppThemePalette(
             },
             surfaceBorder = Color.Transparent,
             borderWidthDp = 0f,
-            dockBorderColor = if (isLight || isAmoled) m3.m3OutlineVariant.copy(alpha = if (isLight) 0.36f else 0.28f) else Color.Transparent,
-            dockBorderWidthDp = if (isLight || isAmoled) 0.75f else 0f,
+            dockBorderColor = if (isAmoled) m3.m3OutlineVariant.copy(alpha = 0.20f) else Color.Transparent,
+            dockBorderWidthDp = if (isAmoled) 1.0f else 0f,
             badgeFill = m3.m3SecondaryContainer,
             badgeBorder = Color.Transparent,
             badgeBorderWidthDp = 0f,
-            dockActivePill = if (isLight) m3.m3PrimaryContainer else lerp(m3.m3SecondaryContainer, m3.m3PrimaryContainer, 0.35f),
+            dockActivePill = m3.m3SecondaryContainer,
             dockActivePillBorder = Color.Transparent,
             primaryText = m3.m3OnSurface,
             secondaryText = m3.m3OnSurfaceVariant,
@@ -1679,7 +1605,7 @@ fun computeOnyxThemeState(
     }
 
     val dockBorderWidth = when {
-        isM3TonalSurface -> if (isLight || baseMode == AppBaseThemeMode.AMOLED) 0.75.dp else 0.dp
+        isM3TonalSurface -> if (baseMode == AppBaseThemeMode.AMOLED) 1.0.dp else 0.dp
         isPureGlassTheme -> (1.10f + glow * 0.25f).dp
         isPureGlass -> (1.0f + extraGlowFactor * 0.24f).dp
         settings.hudGlassStyle == HudGlassStyle.SUSPENDED_LIQUID_GLASS -> (0.85f + extraGlowFactor * 0.20f).dp
@@ -1689,8 +1615,8 @@ fun computeOnyxThemeState(
     }
 
     val dockBorderColor = if (isM3TonalSurface) {
-        if (isLight || baseMode == AppBaseThemeMode.AMOLED) {
-            m3Tokens.m3OutlineVariant.copy(alpha = if (isLight) 0.36f else 0.28f)
+        if (baseMode == AppBaseThemeMode.AMOLED) {
+            m3Tokens.m3OutlineVariant.copy(alpha = 0.20f)
         } else {
             Color.Transparent
         }
@@ -1704,7 +1630,7 @@ fun computeOnyxThemeState(
     }
 
     val resolvedActiveTabPillColor = when {
-        isM3Expressive -> if (isLight) m3Tokens.m3PrimaryContainer else lerp(m3Tokens.m3SecondaryContainer, m3Tokens.m3PrimaryContainer, 0.35f)
+        isM3Expressive -> m3Tokens.m3SecondaryContainer
         isPureGlassTheme -> when (settings.hudGlassStyle) {
             HudGlassStyle.PURE_GLASS, HudGlassStyle.CRYSTAL_CLEAR_GLASS ->
                 if (isLight) Color.White.copy(alpha = 0.48f) else Color.White.copy(alpha = 0.14f)

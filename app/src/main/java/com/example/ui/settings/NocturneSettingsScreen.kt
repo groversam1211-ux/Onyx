@@ -476,7 +476,7 @@ fun NocturneSettingsScreen(
                     .clip(CircleShape)
                     .background(
                         if (onyxTheme.isMaterialExpressive) {
-                            onyxTheme.m3SurfaceContainerHigh
+                            onyxTheme.m3SecondaryContainer
                         } else {
                             onyxTheme.glassElevatedColor
                         }
@@ -493,7 +493,7 @@ fun NocturneSettingsScreen(
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = "Back",
-                    tint = if (onyxTheme.isMaterialExpressive) onyxTheme.m3OnSurface else TextPrimary,
+                    tint = if (onyxTheme.isMaterialExpressive) onyxTheme.m3OnSecondaryContainer else TextPrimary,
                     modifier = Modifier.size(if (onyxTheme.isMaterialExpressive) 20.dp else 18.dp)
                 )
             }
@@ -504,7 +504,7 @@ fun NocturneSettingsScreen(
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = if (onyxTheme.isMaterialExpressive) 24.sp else 22.sp,
-                    color = if (onyxTheme.isMaterialExpressive) onyxTheme.m3OnSurface else TextPrimary
+                    color = if (onyxTheme.isMaterialExpressive) onyxTheme.m3Primary else TextPrimary
                 )
                 val resolvedSubtitle = if (
                     category == SettingsCategory.NAVIGATION_BAR &&
@@ -529,8 +529,14 @@ fun NocturneSettingsScreen(
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                     modifier = Modifier
                         .clip(CircleShape)
-                        .background(onyxTheme.glassSurfaceColor)
-                        .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, CircleShape)
+                        .background(
+                            if (onyxTheme.isMaterialExpressive) onyxTheme.m3SecondaryContainer
+                            else onyxTheme.glassSurfaceColor
+                        )
+                        .then(
+                            if (onyxTheme.isMaterialExpressive) Modifier
+                            else Modifier.border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, CircleShape)
+                        )
                         .clickable {
                             viewModel.updateGestureConfig {
                                 it.copy(
@@ -551,7 +557,7 @@ fun NocturneSettingsScreen(
                     Icon(
                         imageVector = Icons.Default.RestartAlt,
                         contentDescription = "Reset Gesture Sensitivity",
-                        tint = TextPrimary,
+                        tint = if (onyxTheme.isMaterialExpressive) onyxTheme.m3OnSecondaryContainer else TextPrimary,
                         modifier = Modifier.size(15.dp)
                     )
                     Text(
@@ -559,7 +565,7 @@ fun NocturneSettingsScreen(
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 12.sp,
-                        color = TextPrimary
+                        color = if (onyxTheme.isMaterialExpressive) onyxTheme.m3OnSecondaryContainer else TextPrimary
                     )
                 }
             }
@@ -10729,10 +10735,10 @@ fun OnyxSettingsSearchOverlay(
                                     ) {
                                         Text(
                                             text = "RECENT SEARCHES",
-                                            fontFamily = JetBrainsMonoFontFamily,
-                                            fontWeight = FontWeight.Bold,
+                                            fontFamily = if (onyxTheme.isMaterialExpressive) SpaceGroteskFontFamily else JetBrainsMonoFontFamily,
+                                            fontWeight = if (onyxTheme.isMaterialExpressive) FontWeight.SemiBold else FontWeight.Bold,
                                             fontSize = 11.sp,
-                                            color = accentColor
+                                            color = if (onyxTheme.isMaterialExpressive) onyxTheme.m3Primary else accentColor
                                         )
                                         Text(
                                             text = "Clear",
@@ -10875,8 +10881,14 @@ fun OnyxSettingsSearchOverlay(
                             Box(
                                 modifier = Modifier
                                     .clip(CircleShape)
-                                    .background(accentColor.copy(alpha = 0.16f))
-                                    .border(1.dp, accentColor.copy(alpha = 0.45f), CircleShape)
+                                    .background(
+                                        if (onyxTheme.isMaterialExpressive) onyxTheme.m3SecondaryContainer
+                                        else accentColor.copy(alpha = 0.16f)
+                                    )
+                                    .then(
+                                        if (onyxTheme.isMaterialExpressive) Modifier
+                                        else Modifier.border(1.dp, accentColor.copy(alpha = 0.45f), CircleShape)
+                                    )
                                     .clickable { query = "" }
                                     .padding(horizontal = 16.dp, vertical = 8.dp)
                             ) {
@@ -10885,7 +10897,7 @@ fun OnyxSettingsSearchOverlay(
                                     fontFamily = SpaceGroteskFontFamily,
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 12.5.sp,
-                                    color = accentColor
+                                    color = if (onyxTheme.isMaterialExpressive) onyxTheme.m3OnSecondaryContainer else accentColor
                                 )
                             }
                         }
@@ -10964,7 +10976,7 @@ fun OnyxSettingsSearchOverlay(
                                         fontFamily = InterFontFamily,
                                         fontWeight = FontWeight.Medium,
                                         fontSize = 11.sp,
-                                        color = accentColor,
+                                        color = if (onyxTheme.isMaterialExpressive) onyxTheme.m3Primary else accentColor,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )

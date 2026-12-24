@@ -227,10 +227,10 @@ fun OnyxBottomNavigationPill(
                     }
                 } else if (isM3Expressive && onyxTheme.isLightTheme && !isPreview) {
                     Modifier.graphicsLayer {
-                        shadowElevation = 10.dp.toPx()
+                        shadowElevation = 8.dp.toPx()
                         shape = navBarShape
-                        ambientShadowColor = Color(0xFF0F172A).copy(alpha = 0.14f)
-                        spotShadowColor = Color(0xFF0F172A).copy(alpha = 0.18f)
+                        ambientShadowColor = Color(0xFF0F172A).copy(alpha = 0.10f)
+                        spotShadowColor = Color(0xFF0F172A).copy(alpha = 0.14f)
                         clip = false
                     }
                 } else {
@@ -365,7 +365,7 @@ fun OnyxBottomNavigationPill(
                 safeTabs.forEachIndexed { index, tab ->
                     val visuallySelected = if (isDraggingPill) hoveredDragSlot == index else activeTab == tab
                     val activeInk = if (isM3Expressive) {
-                        if (onyxTheme.isLightTheme) onyxTheme.m3OnPrimaryContainer else onyxTheme.m3OnSecondaryContainer
+                        onyxTheme.m3OnSecondaryContainer
                     } else {
                         onyxTheme.primaryTextColor
                     }
