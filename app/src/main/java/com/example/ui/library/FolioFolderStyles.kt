@@ -2583,7 +2583,11 @@ private fun OnyxFolioUnboundCard(
                 }
             )
             .graphicsLayer {
-                compositingStrategy = CompositingStrategy.ModulateAlpha
+                compositingStrategy = if (isSelected) {
+                    CompositingStrategy.Auto
+                } else {
+                    CompositingStrategy.ModulateAlpha
+                }
                 clip = false
                 val press = pressAnim.value
                 val sel = selectionProgressState.value
@@ -2597,7 +2601,7 @@ private fun OnyxFolioUnboundCard(
                 scaleY = s
                 val straightenFactor = (0.65f * press + 0.25f * sel).coerceIn(0f, 0.85f)
                 rotationZ = poses.whole.rotationDeg * (1f - straightenFactor)
-                alpha = dimAlphaState.value
+                alpha = if (isSelected) 1f else dimAlphaState.value
             }
             .combinedClickable(
                 interactionSource = interactionSource,
@@ -2900,13 +2904,6 @@ private fun FolioUnboundTuckedCard(
         modifier = modifier
             .fillMaxWidth(pose.widthFraction)
             .fillMaxHeight(0.64f)
-            .then(
-                if (shadowElevationDp <= 0f) {
-                    Modifier.border(0.9.dp, Color.Black.copy(alpha = 0.22f), shape)
-                } else {
-                    Modifier
-                }
-            )
             .graphicsLayer {
                 clip = false
                 this.shape = shape
@@ -2932,5 +2929,12 @@ private fun FolioUnboundTuckedCard(
                 translationY = (liftDp * openProgress).dp.toPx()
                 rotationZ = pose.rotationDeg + tiltDeltaDeg * openProgress
             }
+            .then(
+                if (shadowElevationDp <= 0f) {
+                    Modifier.border(0.9.dp, Color.Black.copy(alpha = 0.22f), shape)
+                } else {
+                    Modifier
+                }
+            )
     )
 }
