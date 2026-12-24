@@ -1,24 +1,24 @@
 {
-  "enabled": false,
-  "id": "release-v1.6.0",
+  "enabled": true,
+  "id": "release-v1.7.0",
   "type": "update",
   "badge": "UPDATE AVAILABLE",
-  "latestVersionName": "1.6.0",
-  "latestVersionCode": 8,
-  "title": "Onyx v1.6.0 is Here",
-  "message": "A major upgrade with custom App & Subtitle fonts, Auto-Hide navigation bar, Vault layouts, and faster 4K video resume.",
+  "latestVersionName": "1.7.0",
+  "latestVersionCode": 9,
+  "title": "Onyx v1.7.0 is Here",
+  "message": "A major visual, animation, and playback upgrade with the Pure Glass theme, new animated folder layouts, Cinema Aperture refresh, and 144Hz polish.",
   "changelog": [
-    "Custom App & Subtitle Fonts: 7 built-in typefaces (including Onyx Dune & Device Font) plus permanent .ttf / .otf font import.",
-    "Navigation Bar Auto-Hide: Choose Always Visible, Auto-Hide, or Hidden with Low, Balanced, and High scroll sensitivity.",
-    "Redesigned Subtitles UI: Live Mini Cinema Frame preview, theme-native Subtitle Style cards, and higher-contrast sliders.",
-    "Private Vault Layouts: Full Clean List, Compact List, and Cinema Grid views with RAM-only thumbnails and FLAG_SECURE protection.",
-    "Faster Video Resume: Pre-applied landscape orientation, fast keyframe resume for large 4K MKVs, synced HUD, and zero rotation flash.",
-    "Fixes & Polish: Scoped Search shuffle (#9), smooth Sort & View swipe-down dismiss, uniform video titles, and natural font weights."
+    "Pure Glass Theme: Crystal-clear translucent surfaces, diagonal specular corner rim highlights, Glass Surface Styles, and Border Glow Intensity.",
+    "New Animated Folder Layouts: Folio (Classic, Mini, Unbound) and Glass Pockets (Fanned, Frosted, Unbound) with layered previews and smooth motion.",
+    "Fluid 144Hz Animations: Custom 6-blade Cinema Aperture pull-to-refresh, seamless Light/Dark/AMOLED theme dissolves, and smoother scrolling.",
+    "Player HUD & Speed Precision: Hide Status Bar while controls are open, resizable Volume & Brightness bars (Default, Medium, Large), and exact 0.75x / 1.25x speeds.",
+    "Private Vault Queue: Full Next, Previous, and Repeat playback inside Vault while staying completely isolated from your normal library, History, and Resume bar.",
+    "Fixes & Polish: Fixed large MKV end-of-file & Repeat crashes, accurate fMP4 metadata, clean video startup without ribbon flash, and refined folder selection polish."
   ],
   "apkUrls": {
-    "arm64-v8a": "https://github.com/groversam1211-ux/Onyx/releases/download/1.6.0/Onyx-v1.6.0-arm64-v8a.apk",
-    "armeabi-v7a": "https://github.com/groversam1211-ux/Onyx/releases/download/1.6.0/Onyx-v1.6.0-armeabi-v7a.apk",
-    "universal": "https://github.com/groversam1211-ux/Onyx/releases/download/1.6.0/Onyx-v1.6.0-universal.apk"
+    "arm64-v8a": "https://github.com/groversam1211-ux/Onyx/releases/download/1.7.0/Onyx-v1.7.0-arm64-v8a.apk",
+    "armeabi-v7a": "https://github.com/groversam1211-ux/Onyx/releases/download/1.7.0/Onyx-v1.7.0-armeabi-v7a.apk",
+    "universal": "https://github.com/groversam1211-ux/Onyx/releases/download/1.7.0/Onyx-v1.7.0-universal.apk"
   },
   "actionText": "",
   "actionUrl": "",
