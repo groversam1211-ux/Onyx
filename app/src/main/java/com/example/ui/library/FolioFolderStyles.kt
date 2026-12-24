@@ -98,6 +98,7 @@ import com.example.ui.theme.LocalOnyxThemeState
 import com.example.ui.theme.OnyxThemeState
 import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.buildPureGlassDiagonalRimBrush
+import com.example.ui.theme.resolveM3eFolderPastelPair
 import com.example.ui.theme.resolveSolidFallbackBorderColor
 import com.example.ui.theme.resolveSolidFallbackSurfaceColor
 import kotlin.math.ceil
@@ -1520,7 +1521,14 @@ internal fun OnyxFolioFolderCard(
 
     val baseOuterRimColor = themeSpec.backRimColor
     val baseOuterRimWidthDp = geo.outerRimWidthDp
-    val accentColor = onyxTheme.accentColor
+    val accentColor = if (onyxTheme.isMaterialExpressive) onyxTheme.m3Primary else onyxTheme.accentColor
+    val m3eSeedColor = rememberCachedThumbnailSeedColor(
+        video = frontVideo,
+        enabled = onyxTheme.isMaterialExpressive && onyxTheme.enableFolderEffects
+    )
+    val m3ePastels = remember(m3eSeedColor, onyxTheme) {
+        if (onyxTheme.isMaterialExpressive) resolveM3eFolderPastelPair(m3eSeedColor, onyxTheme) else null
+    }
     val lipHighlightAccent = if (onyxTheme.isLightTheme) {
         themeSpec.indicatorAccentColor
     } else {
@@ -1582,7 +1590,10 @@ internal fun OnyxFolioFolderCard(
 
                 onDrawBehind {
                     val blurBrush = shaderBrushHolder.getOrCreate(glowBitmapState.value, size)
-                    drawPath(backTabPath, color = themeSpec.backBaseColor)
+                    drawPath(
+                        backTabPath,
+                        color = if (m3ePastels != null) m3ePastels.backSurface else themeSpec.backBaseColor
+                    )
                     if (blurBrush != null) {
                         drawPath(backTabPath, brush = blurBrush)
                         drawPath(backTabPath, brush = themeSpec.backWashOverlay)
@@ -1790,7 +1801,8 @@ internal fun OnyxFolioFolderCard(
                     onDrawBehind {
                         if (onyxTheme.isMaterialExpressive) {
                             val pSel = selectionProgressState.value
-                            val m3FrontBase = if (onyxTheme.isLightTheme) onyxTheme.m3SurfaceContainerLowest else onyxTheme.m3SurfaceContainerHigh
+                            val m3FrontBase = m3ePastels?.frontSurface
+                                ?: if (onyxTheme.isLightTheme) onyxTheme.m3SurfaceContainerLowest else onyxTheme.m3SurfaceContainerHigh
                             val m3Front = lerp(
                                 m3FrontBase,
                                 onyxTheme.m3SecondaryContainer,
@@ -1990,7 +2002,14 @@ internal fun OnyxGlassPocketUnboundCard(
     val isLight = onyxTheme.isLightTheme
     val isWireframe = onyxTheme.appThemePalette.isWireframe
     val isAmoled = onyxTheme.baseThemeMode == AppBaseThemeMode.AMOLED
-    val accentColor = onyxTheme.accentColor
+    val accentColor = if (onyxTheme.isMaterialExpressive) onyxTheme.m3Primary else onyxTheme.accentColor
+    val m3eSeedColor = rememberCachedThumbnailSeedColor(
+        video = data.frontVideo,
+        enabled = onyxTheme.isMaterialExpressive && onyxTheme.enableFolderEffects
+    )
+    val m3ePastels = remember(m3eSeedColor, onyxTheme) {
+        if (onyxTheme.isMaterialExpressive) resolveM3eFolderPastelPair(m3eSeedColor, onyxTheme) else null
+    }
     val palette = onyxTheme.appThemePalette
 
     val poses = remember(data.folderPath, data.bucketId) {
@@ -2088,6 +2107,7 @@ internal fun OnyxGlassPocketUnboundCard(
         onyxTheme.m3SurfaceContainerLowest,
         onyxTheme.m3SurfaceContainerHigh,
         onyxTheme.m3SecondaryContainer,
+        m3ePastels,
         isSelected,
         isLight,
         isWireframe,
@@ -2096,9 +2116,12 @@ internal fun OnyxGlassPocketUnboundCard(
         onyxTheme.modalSurfaceColor
     ) {
         if (onyxTheme.isMaterialExpressive) {
-            if (isSelected) onyxTheme.m3SecondaryContainer
-            else if (isLight) onyxTheme.m3SurfaceContainerLowest
-            else onyxTheme.m3SurfaceContainerHigh
+            when {
+                isSelected -> onyxTheme.m3SecondaryContainer
+                m3ePastels != null -> m3ePastels.frontSurface
+                isLight -> onyxTheme.m3SurfaceContainerLowest
+                else -> onyxTheme.m3SurfaceContainerHigh
+            }
         } else if (isLight) {
             if (isWireframe) {
                 Color(0xFFF7F8FB)
@@ -2245,7 +2268,10 @@ internal fun OnyxGlassPocketUnboundCard(
                     clip = true
                     shadowElevation = 0f
                 }
-                .background(backPocketBrush)
+                .then(
+                    if (m3ePastels != null) Modifier.background(m3ePastels.backSurface)
+                    else Modifier.background(backPocketBrush)
+                )
                 .border(0.75.dp, backCradleBorderColor, FolioSleeveBackShape)
         )
 
@@ -2720,7 +2746,14 @@ private fun OnyxFolioUnboundCard(
         enabled = onyxTheme.enableFolderEffects && !onyxTheme.isMaterialExpressive
     )
     val shaderBrushHolder = remember { FolioShaderBrushHolder() }
-    val accentColor = onyxTheme.accentColor
+    val accentColor = if (onyxTheme.isMaterialExpressive) onyxTheme.m3Primary else onyxTheme.accentColor
+    val m3eSeedColor = rememberCachedThumbnailSeedColor(
+        video = data.frontVideo,
+        enabled = onyxTheme.isMaterialExpressive && onyxTheme.enableFolderEffects
+    )
+    val m3ePastels = remember(m3eSeedColor, onyxTheme) {
+        if (onyxTheme.isMaterialExpressive) resolveM3eFolderPastelPair(m3eSeedColor, onyxTheme) else null
+    }
     val lipHighlightAccent = if (onyxTheme.isLightTheme) {
         themeSpec.indicatorAccentColor
     } else {
@@ -2841,7 +2874,10 @@ private fun OnyxFolioUnboundCard(
                     translate(left = 0f, top = shadowShiftY + (3.dp.toPx() * (press + sel * 0.6f))) {
                         drawPath(backTabPath, color = shadowColor)
                     }
-                    drawPath(backTabPath, color = themeSpec.backBaseColor.copy(alpha = 1f))
+                    drawPath(
+                        backTabPath,
+                        color = (if (m3ePastels != null) m3ePastels.backSurface else themeSpec.backBaseColor).copy(alpha = 1f)
+                    )
                     if (blurBrush != null) {
                         drawPath(backTabPath, brush = blurBrush)
                         drawPath(backTabPath, brush = themeSpec.backWashOverlay)
@@ -2961,7 +2997,8 @@ private fun OnyxFolioUnboundCard(
                     onDrawBehind {
                         if (onyxTheme.isMaterialExpressive) {
                             val pSel = selectionProgressState.value
-                            val m3FrontBase = if (onyxTheme.isLightTheme) onyxTheme.m3SurfaceContainerLowest else onyxTheme.m3SurfaceContainerHigh
+                            val m3FrontBase = m3ePastels?.frontSurface
+                                ?: if (onyxTheme.isLightTheme) onyxTheme.m3SurfaceContainerLowest else onyxTheme.m3SurfaceContainerHigh
                             val m3Front = lerp(
                                 m3FrontBase,
                                 onyxTheme.m3SecondaryContainer,

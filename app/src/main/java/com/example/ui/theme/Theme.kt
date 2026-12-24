@@ -302,6 +302,74 @@ private fun colorFromHsl(hueDeg: Float, saturation: Float, lightness: Float): Co
 }
 
 /**
+ * Harmonized front-sleeve & backwall pastel pair for Material 3 Expressive Home folders.
+ */
+@Immutable
+data class M3eFolderPastelPair(
+    val frontSurface: Color,
+    val backSurface: Color
+)
+
+/**
+ * Computes whisper-soft artwork-adaptive pastel tints for Material 3 Expressive Home folders
+ * using strict perceptual HSL clamping (zero neon, zero muddy darks).
+ * - Light mode: front Tone 95–96.5 (`L = 0.955f, S = 0.22f`), backwall (`L = 0.910f, S = 0.24f`).
+ * - Dark & AMOLED: front rich tonal surface (`L = 0.165f, S = 0.22f`), backwall (`L = 0.110f, S = 0.20f`).
+ * When [seedColor] is null or near-neutral, falls back cleanly to standard M3E tonal surfaces.
+ */
+fun resolveM3eFolderPastelPair(
+    seedColor: Color?,
+    onyxTheme: OnyxThemeState
+): M3eFolderPastelPair {
+    val isLight = onyxTheme.isLightTheme
+    val fallback = M3eFolderPastelPair(
+        frontSurface = if (isLight) onyxTheme.m3SurfaceContainerLowest else onyxTheme.m3SurfaceContainerHigh,
+        backSurface = onyxTheme.m3SurfaceContainer
+    )
+    if (seedColor == null) return fallback
+    val maxC = maxOf(seedColor.red, seedColor.green, seedColor.blue)
+    val minC = minOf(seedColor.red, seedColor.green, seedColor.blue)
+    if (maxC - minC < 0.06f) return fallback
+    val hue = extractHueHsl(seedColor, fallbackHue = 222f)
+    return if (isLight) {
+        M3eFolderPastelPair(
+            frontSurface = colorFromHsl(hue, 0.22f, 0.955f),
+            backSurface = colorFromHsl(hue, 0.24f, 0.910f)
+        )
+    } else {
+        M3eFolderPastelPair(
+            frontSurface = colorFromHsl(hue, 0.22f, 0.165f),
+            backSurface = colorFromHsl(hue, 0.20f, 0.110f)
+        )
+    }
+}
+
+/**
+ * Computes a perceptually clamped Material 3 Expressive FAB primary/onPrimary pair harmonized
+ * to the last-played video's cached thumbnail hue:
+ * - Light mode: deep refined Tone 38–42 (`L = 0.36f..0.40f, S = 0.56f`) + pure white Play icon.
+ * - Dark & AMOLED: luminous refined Tone 78–82 (`L = 0.79f, S = 0.52f`) + deep Tone 14 Play icon.
+ * When [seedColor] is null or near-neutral, falls back cleanly to standard `m3Primary`/`m3OnPrimary`.
+ */
+fun resolveM3eAdaptiveFabColors(
+    seedColor: Color?,
+    onyxTheme: OnyxThemeState
+): Pair<Color, Color> {
+    if (seedColor == null) return onyxTheme.m3Primary to onyxTheme.m3OnPrimary
+    val maxC = maxOf(seedColor.red, seedColor.green, seedColor.blue)
+    val minC = minOf(seedColor.red, seedColor.green, seedColor.blue)
+    if (maxC - minC < 0.08f) return onyxTheme.m3Primary to onyxTheme.m3OnPrimary
+    val hue = extractHueHsl(seedColor, fallbackHue = 222f)
+    return if (onyxTheme.isLightTheme) {
+        val needsDeeperPrimary = hue in 38f..195f
+        val lightness = if (needsDeeperPrimary) 0.36f else 0.40f
+        colorFromHsl(hue, 0.56f, lightness) to Color(0xFFFFFFFF)
+    } else {
+        colorFromHsl(hue, 0.52f, 0.79f) to colorFromHsl(hue, 0.56f, 0.14f)
+    }
+}
+
+/**
  * Pure Kotlin RGB <-> HSV transform for Dynamic Cinema mode adaptation (AMOLED / Dark / Light)
  * without requiring Android framework Color dependencies in unit tests.
  */

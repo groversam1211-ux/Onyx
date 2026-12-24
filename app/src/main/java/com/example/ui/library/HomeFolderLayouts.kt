@@ -83,6 +83,7 @@ import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.onyxGlassSurface
+import com.example.ui.theme.resolveM3eFolderPastelPair
 import com.example.ui.theme.resolveSolidFallbackBorderColor
 import com.example.ui.theme.resolveSolidFallbackSurfaceColor
 
@@ -758,7 +759,14 @@ fun OnyxGlassPocketFolderCard(
         onyxTheme.baseThemeMode == AppBaseThemeMode.AMOLED -> Color.White.copy(alpha = 0.20f)
         else -> onyxTheme.glassBorderColor
     }
-    val accentColor = onyxTheme.accentColor
+    val accentColor = if (onyxTheme.isMaterialExpressive) onyxTheme.m3Primary else onyxTheme.accentColor
+    val m3eSeedColor = rememberCachedThumbnailSeedColor(
+        video = frontVideo,
+        enabled = onyxTheme.isMaterialExpressive && onyxTheme.enableFolderEffects
+    )
+    val m3ePastels = remember(m3eSeedColor, onyxTheme) {
+        if (onyxTheme.isMaterialExpressive) resolveM3eFolderPastelPair(m3eSeedColor, onyxTheme) else null
+    }
     // Zero-recomposition GPU states read strictly inside graphicsLayer {} and onDrawWithContent {}
     val selectionProgressState = rememberFolderSelectionProgress(isSelected)
     val dimAlphaState = rememberUnselectedDimAlpha(isMultiSelectMode, isSelected)
@@ -924,12 +932,17 @@ fun OnyxGlassPocketFolderCard(
                 .fillMaxWidth()
                 .then(
                     if (onyxTheme.isMaterialExpressive) {
+                        val m3PocketBg = when {
+                            isSelected -> onyxTheme.m3SecondaryContainer
+                            m3ePastels != null -> m3ePastels.frontSurface
+                            else -> onyxTheme.m3SurfaceContainerHigh
+                        }
                         Modifier
                             .clip(pocketLipShape)
-                            .background(if (isSelected) onyxTheme.m3SecondaryContainer else onyxTheme.m3SurfaceContainerHigh)
+                            .background(m3PocketBg)
                             .border(
                                 width = 0.75.dp,
-                                color = if (isSelected) Color.Transparent else onyxTheme.m3OutlineVariant.copy(alpha = 0.25f),
+                                color = if (isSelected) Color.Transparent else onyxTheme.m3OutlineVariant.copy(alpha = 0.20f),
                                 shape = pocketLipShape
                             )
                     } else if (onyxTheme.isPureGlassActive && pureRimBrush != null) {

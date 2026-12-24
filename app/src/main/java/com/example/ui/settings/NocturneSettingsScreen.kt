@@ -1244,19 +1244,22 @@ private fun resolveM3NavTileBadgeColors(
     onyxTheme: OnyxThemeState
 ): Pair<Color, Color> {
     val isLight = onyxTheme.isLightTheme
+    val blue = if (isLight) Color(0xFFD5E3FF) to Color(0xFF1A3A70) else Color(0xFF1F3864) to Color(0xFFBBD2FF)
+    val lavender = if (isLight) Color(0xFFE6DDFF) to Color(0xFF391E73) else Color(0xFF3C2566) to Color(0xFFE6DDFF)
+    val mint = if (isLight) Color(0xFFCFF3DC) to Color(0xFF0D522D) else Color(0xFF15492B) to Color(0xFFA8F0C4)
+    val peach = if (isLight) Color(0xFFFFE4C4) to Color(0xFF5F3506) else Color(0xFF52300E) to Color(0xFFFFD8AB)
+    val rose = if (isLight) Color(0xFFFFD8DE) to Color(0xFF6B1427) else Color(0xFF5B1F2D) to Color(0xFFFFCFD7)
+    val teal = if (isLight) Color(0xFFCDEEF0) to Color(0xFF004F55) else Color(0xFF124A50) to Color(0xFFA7ECF2)
     return when (testTag) {
-        "setting_navigation_bar_button" -> {
-            val baseBg = if (isLight) Color(0xFFD5E3FF) else Color(0xFF1F3864)
-            val baseFg = if (isLight) Color(0xFF1A3A70) else Color(0xFFBBD2FF)
-            lerp(baseBg, onyxTheme.m3PrimaryContainer, 0.28f) to lerp(baseFg, onyxTheme.m3OnPrimaryContainer, 0.22f)
+        "setting_navigation_bar_button" -> blue
+        "setting_visual_styling_button" -> lavender
+        "setting_app_font_button" -> teal
+        "setting_performance_effects_button" -> peach
+        else -> {
+            val palette = arrayOf(blue, lavender, mint, peach, rose, teal)
+            val idx = ((testTag.hashCode() % palette.size) + palette.size) % palette.size
+            palette[idx]
         }
-        "setting_visual_styling_button" ->
-            if (isLight) Color(0xFFF6D6EA) to Color(0xFF5D2148) else Color(0xFF542241) to Color(0xFFF7C9E6)
-        "setting_app_font_button" ->
-            if (isLight) Color(0xFFCDEEF0) to Color(0xFF004F55) else Color(0xFF124A50) to Color(0xFFA7ECF2)
-        "setting_performance_effects_button" ->
-            if (isLight) Color(0xFFCFF3DC) to Color(0xFF0D522D) else Color(0xFF15492B) to Color(0xFFA8F0C4)
-        else -> onyxTheme.m3SecondaryContainer to onyxTheme.m3OnSecondaryContainer
     }
 }
 

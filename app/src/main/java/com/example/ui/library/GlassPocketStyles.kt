@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -101,6 +102,7 @@ import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalOnyxThemeState
 import com.example.ui.theme.buildPureGlassDiagonalRimBrush
 import com.example.ui.theme.buildPureGlassTopEdgeSheenBrush
+import com.example.ui.theme.resolveM3eFolderPastelPair
 import com.example.ui.theme.resolveSolidFallbackBorderColor
 import com.example.ui.theme.resolveSolidFallbackSurfaceColor
 import com.example.ui.theme.OnyxThemeState
@@ -291,6 +293,36 @@ internal object PocketColorBleedCache {
             synchronized(avgColorCache) { avgColorCache.put(bleedKey, packed) }
             Color(packed)
         }.getOrNull()
+    }
+}
+
+/**
+ * Cache-only thumbnail seed color lookup for Material 3 Expressive adaptive pastel tinting.
+ * Strictly reads existing [PocketColorBleedCache] entries without decoding new bitmaps on the
+ * UI thread or during scroll. Returns `null` immediately when [enabled] is false or uncached.
+ */
+@Composable
+internal fun rememberCachedThumbnailSeedColor(
+    video: VideoItem?,
+    enabled: Boolean
+): Color? {
+    if (!enabled || video == null) return null
+    val thumbKey = remember(
+        video.uriString,
+        video.path,
+        video.sizeBytes,
+        video.dateModifiedSec
+    ) {
+        OnyxThumbnailLoader.thumbKeyFor(video, 320, 180)
+    }
+    val bleedKey = remember(thumbKey) {
+        PocketColorBleedCache.bleedKeyFor(thumbKey)
+    }
+    return remember(bleedKey) {
+        PocketColorBleedCache.getAvgColor(bleedKey)
+            ?: PocketColorBleedCache.get(bleedKey)?.let { cachedBleed ->
+                PocketColorBleedCache.computeAndCacheAvgColor(bleedKey, cachedBleed)
+            }
     }
 }
 
@@ -1122,7 +1154,25 @@ internal fun FrostedPocketFolderCard(
         derivedStateOf { latestIsSelected.value || selectionProgressState.value > 0.005f }
     }
     val interactionSource = remember { MutableInteractionSource() }
-    val accentColor = onyxTheme.accentColor
+    val accentColor = if (onyxTheme.isMaterialExpressive) onyxTheme.m3Primary else onyxTheme.accentColor
+    val m3eSeedColor = rememberCachedThumbnailSeedColor(
+        video = frontVideo,
+        enabled = onyxTheme.isMaterialExpressive && onyxTheme.enableFolderEffects
+    )
+    val m3ePastels = remember(m3eSeedColor, onyxTheme) {
+        if (onyxTheme.isMaterialExpressive) {
+            resolveM3eFolderPastelPair(m3eSeedColor, onyxTheme)
+        } else null
+    }
+    val animatedM3eFront by androidx.compose.animation.animateColorAsState(
+        targetValue = when {
+            isSelected -> onyxTheme.m3SecondaryContainer
+            m3ePastels != null -> m3ePastels.frontSurface
+            else -> onyxTheme.m3SurfaceContainerLowest
+        },
+        animationSpec = tween(260),
+        label = "frostedPocketM3eFront"
+    )
 
     Box(
         modifier = Modifier
@@ -1261,17 +1311,10 @@ internal fun FrostedPocketFolderCard(
                 }
         ) {
             if (onyxTheme.isMaterialExpressive) {
-                val m3SleeveFill = if (isSelected) {
-                    onyxTheme.m3SecondaryContainer
-                } else if (onyxTheme.isLightTheme) {
-                    onyxTheme.m3SurfaceContainerLowest
-                } else {
-                    onyxTheme.m3SurfaceContainerHigh
-                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(m3SleeveFill)
+                        .background(animatedM3eFront)
                 )
             } else if (onyxTheme.isPureGlassActive) {
                 val isPureGlassTheme = onyxTheme.appUiTheme == AppUiTheme.PURE_GLASS
@@ -2789,7 +2832,25 @@ private fun SleevePocketFolderCardContent(
     )
     val sleeveShaderBrushHolder = remember { FolioShaderBrushHolder() }
 
-    val accentColor = onyxTheme.accentColor
+    val accentColor = if (onyxTheme.isMaterialExpressive) onyxTheme.m3Primary else onyxTheme.accentColor
+    val m3eSeedColor = rememberCachedThumbnailSeedColor(
+        video = frontVideo,
+        enabled = onyxTheme.isMaterialExpressive && onyxTheme.enableFolderEffects
+    )
+    val m3ePastels = remember(m3eSeedColor, onyxTheme) {
+        if (onyxTheme.isMaterialExpressive) {
+            resolveM3eFolderPastelPair(m3eSeedColor, onyxTheme)
+        } else null
+    }
+    val animatedM3eSleeveFill by androidx.compose.animation.animateColorAsState(
+        targetValue = when {
+            isSelected -> onyxTheme.m3SecondaryContainer
+            m3ePastels != null -> m3ePastels.frontSurface
+            else -> onyxTheme.m3SurfaceContainerLowest
+        },
+        animationSpec = tween(260),
+        label = "sleevePocketM3eFront"
+    )
     // Zero-recomposition GPU states read strictly inside graphicsLayer {} and onDrawBehind {}
     val selectionProgressState = rememberFolderSelectionProgress(isSelected)
     val dimAlphaState = rememberUnselectedDimAlpha(isMultiSelectMode, isSelected)
@@ -2974,7 +3035,13 @@ private fun SleevePocketFolderCardContent(
                     .clip(sleeveShape)
             ) {
                 val isPureGlassTheme = onyxTheme.appUiTheme == AppUiTheme.PURE_GLASS
-                if (!onyxTheme.enableBackdropBlur) {
+                if (onyxTheme.isMaterialExpressive) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(animatedM3eSleeveFill)
+                    )
+                } else if (!onyxTheme.enableBackdropBlur) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()

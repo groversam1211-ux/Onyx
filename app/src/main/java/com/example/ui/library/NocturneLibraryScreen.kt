@@ -339,6 +339,8 @@ import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.contrastContentColor
 import com.example.ui.theme.onyxGlassSurface
 import com.example.ui.theme.onyxPureGlassCanvasBackdrop
+import com.example.ui.theme.resolveM3eAdaptiveFabColors
+import com.example.ui.theme.resolveM3eFolderPastelPair
 import com.example.ui.theme.resolveSolidFallbackBorderColor
 import com.example.ui.theme.resolveSolidFallbackSurfaceColor
 import dev.chrisbanes.haze.HazeState
@@ -3089,9 +3091,16 @@ private fun OnyxLiveResumeFabHost(
         } else 0f
     }
 
+    val onyxTheme = LocalOnyxThemeState.current
+    val resumeSeedColor = rememberCachedThumbnailSeedColor(
+        video = resumeTarget,
+        enabled = onyxTheme.isMaterialExpressive && onyxTheme.enableFolderEffects
+    )
+
     OnyxFloatingResumeFab(
         progressFraction = liveProgress,
         isInteractable = isInteractableState.value && !isMultiSelectHidden,
+        m3eSeedColor = resumeSeedColor,
         onClick = {
             // Point 4: Unified resume pipeline guarantees ExoPlayer always prepares & seeks cleanly
             viewModel.reopenActivePlayer()
@@ -3339,10 +3348,11 @@ private fun OnyxCleanHeaderBar(
             modifier = Modifier.weight(1f)
         ) {
             if (showBackArrow) {
+                val backSizeDp = if (onyxTheme.isMaterialExpressive) 42.dp else 38.dp
                 IconButton(
                     onClick = onBackClick,
                     modifier = Modifier
-                        .size(38.dp)
+                        .size(backSizeDp)
                         .then(
                             when {
                                 onyxTheme.isMaterialExpressive -> Modifier
@@ -3366,7 +3376,7 @@ private fun OnyxCleanHeaderBar(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "Back",
                         tint = if (onyxTheme.isMaterialExpressive) onyxTheme.m3OnSecondaryContainer else TextPrimary,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(if (onyxTheme.isMaterialExpressive) 20.dp else 18.dp)
                     )
                 }
                 Spacer(modifier = Modifier.width(12.dp))
@@ -3394,86 +3404,190 @@ private fun OnyxCleanHeaderBar(
 
         Spacer(modifier = Modifier.width(12.dp))
 
-        // Top-Right Smoked Capsule: Context-aware leading action (Home: Sort & View, Settings/History: single circular 3-dots button)
-        val isSingleOverflowButton = !showSearchAction && !showSortAndViewAction
-        val capsuleIconTint = if (onyxTheme.isMaterialExpressive) onyxTheme.m3OnSecondaryContainer else TextPrimary
-        val capsuleDividerColor = if (onyxTheme.isMaterialExpressive) {
-            onyxTheme.m3OnSecondaryContainer.copy(alpha = 0.18f)
-        } else {
-            onyxTheme.glassBorderColor
-        }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .then(
-                    if (onyxTheme.isMaterialExpressive) {
-                        Modifier
-                            .clip(CircleShape)
-                            .background(onyxTheme.m3SecondaryContainer)
-                    } else if (onyxTheme.isPureGlassActive) {
-                        Modifier.onyxGlassSurface(
-                            shape = CircleShape,
-                            theme = onyxTheme,
-                            useLiveBackdropBlur = true,
-                            isElevated = true
-                        )
-                    } else {
-                        Modifier
-                            .clip(CircleShape)
-                            .background(onyxTheme.glassElevatedColor)
-                            .border(onyxTheme.dockBorderWidth, onyxTheme.dockBorderColor, CircleShape)
-                    }
-                )
-                .padding(
-                    horizontal = if (isSingleOverflowButton) 4.dp else 6.dp,
-                    vertical = 4.dp
-                )
-                .testTag("top_right_smoked_capsule")
-        ) {
-            if (showSearchAction) {
-                IconButton(
-                    onClick = onSearchClick,
-                    modifier = Modifier
-                        .size(36.dp)
-                        .testTag("settings_header_search_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = "Search Settings",
-                        tint = capsuleIconTint,
-                        modifier = Modifier.size(19.dp)
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .width(0.8.dp)
-                        .height(18.dp)
-                        .background(capsuleDividerColor)
-                )
-            } else if (showSortAndViewAction) {
-                if (promotedShortcut != null) {
-                    val promotedInteractionSource = remember { MutableInteractionSource() }
-                    val isPromotedPressed by promotedInteractionSource.collectIsPressedAsState()
-                    val promotedPressScale by animateFloatAsState(
-                        targetValue = if (isPromotedPressed) 0.90f else 1f,
-                        animationSpec = spring(dampingRatio = 0.7f, stiffness = 900f),
-                        label = "promotedShortcutPressScale"
-                    )
+        if (onyxTheme.isMaterialExpressive) {
+            // Pass 6 M3E playful dual-tone circular top-right buttons (zero combined pill divider)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.testTag("top_right_smoked_capsule")
+            ) {
+                if (showSearchAction) {
                     IconButton(
-                        onClick = onPromotedShortcutClick,
-                        interactionSource = promotedInteractionSource,
+                        onClick = onSearchClick,
                         modifier = Modifier
-                            .size(36.dp)
-                            .graphicsLayer {
-                                scaleX = promotedPressScale
-                                scaleY = promotedPressScale
-                            }
-                            .testTag("top_capsule_promoted_shortcut_button")
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .background(onyxTheme.m3TertiaryContainer)
+                            .testTag("settings_header_search_button")
                     ) {
                         Icon(
-                            imageVector = promotedShortcut.navIcon(),
-                            contentDescription = promotedShortcut.label,
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = "Search Settings",
+                            tint = onyxTheme.m3OnTertiaryContainer,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                } else if (showSortAndViewAction) {
+                    if (promotedShortcut != null) {
+                        val promotedInteractionSource = remember { MutableInteractionSource() }
+                        val isPromotedPressed by promotedInteractionSource.collectIsPressedAsState()
+                        val promotedPressScale by animateFloatAsState(
+                            targetValue = if (isPromotedPressed) 0.90f else 1f,
+                            animationSpec = spring(dampingRatio = 0.7f, stiffness = 900f),
+                            label = "promotedShortcutPressScale"
+                        )
+                        IconButton(
+                            onClick = onPromotedShortcutClick,
+                            interactionSource = promotedInteractionSource,
+                            modifier = Modifier
+                                .size(42.dp)
+                                .graphicsLayer {
+                                    scaleX = promotedPressScale
+                                    scaleY = promotedPressScale
+                                }
+                                .clip(CircleShape)
+                                .background(onyxTheme.m3SurfaceContainerHigh)
+                                .testTag("top_capsule_promoted_shortcut_button")
+                        ) {
+                            Icon(
+                                imageVector = promotedShortcut.navIcon(),
+                                contentDescription = promotedShortcut.label,
+                                tint = onyxTheme.m3OnSurface,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+
+                    IconButton(
+                        onClick = onSortAndViewClick,
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .background(onyxTheme.m3TertiaryContainer)
+                            .testTag("sort_view_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Tune,
+                            contentDescription = "Sort & View",
+                            tint = onyxTheme.m3OnTertiaryContainer,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+
+                IconButton(
+                    onClick = onMoreClick,
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(onyxTheme.m3SecondaryContainer)
+                        .testTag("top_capsule_more_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.MoreVert,
+                        contentDescription = "More Options",
+                        tint = onyxTheme.m3OnSecondaryContainer,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        } else {
+            // Top-Right Smoked Capsule: Context-aware leading action (Home: Sort & View, Settings/History: single circular 3-dots button)
+            val isSingleOverflowButton = !showSearchAction && !showSortAndViewAction
+            val capsuleIconTint = TextPrimary
+            val capsuleDividerColor = onyxTheme.glassBorderColor
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .then(
+                        if (onyxTheme.isPureGlassActive) {
+                            Modifier.onyxGlassSurface(
+                                shape = CircleShape,
+                                theme = onyxTheme,
+                                useLiveBackdropBlur = true,
+                                isElevated = true
+                            )
+                        } else {
+                            Modifier
+                                .clip(CircleShape)
+                                .background(onyxTheme.glassElevatedColor)
+                                .border(onyxTheme.dockBorderWidth, onyxTheme.dockBorderColor, CircleShape)
+                        }
+                    )
+                    .padding(
+                        horizontal = if (isSingleOverflowButton) 4.dp else 6.dp,
+                        vertical = 4.dp
+                    )
+                    .testTag("top_right_smoked_capsule")
+            ) {
+                if (showSearchAction) {
+                    IconButton(
+                        onClick = onSearchClick,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .testTag("settings_header_search_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = "Search Settings",
+                            tint = capsuleIconTint,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .width(0.8.dp)
+                            .height(18.dp)
+                            .background(capsuleDividerColor)
+                    )
+                } else if (showSortAndViewAction) {
+                    if (promotedShortcut != null) {
+                        val promotedInteractionSource = remember { MutableInteractionSource() }
+                        val isPromotedPressed by promotedInteractionSource.collectIsPressedAsState()
+                        val promotedPressScale by animateFloatAsState(
+                            targetValue = if (isPromotedPressed) 0.90f else 1f,
+                            animationSpec = spring(dampingRatio = 0.7f, stiffness = 900f),
+                            label = "promotedShortcutPressScale"
+                        )
+                        IconButton(
+                            onClick = onPromotedShortcutClick,
+                            interactionSource = promotedInteractionSource,
+                            modifier = Modifier
+                                .size(36.dp)
+                                .graphicsLayer {
+                                    scaleX = promotedPressScale
+                                    scaleY = promotedPressScale
+                                }
+                                .testTag("top_capsule_promoted_shortcut_button")
+                        ) {
+                            Icon(
+                                imageVector = promotedShortcut.navIcon(),
+                                contentDescription = promotedShortcut.label,
+                                tint = capsuleIconTint,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+
+                        // Subtle vertical separator inside capsule
+                        Box(
+                            modifier = Modifier
+                                .width(0.8.dp)
+                                .height(18.dp)
+                                .background(capsuleDividerColor)
+                        )
+                    }
+
+                    // Icon: Sort & View Icon (Home tab)
+                    IconButton(
+                        onClick = onSortAndViewClick,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .testTag("sort_view_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Tune,
+                            contentDescription = "Sort & View",
                             tint = capsuleIconTint,
                             modifier = Modifier.size(19.dp)
                         )
@@ -3488,43 +3602,20 @@ private fun OnyxCleanHeaderBar(
                     )
                 }
 
-                // Icon: Sort & View Icon (Home tab)
+                // Overflow Menu Icon (⋮) — triggers isolated GPU overlay with zero PopupWindow delay
                 IconButton(
-                    onClick = onSortAndViewClick,
+                    onClick = onMoreClick,
                     modifier = Modifier
                         .size(36.dp)
-                        .testTag("sort_view_button")
+                        .testTag("top_capsule_more_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Tune,
-                        contentDescription = "Sort & View",
+                        imageVector = Icons.Default.MoreVert,
+                        contentDescription = "More Options",
                         tint = capsuleIconTint,
                         modifier = Modifier.size(19.dp)
                     )
                 }
-
-                // Subtle vertical separator inside capsule
-                Box(
-                    modifier = Modifier
-                        .width(0.8.dp)
-                        .height(18.dp)
-                        .background(capsuleDividerColor)
-                )
-            }
-
-            // Overflow Menu Icon (⋮) — triggers isolated GPU overlay with zero PopupWindow delay
-            IconButton(
-                onClick = onMoreClick,
-                modifier = Modifier
-                    .size(36.dp)
-                    .testTag("top_capsule_more_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Default.MoreVert,
-                    contentDescription = "More Options",
-                    tint = capsuleIconTint,
-                    modifier = Modifier.size(19.dp)
-                )
             }
         }
     }
@@ -3646,6 +3737,7 @@ private fun OnyxDuneWordmark(
 private fun OnyxFloatingResumeFab(
     progressFraction: Float,
     isInteractable: Boolean = true,
+    m3eSeedColor: Color? = null,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -3734,8 +3826,23 @@ private fun OnyxFloatingResumeFab(
     } else {
         Color(0x28FFFFFF)
     }
+    val (targetM3eFabBg, targetM3eFabIcon) = if (isM3E) {
+        resolveM3eAdaptiveFabColors(m3eSeedColor, onyxTheme)
+    } else {
+        onyxTheme.m3Primary to onyxTheme.m3OnPrimary
+    }
+    val m3eFabBg by animateColorAsState(
+        targetValue = targetM3eFabBg,
+        animationSpec = if (reducedMotion) snap() else tween(durationMillis = 320, easing = FastOutSlowInEasing),
+        label = "resumeFabM3eBg"
+    )
+    val m3eFabIcon by animateColorAsState(
+        targetValue = targetM3eFabIcon,
+        animationSpec = if (reducedMotion) snap() else tween(durationMillis = 320, easing = FastOutSlowInEasing),
+        label = "resumeFabM3eIcon"
+    )
     val playIconTint = if (isM3E) {
-        onyxTheme.m3OnPrimary
+        m3eFabIcon
     } else if (isLight) {
         Color(0xFF111318)
     } else {
@@ -3763,7 +3870,7 @@ private fun OnyxFloatingResumeFab(
                 when {
                     isM3E -> Modifier
                         .clip(fabShape)
-                        .background(onyxTheme.m3Primary)
+                        .background(m3eFabBg)
                     isBackdropGlass -> Modifier.onyxGlassSurface(
                         shape = CircleShape,
                         theme = onyxTheme,
@@ -3780,7 +3887,7 @@ private fun OnyxFloatingResumeFab(
                 indication = ripple(
                     bounded = true,
                     radius = 28.dp,
-                    color = if (isM3E) onyxTheme.m3OnPrimary else if (isLight) Color(0xFF111318) else Color.White
+                    color = if (isM3E) m3eFabIcon else if (isLight) Color(0xFF111318) else Color.White
                 ),
                 onClick = {
                     if (isInteractable) {
@@ -6345,12 +6452,29 @@ private fun OnyxCinemaFolderGridCard(
     val haptic = LocalHapticFeedback.current
     val latestVideo = folder.latestVideo
     val isM3E = onyxTheme.isMaterialExpressive
-    val m3eCardBg = when {
+    val m3eSeedColor = rememberCachedThumbnailSeedColor(
+        video = latestVideo,
+        enabled = isM3E && onyxTheme.enableFolderEffects
+    )
+    val m3ePastels = remember(m3eSeedColor, onyxTheme) {
+        if (isM3E && onyxTheme.enableFolderEffects) {
+            resolveM3eFolderPastelPair(m3eSeedColor, onyxTheme)
+        } else {
+            null
+        }
+    }
+    val targetM3eCardBg = when {
         isSelected -> onyxTheme.m3SecondaryContainer
+        m3ePastels != null -> m3ePastels.frontSurface
         onyxTheme.isLightTheme -> onyxTheme.m3SurfaceContainerLowest
         onyxTheme.baseThemeMode == com.example.model.AppBaseThemeMode.AMOLED -> onyxTheme.m3SurfaceContainerLow
         else -> onyxTheme.m3SurfaceContainer
     }
+    val m3eCardBg by animateColorAsState(
+        targetValue = targetM3eCardBg,
+        animationSpec = tween(durationMillis = 260),
+        label = "m3eGridCardBg"
+    )
     val gridShape = if (isM3E) {
         M3eGridThumbShape
     } else {

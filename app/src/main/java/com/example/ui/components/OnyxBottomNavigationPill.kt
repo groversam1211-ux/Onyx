@@ -159,6 +159,11 @@ fun OnyxBottomNavigationPill(
     val tabCount = safeTabs.size.coerceIn(BottomTab.MIN_ACTIVE_TABS, BottomTab.MAX_ACTIVE_TABS)
     val selectedTabIndex = safeTabs.indexOf(activeTab).coerceIn(0, tabCount - 1)
     val isDenseFiveTabLayout = tabCount >= 5
+    val horizontalDockPaddingDp = if (isM3Expressive) {
+        if (isDenseFiveTabLayout) 7.dp else 10.dp
+    } else {
+        if (isDenseFiveTabLayout) 6.dp else 8.dp
+    }
 
     val currentActiveTab by rememberUpdatedState(activeTab)
     val currentSelectedIndex by rememberUpdatedState(selectedTabIndex)
@@ -271,7 +276,7 @@ fun OnyxBottomNavigationPill(
                     Modifier
                 }
             )
-            .padding(horizontal = if (isDenseFiveTabLayout) 6.dp else 8.dp)
+            .padding(horizontal = horizontalDockPaddingDp)
             .testTag(if (isPreview) "bottom_pill_nav_preview" else "bottom_pill_nav_bar")
     ) {
         BoxWithConstraints(
@@ -291,8 +296,9 @@ fun OnyxBottomNavigationPill(
             val slotWidthPx = with(density) { slotWidthDp.toPx() }
             val slotStepPx = with(density) { (slotWidthDp + effectiveSpacingDp).toPx() }
             val outerHorizontalPaddingPx = with(density) {
-                (if (isDenseFiveTabLayout) 6.dp else 8.dp).toPx()
+                horizontalDockPaddingDp.toPx()
             }
+
             val edgeSafetyPx = with(density) { 1.dp.toPx() }
             val totalTrackWidthPx = slotWidthPx + (tabCount - 1) * slotStepPx
 
