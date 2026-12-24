@@ -228,6 +228,7 @@ import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalNocturneAccent
 import com.example.ui.theme.LocalOnyxDockBottomClearance
+import com.example.ui.theme.buildPureGlassDiagonalRimBrush
 import com.example.ui.theme.LocalOnyxThemeState
 import com.example.ui.theme.NocturneAmber
 import com.example.ui.theme.NocturneBorder
@@ -6781,6 +6782,23 @@ private fun SettingsSectionCard(
                 modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
             )
         }
+        val isPureGlassTheme = onyxTheme.appUiTheme == AppUiTheme.PURE_GLASS
+        val pureGlassRimBrush = remember(
+            isPureGlassTheme,
+            onyxTheme.isLightTheme,
+            onyxTheme.borderGlowIntensity,
+            onyxTheme.accentColor
+        ) {
+            if (isPureGlassTheme) {
+                buildPureGlassDiagonalRimBrush(
+                    isLight = onyxTheme.isLightTheme,
+                    glow = onyxTheme.borderGlowIntensity,
+                    accent = onyxTheme.accentColor
+                )
+            } else {
+                null
+            }
+        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -6788,6 +6806,12 @@ private fun SettingsSectionCard(
                 .background(onyxTheme.glassSurfaceColor)
                 .then(
                     when {
+                        pureGlassRimBrush != null ->
+                            Modifier.border(
+                                width = (1.05f + onyxTheme.borderGlowIntensity * 0.25f).dp,
+                                brush = pureGlassRimBrush,
+                                shape = containerShape
+                            )
                         onyxTheme.appThemePalette.isWireframe || onyxTheme.isLightTheme ->
                             Modifier.border(0.7.dp, onyxTheme.glassBorderColor.copy(alpha = 0.55f), containerShape)
                         else -> Modifier
@@ -6874,8 +6898,26 @@ private fun SettingsSectionCardSegmentBox(
         animationSpec = tween(durationMillis = 320),
         label = "settings_segment_highlight_border"
     )
-    val showBaseBorder = onyxTheme.appThemePalette.isWireframe || onyxTheme.isLightTheme
+    val isPureGlassTheme = onyxTheme.appUiTheme == AppUiTheme.PURE_GLASS
+    val pureGlassRimBrush = remember(
+        isPureGlassTheme,
+        onyxTheme.isLightTheme,
+        onyxTheme.borderGlowIntensity,
+        onyxTheme.accentColor
+    ) {
+        if (isPureGlassTheme) {
+            buildPureGlassDiagonalRimBrush(
+                isLight = onyxTheme.isLightTheme,
+                glow = onyxTheme.borderGlowIntensity,
+                accent = onyxTheme.accentColor
+            )
+        } else {
+            null
+        }
+    }
+    val showBaseBorder = isPureGlassTheme || onyxTheme.appThemePalette.isWireframe || onyxTheme.isLightTheme
     val baseBorderColor = onyxTheme.glassBorderColor.copy(alpha = 0.55f)
+    val baseBorderWidthDp = if (isPureGlassTheme) (1.05f + onyxTheme.borderGlowIntensity * 0.25f).dp else 0.7.dp
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -6885,7 +6927,7 @@ private fun SettingsSectionCardSegmentBox(
             .background(bgTint)
             .drawWithCache {
                 val radiusPx = 18.dp.toPx()
-                val baseStrokePx = 0.7.dp.toPx()
+                val baseStrokePx = baseBorderWidthDp.toPx()
                 val highlightStrokePx = 1.5.dp.toPx()
                 val buildSegmentPath: (Float) -> Path = { inset ->
                     Path().apply {
@@ -6922,7 +6964,11 @@ private fun SettingsSectionCardSegmentBox(
                 val highlightPath = if (highlightBorderColor.alpha > 0.01f) buildSegmentPath(highlightStrokePx / 2f) else null
                 onDrawBehind {
                     if (basePath != null) {
-                        drawPath(basePath, baseBorderColor, style = Stroke(width = baseStrokePx))
+                        if (pureGlassRimBrush != null) {
+                            drawPath(basePath, brush = pureGlassRimBrush, style = Stroke(width = baseStrokePx))
+                        } else {
+                            drawPath(basePath, baseBorderColor, style = Stroke(width = baseStrokePx))
+                        }
                     }
                     if (highlightPath != null) {
                         drawPath(highlightPath, highlightBorderColor, style = Stroke(width = highlightStrokePx))

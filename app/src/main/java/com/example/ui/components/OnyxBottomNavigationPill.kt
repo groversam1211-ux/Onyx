@@ -39,8 +39,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -50,9 +53,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.model.AppUiTheme
 import com.example.model.BottomTab
 import com.example.ui.theme.LocalOnyxThemeState
 import com.example.ui.theme.SpaceGroteskFontFamily
+import com.example.ui.theme.buildPureGlassTopEdgeSheenBrush
 import com.example.ui.theme.onyxGlassSurface
 
 fun onyxDockPillHeightDp(
@@ -153,6 +158,32 @@ fun OnyxBottomNavigationPill(
                 useLiveBackdropBlur = !isPreview,
                 blurEnabled = blurEnabled,
                 isDock = true
+            )
+            .then(
+                if (onyxTheme.appUiTheme == AppUiTheme.PURE_GLASS) {
+                    val isLight = onyxTheme.isLightTheme
+                    val glow = onyxTheme.borderGlowIntensity
+                    val topSheenBrush = remember(isLight, glow) {
+                        buildPureGlassTopEdgeSheenBrush(isLight = isLight, glow = glow)
+                    }
+                    Modifier.drawWithCache {
+                        val inset = outerCornerRadius.toPx().coerceAtMost(size.width * 0.25f)
+                        val y = 1.1.dp.toPx()
+                        val strokePx = 0.75.dp.toPx()
+                        onDrawWithContent {
+                            drawContent()
+                            drawLine(
+                                brush = topSheenBrush,
+                                start = Offset(inset, y),
+                                end = Offset((size.width - inset).coerceAtLeast(inset), y),
+                                strokeWidth = strokePx,
+                                cap = StrokeCap.Round
+                            )
+                        }
+                    }
+                } else {
+                    Modifier
+                }
             )
             .padding(horizontal = if (isDenseFiveTabLayout) 6.dp else 8.dp)
             .testTag(if (isPreview) "bottom_pill_nav_preview" else "bottom_pill_nav_bar")

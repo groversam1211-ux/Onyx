@@ -5045,21 +5045,6 @@ internal fun OnyxHomeTabContent(
                                     val onLeftPress = remember(leftFolder.bucketId) { { pressed: Boolean -> leftPressed = pressed } }
                                     val onRightPress = remember(rightFolder?.bucketId) { { pressed: Boolean -> rightPressed = pressed } }
 
-                                    val latestLeftSel = rememberUpdatedState(leftSelected)
-                                    val latestRightSel = rememberUpdatedState(rightSelected)
-                                    val latestLeftPressed = rememberUpdatedState(leftPressed)
-                                    val latestRightPressed = rememberUpdatedState(rightPressed)
-                                    val rowElevated by remember {
-                                        derivedStateOf {
-                                            latestLeftSel.value ||
-                                                latestRightSel.value ||
-                                                latestLeftPressed.value ||
-                                                latestRightPressed.value ||
-                                                leftSelProgress.value > 0.005f ||
-                                                rightSelProgress.value > 0.005f
-                                        }
-                                    }
-
                                     FolioSleeveScatterRow(
                                         domainSalt = FOLIO_UNBOUND_SALT,
                                         leftData = leftCardData,
@@ -5098,7 +5083,6 @@ internal fun OnyxHomeTabContent(
                                         } else null,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .zIndex(if (rowElevated) 20f else 0f)
                                             .animateItem(
                                                 fadeInSpec = null,
                                                 fadeOutSpec = null,

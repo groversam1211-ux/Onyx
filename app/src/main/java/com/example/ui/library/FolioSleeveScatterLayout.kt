@@ -448,7 +448,7 @@ internal fun FolioSleeveScatterRow(
                 val isPressed = if (index == 0) leftIsPressed else rightIsPressed
                 // LOCK zIndex 100% on overlapping pairs so touching borders NEVER pop/flip/z-fight
                 // across rest, press, single-select, or multi-select.
-                val dynamicZ = if (isOverlapRow) {
+                val dynamicZ = if (domainSalt == FOLIO_UNBOUND_SALT || isOverlapRow) {
                     p.zIndex
                 } else if (isPressed) {
                     10f + p.zIndex

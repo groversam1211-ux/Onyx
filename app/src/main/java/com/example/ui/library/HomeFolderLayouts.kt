@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.example.model.AppBaseThemeMode
+import com.example.model.AppUiTheme
 import com.example.model.GlassPocketsFolderStyle
 import com.example.model.NocturneGlobalSettings
 import com.example.model.VideoFolder
@@ -812,6 +813,7 @@ fun OnyxGlassPocketFolderCard(
 
         // Lower Frosted Glass Pocket Sleeve
         val pureRimBrush = remember(
+            onyxTheme.appUiTheme,
             onyxTheme.isPureGlassActive,
             onyxTheme.isLightTheme,
             onyxTheme.baseThemeMode,
@@ -821,6 +823,8 @@ fun OnyxGlassPocketFolderCard(
             if (onyxTheme.isPureGlassActive) pureGlassDirectionalRimBrush(onyxTheme) else null
         }
         val pureVeilBrush = remember(
+            onyxTheme.appUiTheme,
+            onyxTheme.glassStyle,
             onyxTheme.isPureGlassActive,
             onyxTheme.isLightTheme,
             onyxTheme.baseThemeMode
@@ -828,6 +832,7 @@ fun OnyxGlassPocketFolderCard(
             if (onyxTheme.isPureGlassActive) pureGlassFrostedVeilBrush(onyxTheme) else null
         }
         val pureLipBrush = remember(
+            onyxTheme.appUiTheme,
             onyxTheme.isPureGlassActive,
             onyxTheme.isLightTheme,
             onyxTheme.baseThemeMode,
@@ -892,9 +897,12 @@ fun OnyxGlassPocketFolderCard(
                 }
         ) {
             if (onyxTheme.isPureGlassActive && pureVeilBrush != null) {
+                val isPureGlassTheme = onyxTheme.appUiTheme == AppUiTheme.PURE_GLASS
                 PureGlassBlurredThumbnailLayer(
                     video = frontVideo,
                     fallbackTint = if (onyxTheme.isLightTheme) Color(0xFFEEF3FA) else Color(0xFF0B0E14),
+                    alpha = pureGlassBleedAlpha(onyxTheme),
+                    drawOpaqueBacking = !isPureGlassTheme,
                     modifier = Modifier.matchParentSize()
                 )
                 Box(

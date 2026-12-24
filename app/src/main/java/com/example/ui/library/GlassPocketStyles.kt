@@ -93,11 +93,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.OnyxThumbnailLoader
 import com.example.model.AppBaseThemeMode
+import com.example.model.AppUiTheme
+import com.example.model.HudGlassStyle
 import com.example.model.NocturneGlobalSettings
 import com.example.model.VideoFolder
 import com.example.model.VideoItem
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalOnyxThemeState
+import com.example.ui.theme.buildPureGlassDiagonalRimBrush
+import com.example.ui.theme.buildPureGlassTopEdgeSheenBrush
 import com.example.ui.theme.OnyxThemeState
 import com.example.ui.theme.SpaceGroteskFontFamily
 import androidx.compose.runtime.State
@@ -289,29 +293,113 @@ internal object PocketColorBleedCache {
     }
 }
 
-internal fun pureGlassFrostedVeilBrush(onyxTheme: OnyxThemeState): Brush {
+internal fun pureGlassBleedAlpha(onyxTheme: OnyxThemeState): Float {
+    if (onyxTheme.appUiTheme != AppUiTheme.PURE_GLASS) return 1f
     val isLight = onyxTheme.isLightTheme
-    val isAmoled = onyxTheme.baseThemeMode == AppBaseThemeMode.AMOLED
-    return when {
-        isLight -> Brush.verticalGradient(
-            0.00f to Color(0xFFFFFFFF).copy(alpha = 0.48f),
-            0.55f to Color(0xFFFFFFFF).copy(alpha = 0.52f),
-            1.00f to Color(0xFFFFFFFF).copy(alpha = 0.56f)
-        )
-        isAmoled -> Brush.verticalGradient(
-            0.00f to Color(0xFF080A0F).copy(alpha = 0.44f),
-            0.55f to Color(0xFF080A0F).copy(alpha = 0.48f),
-            1.00f to Color(0xFF080A0F).copy(alpha = 0.52f)
-        )
-        else -> Brush.verticalGradient(
-            0.00f to Color(0xFF0C1018).copy(alpha = 0.42f),
-            0.55f to Color(0xFF0C1018).copy(alpha = 0.46f),
-            1.00f to Color(0xFF0C1018).copy(alpha = 0.50f)
-        )
+    return when (onyxTheme.glassStyle) {
+        HudGlassStyle.PURE_GLASS -> if (isLight) 0.24f else 0.22f
+        HudGlassStyle.CRYSTAL_CLEAR_GLASS -> if (isLight) 0.22f else 0.20f
+        HudGlassStyle.SIMPLE_LIQUID_GLASS -> if (isLight) 0.30f else 0.28f
+        HudGlassStyle.SUSPENDED_LIQUID_GLASS -> if (isLight) 0.36f else 0.34f
+        HudGlassStyle.ULTRA_TRANSPARENT -> if (isLight) 0.42f else 0.38f
+        HudGlassStyle.LIGHT_BLUR -> if (isLight) 0.54f else 0.50f
+        HudGlassStyle.OBSIDIAN_ACRYLIC -> if (isLight) 0.62f else 0.58f
+        HudGlassStyle.DEEP_OBSIDIAN -> if (isLight) 0.54f else 0.60f
     }
 }
 
+internal fun pureGlassFrostedVeilBrush(onyxTheme: OnyxThemeState): Brush {
+    val isLight = onyxTheme.isLightTheme
+    val isAmoled = onyxTheme.baseThemeMode == AppBaseThemeMode.AMOLED
+    if (onyxTheme.appUiTheme != AppUiTheme.PURE_GLASS) {
+        return when {
+            isLight -> Brush.verticalGradient(
+                0.00f to Color(0xFFFFFFFF).copy(alpha = 0.48f),
+                0.55f to Color(0xFFFFFFFF).copy(alpha = 0.52f),
+                1.00f to Color(0xFFFFFFFF).copy(alpha = 0.56f)
+            )
+            isAmoled -> Brush.verticalGradient(
+                0.00f to Color(0xFF080A0F).copy(alpha = 0.44f),
+                0.55f to Color(0xFF080A0F).copy(alpha = 0.48f),
+                1.00f to Color(0xFF080A0F).copy(alpha = 0.52f)
+            )
+            else -> Brush.verticalGradient(
+                0.00f to Color(0xFF0C1018).copy(alpha = 0.42f),
+                0.55f to Color(0xFF0C1018).copy(alpha = 0.46f),
+                1.00f to Color(0xFF0C1018).copy(alpha = 0.50f)
+            )
+        }
+    }
+
+    val tintBase: Color
+    val topAlpha: Float
+    val midAlpha: Float
+    val bottomAlpha: Float
+    when (onyxTheme.glassStyle) {
+        HudGlassStyle.PURE_GLASS -> {
+            tintBase = if (isLight) Color(0xFFFFFFFF) else if (isAmoled) Color(0xFF070A10) else Color(0xFF0B111C)
+            topAlpha = if (isLight) 0.16f else 0.08f
+            midAlpha = if (isLight) 0.24f else 0.14f
+            bottomAlpha = if (isLight) 0.48f else 0.44f
+        }
+        HudGlassStyle.CRYSTAL_CLEAR_GLASS -> {
+            tintBase = if (isLight) Color(0xFFF3F8FF) else Color(0xFF08101C)
+            topAlpha = if (isLight) 0.14f else 0.07f
+            midAlpha = if (isLight) 0.22f else 0.12f
+            bottomAlpha = if (isLight) 0.46f else 0.42f
+        }
+        HudGlassStyle.SIMPLE_LIQUID_GLASS -> {
+            tintBase = if (isLight) Color(0xFFFFFFFF) else Color(0xFF0A101A)
+            topAlpha = if (isLight) 0.24f else 0.16f
+            midAlpha = if (isLight) 0.34f else 0.24f
+            bottomAlpha = if (isLight) 0.54f else 0.50f
+        }
+        HudGlassStyle.SUSPENDED_LIQUID_GLASS -> {
+            tintBase = if (isLight) Color(0xFFF7FAFF) else Color(0xFF0D1420)
+            topAlpha = if (isLight) 0.32f else 0.22f
+            midAlpha = if (isLight) 0.40f else 0.30f
+            bottomAlpha = if (isLight) 0.60f else 0.54f
+        }
+        HudGlassStyle.ULTRA_TRANSPARENT -> {
+            tintBase = if (isLight) Color(0xFFEEF2F8) else Color(0xFF0F141E)
+            topAlpha = if (isLight) 0.40f else 0.32f
+            midAlpha = if (isLight) 0.48f else 0.38f
+            bottomAlpha = if (isLight) 0.62f else 0.56f
+        }
+        HudGlassStyle.LIGHT_BLUR -> {
+            tintBase = if (isLight) Color(0xFFF6F9FF) else Color(0xFF101624)
+            topAlpha = if (isLight) 0.52f else 0.44f
+            midAlpha = if (isLight) 0.58f else 0.50f
+            bottomAlpha = if (isLight) 0.72f else 0.64f
+        }
+        HudGlassStyle.OBSIDIAN_ACRYLIC -> {
+            tintBase = if (isLight) Color(0xFFF3F6FB) else Color(0xFF0A0D14)
+            topAlpha = if (isLight) 0.62f else 0.56f
+            midAlpha = if (isLight) 0.68f else 0.62f
+            bottomAlpha = if (isLight) 0.78f else 0.74f
+        }
+        HudGlassStyle.DEEP_OBSIDIAN -> {
+            tintBase = if (isLight) Color(0xFFCBD4E2) else Color(0xFF090C11)
+            topAlpha = if (isLight) 0.46f else 0.58f
+            midAlpha = if (isLight) 0.56f else 0.64f
+            bottomAlpha = if (isLight) 0.68f else 0.76f
+        }
+    }
+    return Brush.verticalGradient(
+        0.00f to tintBase.copy(alpha = topAlpha),
+        0.52f to tintBase.copy(alpha = midAlpha),
+        1.00f to tintBase.copy(alpha = bottomAlpha)
+    )
+}
+
 internal fun pureGlassDirectionalRimBrush(onyxTheme: OnyxThemeState): Brush {
+    if (onyxTheme.appUiTheme == AppUiTheme.PURE_GLASS) {
+        return buildPureGlassDiagonalRimBrush(
+            isLight = onyxTheme.isLightTheme,
+            glow = onyxTheme.borderGlowIntensity,
+            accent = onyxTheme.accentColor
+        )
+    }
     val isLight = onyxTheme.isLightTheme
     val glow = onyxTheme.borderGlowIntensity.coerceIn(0f, 1f)
     val extraGlow = ((glow - 0.35f).coerceAtLeast(0f) / 0.65f).coerceIn(0f, 1f)
@@ -370,6 +458,12 @@ internal fun pureGlassDirectionalRimBrush(onyxTheme: OnyxThemeState): Brush {
 }
 
 internal fun pureGlassTopLipBrush(onyxTheme: OnyxThemeState): Brush {
+    if (onyxTheme.appUiTheme == AppUiTheme.PURE_GLASS) {
+        return buildPureGlassTopEdgeSheenBrush(
+            isLight = onyxTheme.isLightTheme,
+            glow = onyxTheme.borderGlowIntensity
+        )
+    }
     val isLight = onyxTheme.isLightTheme
     val glow = onyxTheme.borderGlowIntensity.coerceIn(0f, 1f)
     val rimScale = (0.72f + glow * 0.56f).coerceIn(0.65f, 1.18f)
@@ -438,17 +532,22 @@ internal fun rememberPureGlassBleedBitmap(video: VideoItem?): ImageBitmap? {
 internal fun PureGlassBlurredThumbnailLayer(
     video: VideoItem?,
     fallbackTint: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    alpha: Float = 1f,
+    drawOpaqueBacking: Boolean = true
 ) {
     val bleedBitmap = rememberPureGlassBleedBitmap(video)
 
-    Box(modifier = modifier.background(fallbackTint)) {
+    Box(
+        modifier = if (drawOpaqueBacking) modifier.background(fallbackTint) else modifier
+    ) {
         if (bleedBitmap != null) {
             Image(
                 bitmap = bleedBitmap,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 filterQuality = FilterQuality.High,
+                alpha = alpha,
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
@@ -950,6 +1049,8 @@ internal fun FrostedPocketFolderCard(
         resolveFolderDeckVisualSpec(onyxTheme)
     }
     val frostSpec = remember(
+        onyxTheme.appUiTheme,
+        onyxTheme.glassStyle,
         onyxTheme.isLightTheme,
         onyxTheme.baseThemeMode,
         onyxTheme.accentColor,
@@ -1126,9 +1227,12 @@ internal fun FrostedPocketFolderCard(
                 }
         ) {
             if (onyxTheme.isPureGlassActive) {
+                val isPureGlassTheme = onyxTheme.appUiTheme == AppUiTheme.PURE_GLASS
                 PureGlassBlurredThumbnailLayer(
                     video = frontVideo,
                     fallbackTint = if (onyxTheme.isLightTheme) Color(0xFFEEF3FA) else Color(0xFF0B0E14),
+                    alpha = pureGlassBleedAlpha(onyxTheme),
+                    drawOpaqueBacking = !isPureGlassTheme,
                     modifier = Modifier.fillMaxSize()
                 )
                 Box(
@@ -1939,6 +2043,8 @@ internal fun TabbedPocketFolderCard(
         resolveFolderDeckVisualSpec(onyxTheme)
     }
     val tabSpec = remember(
+        onyxTheme.appUiTheme,
+        onyxTheme.glassStyle,
         onyxTheme.isLightTheme,
         onyxTheme.baseThemeMode,
         onyxTheme.accentColor,
@@ -2113,9 +2219,12 @@ internal fun TabbedPocketFolderCard(
                     .clip(frontFlapShape)
             ) {
                 if (onyxTheme.isPureGlassActive) {
+                    val isPureGlassTheme = onyxTheme.appUiTheme == AppUiTheme.PURE_GLASS
                     PureGlassBlurredThumbnailLayer(
                         video = frontVideo,
                         fallbackTint = if (onyxTheme.isLightTheme) Color(0xFFEEF3FA) else Color(0xFF0B0E14),
+                        alpha = pureGlassBleedAlpha(onyxTheme),
+                        drawOpaqueBacking = !isPureGlassTheme,
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
@@ -2585,6 +2694,8 @@ private fun SleevePocketFolderCardContent(
     val onyxTheme = LocalOnyxThemeState.current
     val haptic = LocalHapticFeedback.current
     val sleeveSpec = remember(
+        onyxTheme.appUiTheme,
+        onyxTheme.glassStyle,
         onyxTheme.isLightTheme,
         onyxTheme.baseThemeMode,
         onyxTheme.accentColor,
@@ -2764,6 +2875,7 @@ private fun SleevePocketFolderCardContent(
                 )
             }
             val pureRimBrush = remember(
+                onyxTheme.appUiTheme,
                 onyxTheme.isLightTheme,
                 onyxTheme.baseThemeMode,
                 onyxTheme.borderGlowIntensity,
@@ -2772,6 +2884,7 @@ private fun SleevePocketFolderCardContent(
                 pureGlassDirectionalRimBrush(onyxTheme)
             }
             val pureLipBrush = remember(
+                onyxTheme.appUiTheme,
                 onyxTheme.isLightTheme,
                 onyxTheme.baseThemeMode,
                 onyxTheme.borderGlowIntensity
@@ -2785,9 +2898,12 @@ private fun SleevePocketFolderCardContent(
                     .fillMaxHeight()
                     .clip(sleeveShape)
             ) {
+                val isPureGlassTheme = onyxTheme.appUiTheme == AppUiTheme.PURE_GLASS
                 PureGlassBlurredThumbnailLayer(
                     video = frontVideo,
                     fallbackTint = sleeveSpec.frostBaseColor,
+                    alpha = pureGlassBleedAlpha(onyxTheme),
+                    drawOpaqueBacking = !isPureGlassTheme,
                     modifier = Modifier.fillMaxSize()
                 )
                 Box(
