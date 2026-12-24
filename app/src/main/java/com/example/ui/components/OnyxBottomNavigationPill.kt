@@ -1,12 +1,15 @@
 package com.example.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,12 +33,19 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.VideoLibrary
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,9 +54,14 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,6 +74,18 @@ import com.example.ui.theme.LocalOnyxThemeState
 import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.buildPureGlassTopEdgeSheenBrush
 import com.example.ui.theme.onyxGlassSurface
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+private const val DOCK_PILL_SPRING_DAMPING = 0.72f
+private const val DOCK_PILL_SPRING_STIFFNESS = 420f
+private const val DOCK_PILL_MAX_STRETCH_X = 0.15f
+private const val DOCK_PILL_MAX_SQUASH_Y = 0.06f
+private const val DOCK_PILL_DRAG_LIFT = 0.04f
+private const val DOCK_ICON_ARRIVAL_DELAY_MS = 45
 
 fun onyxDockPillHeightDp(
     showLabels: Boolean,
@@ -100,6 +127,10 @@ fun OnyxBottomNavigationPill(
     modifier: Modifier = Modifier
 ) {
     val onyxTheme = LocalOnyxThemeState.current
+    val haptic = LocalHapticFeedback.current
+    val coroutineScope = rememberCoroutineScope()
+    val animationsEnabled = rememberSystemAnimationsEnabled()
+
     val clampedHeightPercent = heightPercent.coerceIn(75, 130)
     val clampedMaxWidthPercent = maxWidthPercent.coerceIn(65, 100)
     val clampedSpacingDp = buttonSpacingDp.coerceIn(0, 32)
@@ -123,14 +154,55 @@ fun OnyxBottomNavigationPill(
     val selectedTabIndex = safeTabs.indexOf(activeTab).coerceIn(0, tabCount - 1)
     val isDenseFiveTabLayout = tabCount >= 5
 
-    val animatedTabIndex by animateFloatAsState(
-        targetValue = selectedTabIndex.toFloat(),
-        animationSpec = spring(
-            dampingRatio = 0.68f,
-            stiffness = 400f
-        ),
-        label = "BottomNavPillGlide"
+    val currentActiveTab by rememberUpdatedState(activeTab)
+    val currentSelectedIndex by rememberUpdatedState(selectedTabIndex)
+    val currentOnSelectTab by rememberUpdatedState(onSelectTab)
+    val currentSafeTabs by rememberUpdatedState(safeTabs)
+
+    val pillPosAnimatable = remember { Animatable(selectedTabIndex.toFloat()) }
+    var isDraggingPill by remember { mutableStateOf(false) }
+    var dragIndexFloat by remember { mutableFloatStateOf(selectedTabIndex.toFloat()) }
+    var dragVelocitySlotsPerSec by remember { mutableFloatStateOf(0f) }
+    var hoveredDragSlot by remember { mutableIntStateOf(selectedTabIndex) }
+
+    val dragLiftProgress by animateFloatAsState(
+        targetValue = if (isDraggingPill) 1f else 0f,
+        animationSpec = if (animationsEnabled) {
+            spring(dampingRatio = 0.78f, stiffness = 560f)
+        } else {
+            tween(durationMillis = 0)
+        },
+        label = "BottomNavPillDragLift"
     )
+
+    // Synchronized per-tab icon micro-animation triggers & arrival delays
+    val tabTriggerCounts = remember { mutableStateMapOf<BottomTab, Int>() }
+    val tabArrivalDelays = remember { mutableStateMapOf<BottomTab, Int>() }
+    var lastHandledTab by remember { mutableStateOf(activeTab) }
+
+    LaunchedEffect(selectedTabIndex, tabCount, isDraggingPill, animationsEnabled) {
+        if (isDraggingPill) return@LaunchedEffect
+        val target = selectedTabIndex.coerceIn(0, tabCount - 1).toFloat()
+        if (!animationsEnabled) {
+            pillPosAnimatable.snapTo(target)
+        } else {
+            pillPosAnimatable.animateTo(
+                targetValue = target,
+                animationSpec = spring(
+                    dampingRatio = DOCK_PILL_SPRING_DAMPING,
+                    stiffness = DOCK_PILL_SPRING_STIFFNESS
+                )
+            )
+        }
+    }
+
+    LaunchedEffect(activeTab) {
+        if (activeTab != lastHandledTab) {
+            tabArrivalDelays[activeTab] = DOCK_ICON_ARRIVAL_DELAY_MS
+            tabTriggerCounts[activeTab] = (tabTriggerCounts[activeTab] ?: 0) + 1
+            lastHandledTab = activeTab
+        }
+    }
 
     val widthFraction = clampedMaxWidthPercent / 100f
     Box(
@@ -202,6 +274,7 @@ fun OnyxBottomNavigationPill(
             val effectiveSpacingDp = clampedSpacingDp.dp.coerceAtMost(maxAllowedSpacingDp)
             val totalSpacingDp = effectiveSpacingDp * (tabCount - 1)
             val slotWidthDp = ((maxWidth - totalSpacingDp) / tabCount).coerceAtLeast(24.dp)
+            val slotWidthPx = with(density) { slotWidthDp.toPx() }
             val slotStepPx = with(density) { (slotWidthDp + effectiveSpacingDp).toPx() }
 
             // Layer 1 (Background): Single shared active-tab squircle pill gliding on the GPU
@@ -211,10 +284,27 @@ fun OnyxBottomNavigationPill(
                     .width(slotWidthDp)
                     .height(innerItemHeight)
                     .graphicsLayer {
-                        translationX = animatedTabIndex * slotStepPx
-                        val travelFactor = kotlin.math.abs(selectedTabIndex - animatedTabIndex).coerceIn(0f, 1.2f)
-                        scaleX = 1f + (travelFactor * 0.10f)
-                        scaleY = 1f - (travelFactor * 0.03f)
+                        val pos = if (isDraggingPill) dragIndexFloat else pillPosAnimatable.value
+                        translationX = pos * slotStepPx
+                        val velFactor = if (isDraggingPill) {
+                            (dragVelocitySlotsPerSec / 14f).coerceIn(0f, 1f)
+                        } else {
+                            (abs(pillPosAnimatable.velocity) / 14f).coerceIn(0f, 1f)
+                        }
+                        val travelFactor = if (isDraggingPill) {
+                            0f
+                        } else {
+                            (abs(selectedTabIndex - pos) / 1.25f).coerceIn(0f, 1f)
+                        }
+                        val dropletEnergy = if (animationsEnabled) {
+                            max(velFactor, travelFactor).coerceIn(0f, 1f)
+                        } else {
+                            0f
+                        }
+                        val liftScale = 1f + (dragLiftProgress * DOCK_PILL_DRAG_LIFT)
+                        transformOrigin = TransformOrigin.Center
+                        scaleX = (1f + (dropletEnergy * DOCK_PILL_MAX_STRETCH_X)) * liftScale
+                        scaleY = (1f - (dropletEnergy * DOCK_PILL_MAX_SQUASH_Y)) * liftScale
                     }
                     .clip(innerPillShape)
                     .background(onyxTheme.activeTabPillColor)
@@ -227,20 +317,22 @@ fun OnyxBottomNavigationPill(
                     )
             )
 
-            // Layer 2 (Foreground): Equal-width tab items with safe dynamic spacing & no ripple clash
+            // Layer 2 (Foreground): Equal-width tab items with safe dynamic spacing & drag-to-scrub
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(effectiveSpacingDp),
                 modifier = Modifier.fillMaxSize()
             ) {
-                safeTabs.forEach { tab ->
-                    val selected = activeTab == tab
+                safeTabs.forEachIndexed { index, tab ->
+                    val visuallySelected = if (isDraggingPill) hoveredDragSlot == index else activeTab == tab
                     val contentColor by animateColorAsState(
-                        targetValue = if (selected) onyxTheme.primaryTextColor else onyxTheme.secondaryTextColor,
-                        animationSpec = tween(180),
+                        targetValue = if (visuallySelected) onyxTheme.primaryTextColor else onyxTheme.secondaryTextColor,
+                        animationSpec = if (animationsEnabled) tween(180) else tween(0),
                         label = "BottomNavTabColor_${tab.name}"
                     )
                     val tabInteractionSource = remember(tab) { MutableInteractionSource() }
+                    val tabTriggerKey = tabTriggerCounts[tab] ?: 0
+                    val tabArrivalDelay = tabArrivalDelays[tab] ?: 0
 
                     Box(
                         contentAlignment = Alignment.Center,
@@ -256,9 +348,110 @@ fun OnyxBottomNavigationPill(
                                 indication = null
                             ) {
                                 if (isInteractable) {
+                                    val distance = abs(index - currentSelectedIndex)
+                                    val delayMs = if (tab != currentActiveTab && distance >= 1) {
+                                        DOCK_ICON_ARRIVAL_DELAY_MS
+                                    } else {
+                                        0
+                                    }
+                                    tabArrivalDelays[tab] = delayMs
+                                    tabTriggerCounts[tab] = (tabTriggerCounts[tab] ?: 0) + 1
+                                    lastHandledTab = tab
                                     onSelectTab(tab)
                                 }
                             }
+                            .then(
+                                if (isInteractable && !isPreview && tabCount > 1 && slotStepPx > 1f) {
+                                    Modifier.pointerInput(index, tabCount, slotStepPx, slotWidthPx, isInteractable) {
+                                        val touchSlop = viewConfiguration.touchSlop
+                                        val slotOriginX = index * slotStepPx
+                                        awaitEachGesture {
+                                            val down = awaitFirstDown(requireUnconsumed = false)
+                                            var dragStarted = false
+                                            var totalDx = 0f
+                                            var totalDy = 0f
+                                            var lastEventTimeMs = down.uptimeMillis
+                                            var lastSlotIdx = index.coerceIn(0, tabCount - 1)
+
+                                            try {
+                                                while (true) {
+                                                    val event = awaitPointerEvent()
+                                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                                    if (!change.pressed) {
+                                                        if (dragStarted) {
+                                                            val releaseIdx = dragIndexFloat.roundToInt().coerceIn(0, tabCount - 1)
+                                                            val targetTab = currentSafeTabs.getOrNull(releaseIdx)
+                                                            val snappedFrom = dragIndexFloat
+                                                            coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                                                pillPosAnimatable.snapTo(snappedFrom)
+                                                            }
+                                                            if (targetTab != null) {
+                                                                tabArrivalDelays[targetTab] = 0
+                                                                tabTriggerCounts[targetTab] = (tabTriggerCounts[targetTab] ?: 0) + 1
+                                                                lastHandledTab = targetTab
+                                                                currentOnSelectTab(targetTab)
+                                                            }
+                                                            isDraggingPill = false
+                                                            dragVelocitySlotsPerSec = 0f
+                                                            change.consume()
+                                                        }
+                                                        break
+                                                    }
+
+                                                    val delta = change.positionChange()
+                                                    totalDx += delta.x
+                                                    totalDy += delta.y
+
+                                                    if (!dragStarted) {
+                                                        if (abs(totalDx) > touchSlop && abs(totalDx) >= abs(totalDy)) {
+                                                            dragStarted = true
+                                                            isDraggingPill = true
+                                                            val pillX = slotOriginX + change.position.x
+                                                            val initialContinuous = ((pillX - slotWidthPx * 0.5f) / slotStepPx)
+                                                                .coerceIn(0f, (tabCount - 1).toFloat())
+                                                            dragIndexFloat = initialContinuous
+                                                            lastSlotIdx = initialContinuous.roundToInt().coerceIn(0, tabCount - 1)
+                                                            hoveredDragSlot = lastSlotIdx
+                                                            lastEventTimeMs = change.uptimeMillis
+                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                            change.consume()
+                                                        } else if (abs(totalDy) > touchSlop && abs(totalDy) > abs(totalDx)) {
+                                                            break
+                                                        }
+                                                    } else {
+                                                        val pillX = slotOriginX + change.position.x
+                                                        val continuous = ((pillX - slotWidthPx * 0.5f) / slotStepPx)
+                                                            .coerceIn(0f, (tabCount - 1).toFloat())
+                                                        val dtSec = ((change.uptimeMillis - lastEventTimeMs).coerceAtLeast(1L)) / 1000f
+                                                        val instantVel = abs(continuous - dragIndexFloat) / dtSec
+                                                        dragVelocitySlotsPerSec = (dragVelocitySlotsPerSec * 0.55f) + (instantVel * 0.45f)
+                                                        lastEventTimeMs = change.uptimeMillis
+                                                        dragIndexFloat = continuous
+                                                        val nearest = continuous.roundToInt().coerceIn(0, tabCount - 1)
+                                                        if (nearest != lastSlotIdx) {
+                                                            lastSlotIdx = nearest
+                                                            hoveredDragSlot = nearest
+                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        }
+                                                        change.consume()
+                                                    }
+                                                }
+                                            } finally {
+                                                if (dragStarted && isDraggingPill) {
+                                                    val snappedFrom = dragIndexFloat
+                                                    coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                                        pillPosAnimatable.snapTo(snappedFrom)
+                                                    }
+                                                    isDraggingPill = false
+                                                    dragVelocitySlotsPerSec = 0f
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    Modifier
+                                }
+                            )
                             .padding(horizontal = if (isDenseFiveTabLayout) 2.dp else 4.dp)
                             .testTag(
                                 if (isPreview) "preview_bottom_tab_${tab.name.lowercase()}"
@@ -276,10 +469,16 @@ fun OnyxBottomNavigationPill(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center
                             ) {
-                                Icon(
-                                    imageVector = tab.navIcon(),
+                                OnyxDockAnimatedIcon(
+                                    tab = tab,
+                                    isSelected = visuallySelected,
+                                    baseInk = contentColor,
+                                    accentColor = onyxTheme.accentColor,
+                                    pillBackgroundColor = onyxTheme.activeTabPillColor,
+                                    isLightTheme = onyxTheme.isLightTheme,
+                                    triggerKey = tabTriggerKey,
+                                    arrivalDelayMs = tabArrivalDelay,
                                     contentDescription = tab.label,
-                                    tint = contentColor,
                                     modifier = Modifier.size(iconSize)
                                 )
                                 Spacer(modifier = Modifier.height(spacerDp))
@@ -297,10 +496,16 @@ fun OnyxBottomNavigationPill(
                         } else {
                             val baseIconDp = if (isDenseFiveTabLayout) 23f else 25f
                             val iconSize = (baseIconDp * heightScale.coerceIn(0.82f, 1.24f)).dp
-                            Icon(
-                                imageVector = tab.navIcon(),
+                            OnyxDockAnimatedIcon(
+                                tab = tab,
+                                isSelected = visuallySelected,
+                                baseInk = contentColor,
+                                accentColor = onyxTheme.accentColor,
+                                pillBackgroundColor = onyxTheme.activeTabPillColor,
+                                isLightTheme = onyxTheme.isLightTheme,
+                                triggerKey = tabTriggerKey,
+                                arrivalDelayMs = tabArrivalDelay,
                                 contentDescription = tab.label,
-                                tint = contentColor,
                                 modifier = Modifier.size(iconSize)
                             )
                         }
