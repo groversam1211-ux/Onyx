@@ -14,6 +14,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -23,6 +25,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -153,6 +156,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -243,10 +247,12 @@ import com.example.ui.theme.NocturneEmerald
 import com.example.ui.theme.OledBlack
 import com.example.ui.theme.OnyxActivePill
 import com.example.ui.theme.SpaceGroteskFontFamily
+import com.example.ui.theme.OnyxThemeState
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.resolveAppThemePalette
+import com.example.ui.theme.resolveMaterialTonalTokens
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -466,17 +472,29 @@ fun NocturneSettingsScreen(
                     }
                 },
                 modifier = Modifier
-                    .size(38.dp)
+                    .size(if (onyxTheme.isMaterialExpressive) 42.dp else 38.dp)
                     .clip(CircleShape)
-                    .background(onyxTheme.glassElevatedColor)
-                    .border(onyxTheme.dockBorderWidth, onyxTheme.dockBorderColor, CircleShape)
+                    .background(
+                        if (onyxTheme.isMaterialExpressive) {
+                            onyxTheme.m3SurfaceContainerHigh
+                        } else {
+                            onyxTheme.glassElevatedColor
+                        }
+                    )
+                    .then(
+                        if (onyxTheme.isMaterialExpressive) {
+                            Modifier
+                        } else {
+                            Modifier.border(onyxTheme.dockBorderWidth, onyxTheme.dockBorderColor, CircleShape)
+                        }
+                    )
                     .testTag("settings_back_button")
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = "Back",
-                    tint = TextPrimary,
-                    modifier = Modifier.size(18.dp)
+                    tint = if (onyxTheme.isMaterialExpressive) onyxTheme.m3OnSurface else TextPrimary,
+                    modifier = Modifier.size(if (onyxTheme.isMaterialExpressive) 20.dp else 18.dp)
                 )
             }
             Spacer(modifier = Modifier.width(12.dp))
@@ -485,8 +503,8 @@ fun NocturneSettingsScreen(
                     text = category.title,
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 22.sp,
-                    color = TextPrimary
+                    fontSize = if (onyxTheme.isMaterialExpressive) 24.sp else 22.sp,
+                    color = if (onyxTheme.isMaterialExpressive) onyxTheme.m3OnSurface else TextPrimary
                 )
                 val resolvedSubtitle = if (
                     category == SettingsCategory.NAVIGATION_BAR &&
@@ -500,7 +518,7 @@ fun NocturneSettingsScreen(
                     text = resolvedSubtitle,
                     fontFamily = InterFontFamily,
                     fontSize = 12.sp,
-                    color = TextSecondary
+                    color = if (onyxTheme.isMaterialExpressive) onyxTheme.m3OnSurfaceVariant else TextSecondary
                 )
             }
 
@@ -1175,11 +1193,52 @@ fun NocturneSettingsScreen(
 }
 
 @Composable
+private fun resolveM3CategoryBadgeColors(
+    category: SettingsCategory,
+    onyxTheme: OnyxThemeState
+): Pair<Color, Color> {
+    val isLight = onyxTheme.isLightTheme
+    return when (category) {
+        SettingsCategory.UI_THEMES -> onyxTheme.m3PrimaryContainer to onyxTheme.m3OnPrimaryContainer
+        SettingsCategory.LIST -> onyxTheme.m3SecondaryContainer to onyxTheme.m3OnSecondaryContainer
+        SettingsCategory.PLAYER -> onyxTheme.m3TertiaryContainer to onyxTheme.m3OnTertiaryContainer
+        SettingsCategory.BACKGROUND_PIP ->
+            if (isLight) Color(0xFFCDEEF0) to Color(0xFF004F55) else Color(0xFF124A50) to Color(0xFFA7ECF2)
+        SettingsCategory.AUDIO ->
+            if (isLight) Color(0xFFCFF3DC) to Color(0xFF0D522D) else Color(0xFF15492B) to Color(0xFFA8F0C4)
+        SettingsCategory.SUBTITLE ->
+            if (isLight) Color(0xFFFFE7C2) to Color(0xFF5D3A00) else Color(0xFF523400) to Color(0xFFFFDCA3)
+        SettingsCategory.GENERAL ->
+            if (isLight) Color(0xFFE6DDFF) to Color(0xFF391E73) else Color(0xFF3C2566) to Color(0xFFE6DDFF)
+        SettingsCategory.ABOUT ->
+            if (isLight) Color(0xFFFFD8DE) to Color(0xFF6B1427) else Color(0xFF5B1F2D) to Color(0xFFFFCFD7)
+        else -> onyxTheme.m3SecondaryContainer to onyxTheme.m3OnSecondaryContainer
+    }
+}
+
+private fun resolveM3NavTileBadgeColors(
+    testTag: String,
+    onyxTheme: OnyxThemeState
+): Pair<Color, Color> {
+    val isLight = onyxTheme.isLightTheme
+    return when (testTag) {
+        "setting_navigation_bar_button" -> onyxTheme.m3PrimaryContainer to onyxTheme.m3OnPrimaryContainer
+        "setting_visual_styling_button" -> onyxTheme.m3TertiaryContainer to onyxTheme.m3OnTertiaryContainer
+        "setting_app_font_button" ->
+            if (isLight) Color(0xFFCDEEF0) to Color(0xFF004F55) else Color(0xFF124A50) to Color(0xFFA7ECF2)
+        "setting_performance_effects_button" ->
+            if (isLight) Color(0xFFCFF3DC) to Color(0xFF0D522D) else Color(0xFF15492B) to Color(0xFFA8F0C4)
+        else -> onyxTheme.m3SecondaryContainer to onyxTheme.m3OnSecondaryContainer
+    }
+}
+
+@Composable
 private fun SettingsRootOverview(
     isSyncEnabled: Boolean = true,
     onSelectCategory: (SettingsCategory) -> Unit
 ) {
     // Clean Main Settings Screen: ONLY shows the vertical list of Settings Category Folders
+    val onyxTheme = LocalOnyxThemeState.current
     val iconTint = TextPrimary
     val categories = remember(iconTint) {
         listOf(
@@ -1205,21 +1264,28 @@ private fun SettingsRootOverview(
             top = 8.dp,
             bottom = settingsBottomContentPadding()
         ),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(if (onyxTheme.isMaterialExpressive) 3.dp else 12.dp),
         modifier = Modifier.fillMaxSize()
     ) {
-        items(
+        itemsIndexed(
             items = categories,
-            key = { it.first.name },
-            contentType = { "settings_category_card" }
-        ) { (category, icon, tint) ->
+            key = { _, item -> item.first.name },
+            contentType = { _, _ -> "settings_category_card" }
+        ) { index, (category, icon, tint) ->
             val onCategoryClick = remember(category, onSelectCategory) {
                 { onSelectCategory(category) }
+            }
+            val segment = when {
+                categories.size == 1 -> null
+                index == 0 -> SettingsCardSegment.TOP
+                index == categories.lastIndex -> SettingsCardSegment.BOTTOM
+                else -> SettingsCardSegment.MIDDLE
             }
             SettingsCategoryCard(
                 category = category,
                 icon = icon,
                 tint = tint,
+                segment = segment,
                 onClick = onCategoryClick
             )
         }
@@ -1234,9 +1300,85 @@ private fun SettingsCategoryCard(
     category: SettingsCategory,
     icon: ImageVector,
     tint: Color,
+    segment: SettingsCardSegment? = null,
     onClick: () -> Unit
 ) {
     val onyxTheme = LocalOnyxThemeState.current
+    if (onyxTheme.isMaterialExpressive) {
+        val m3Shape = remember(segment) {
+            when (segment) {
+                SettingsCardSegment.TOP -> RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 6.dp, bottomEnd = 6.dp)
+                SettingsCardSegment.MIDDLE -> RoundedCornerShape(6.dp)
+                SettingsCardSegment.BOTTOM -> RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 24.dp, bottomEnd = 24.dp)
+                null -> RoundedCornerShape(24.dp)
+            }
+        }
+        val (badgeBg, badgeTint) = resolveM3CategoryBadgeColors(category, onyxTheme)
+        val interactionSource = remember { MutableInteractionSource() }
+        val isPressed by interactionSource.collectIsPressedAsState()
+        val pressScale by animateFloatAsState(
+            targetValue = if (isPressed) 0.985f else 1f,
+            animationSpec = spring(dampingRatio = 0.72f, stiffness = 550f),
+            label = "m3e_cat_press_scale"
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    scaleX = pressScale
+                    scaleY = pressScale
+                }
+                .clip(m3Shape)
+                .background(
+                    if (onyxTheme.baseThemeMode == AppBaseThemeMode.AMOLED) {
+                        onyxTheme.m3SurfaceContainerLow
+                    } else {
+                        onyxTheme.m3SurfaceContainer
+                    }
+                )
+                .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
+                .padding(horizontal = 16.dp, vertical = 15.dp)
+                .testTag("settings_category_${category.name.lowercase()}")
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(badgeBg)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = category.title,
+                    tint = badgeTint,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = category.title,
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 16.sp,
+                    color = onyxTheme.m3OnSurface
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = category.subtitle,
+                    fontSize = 12.sp,
+                    color = onyxTheme.m3OnSurfaceVariant
+                )
+            }
+            Icon(
+                imageVector = Icons.Default.ChevronRight,
+                contentDescription = null,
+                tint = onyxTheme.m3OnSurfaceVariant.copy(alpha = 0.72f)
+            )
+        }
+        return
+    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -1682,6 +1824,95 @@ private fun UiThemesNavigationTile(
     onClick: () -> Unit
 ) {
     val onyxTheme = LocalOnyxThemeState.current
+    if (onyxTheme.isMaterialExpressive) {
+        val m3Shape = RoundedCornerShape(24.dp)
+        val (badgeBg, badgeTint) = resolveM3NavTileBadgeColors(testTag, onyxTheme)
+        val interactionSource = remember { MutableInteractionSource() }
+        val isPressed by interactionSource.collectIsPressedAsState()
+        val pressScale by animateFloatAsState(
+            targetValue = if (isPressed) 0.985f else 1f,
+            animationSpec = spring(dampingRatio = 0.72f, stiffness = 550f),
+            label = "m3e_nav_tile_press_scale"
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 76.dp)
+                .graphicsLayer {
+                    scaleX = pressScale
+                    scaleY = pressScale
+                }
+                .clip(m3Shape)
+                .background(
+                    if (onyxTheme.baseThemeMode == AppBaseThemeMode.AMOLED) {
+                        onyxTheme.m3SurfaceContainerLow
+                    } else {
+                        onyxTheme.m3SurfaceContainer
+                    }
+                )
+                .settingsHighlightPulse(
+                    isHighlighted = isHighlighted,
+                    accentColor = onyxTheme.m3Primary,
+                    shape = m3Shape
+                )
+                .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+                .testTag(testTag)
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(badgeBg)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = iconContentDescription,
+                    tint = badgeTint,
+                    modifier = Modifier.size(21.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 15.sp,
+                    color = onyxTheme.m3OnSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(5.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(onyxTheme.m3SurfaceContainerHigh)
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = subtitle,
+                        fontFamily = InterFontFamily,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 11.sp,
+                        color = onyxTheme.m3OnSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Icon(
+                imageVector = Icons.Default.ChevronRight,
+                contentDescription = null,
+                tint = onyxTheme.m3OnSurfaceVariant.copy(alpha = 0.72f),
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        return
+    }
     val cardShape = RoundedCornerShape(18.dp)
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -1901,11 +2132,20 @@ private fun AppUiThemePreviewCard(
     modifier: Modifier = Modifier
 ) {
     val onyxTheme = LocalOnyxThemeState.current
-    val previewPalette = remember(baseThemeMode, theme, dynamicCinemaAmbientColor) {
+    val previewContext = LocalContext.current
+    val previewM3Tokens = remember(previewContext, baseThemeMode, onyxTheme.accentOption, theme) {
+        if (theme == AppUiTheme.MATERIAL_EXPRESSIVE) {
+            resolveMaterialTonalTokens(previewContext, baseThemeMode, onyxTheme.accentOption)
+        } else {
+            null
+        }
+    }
+    val previewPalette = remember(baseThemeMode, theme, dynamicCinemaAmbientColor, previewM3Tokens) {
         resolveAppThemePalette(
             mode = baseThemeMode,
             theme = theme,
-            dynamicCinemaTopColor = dynamicCinemaAmbientColor
+            dynamicCinemaTopColor = dynamicCinemaAmbientColor,
+            materialTonalTokens = previewM3Tokens
         )
     }
     val previewBrush = remember(previewPalette) {
@@ -2073,6 +2313,50 @@ private fun AppUiThemePreviewCard(
             }
 
             // 2 Miniature List-Row Bars with exact theme card fill & border
+            if (theme == AppUiTheme.MATERIAL_EXPRESSIVE && previewM3Tokens != null) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    val topShape = RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 2.dp, bottomEnd = 2.dp)
+                    val bottomShape = RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp, bottomStart = 6.dp, bottomEnd = 6.dp)
+                    repeat(2) { rowIdx ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(13.dp)
+                                .clip(if (rowIdx == 0) topShape else bottomShape)
+                                .background(
+                                    if (baseThemeMode == AppBaseThemeMode.AMOLED) {
+                                        previewM3Tokens.m3SurfaceContainerLow
+                                    } else {
+                                        previewM3Tokens.m3SurfaceContainer
+                                    }
+                                )
+                                .padding(horizontal = 4.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.5.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (rowIdx == 0) {
+                                            previewM3Tokens.m3PrimaryContainer
+                                        } else {
+                                            previewM3Tokens.m3TertiaryContainer
+                                        }
+                                    )
+                            )
+                            Spacer(modifier = Modifier.width(4.5.dp))
+                            Box(
+                                modifier = Modifier
+                                    .width(if (rowIdx == 0) 34.dp else 26.dp)
+                                    .height(3.dp)
+                                    .clip(CircleShape)
+                                    .background(previewM3Tokens.m3OnSurface.copy(alpha = 0.80f))
+                            )
+                        }
+                    }
+                }
+            } else {
             Column(verticalArrangement = Arrangement.spacedBy(3.5.dp)) {
                 repeat(2) { rowIdx ->
                     Row(
@@ -2125,6 +2409,7 @@ private fun AppUiThemePreviewCard(
                         )
                     }
                 }
+            }
             }
 
             // Miniature Floating Bottom Navigation Dock Pill
@@ -5829,19 +6114,34 @@ private fun VisualStylingSettingsSubScreen(
                 ) {
                     rowStyles.forEach { style ->
                         val selected = settings.hudGlassStyle == style
+                        val isM3e = onyxTheme.isMaterialExpressive
+                        val chipShape = RoundedCornerShape(if (isM3e) 16.dp else 12.dp)
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (selected) OnyxActivePill else NocturneCardElevated)
-                                .border(
-                                    width = 1.dp,
-                                    color = if (selected) accentColor else NocturneBorder,
-                                    shape = RoundedCornerShape(12.dp)
+                                .clip(chipShape)
+                                .background(
+                                    when {
+                                        isM3e && selected -> onyxTheme.m3PrimaryContainer
+                                        isM3e -> onyxTheme.m3SurfaceContainerHigh
+                                        selected -> OnyxActivePill
+                                        else -> NocturneCardElevated
+                                    }
+                                )
+                                .then(
+                                    if (isM3e) {
+                                        Modifier
+                                    } else {
+                                        Modifier.border(
+                                            width = 1.dp,
+                                            color = if (selected) accentColor else NocturneBorder,
+                                            shape = chipShape
+                                        )
+                                    }
                                 )
                                 .clickable { onUpdate { it.copy(hudGlassStyle = style) } }
-                                .padding(horizontal = 12.dp, vertical = 9.dp)
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
                                 .testTag("glass_style_${style.name.lowercase()}")
                         ) {
                             Text(
@@ -5849,7 +6149,12 @@ private fun VisualStylingSettingsSubScreen(
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 12.sp,
-                                color = if (selected) TextPrimary else TextSecondary,
+                                color = when {
+                                    isM3e && selected -> onyxTheme.m3OnPrimaryContainer
+                                    isM3e -> onyxTheme.m3OnSurfaceVariant
+                                    selected -> TextPrimary
+                                    else -> TextSecondary
+                                },
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -6935,6 +7240,53 @@ private fun SettingsSectionCard(
     content: @Composable () -> Unit
 ) {
     val onyxTheme = LocalOnyxThemeState.current
+    if (onyxTheme.isMaterialExpressive) {
+        val m3Shape = RoundedCornerShape(24.dp)
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = title,
+                fontFamily = SpaceGroteskFontFamily,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp,
+                letterSpacing = 0.2.sp,
+                color = onyxTheme.m3Primary,
+                modifier = Modifier.padding(
+                    start = 8.dp,
+                    bottom = if (subtitle.isNullOrBlank()) 8.dp else 2.dp
+                )
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    fontFamily = InterFontFamily,
+                    fontSize = 12.sp,
+                    color = onyxTheme.m3OnSurfaceVariant,
+                    modifier = Modifier.padding(start = 8.dp, bottom = 8.dp)
+                )
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(m3Shape)
+                    .background(
+                        if (onyxTheme.baseThemeMode == AppBaseThemeMode.AMOLED) {
+                            onyxTheme.m3SurfaceContainerLow
+                        } else {
+                            onyxTheme.m3SurfaceContainer
+                        }
+                    )
+                    .settingsHighlightPulse(
+                        isHighlighted = isHighlighted,
+                        accentColor = onyxTheme.m3Primary,
+                        shape = m3Shape
+                    )
+                    .padding(16.dp)
+            ) {
+                content()
+            }
+        }
+        return
+    }
     val containerShape = RoundedCornerShape(18.dp)
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
@@ -7019,13 +7371,13 @@ private fun SettingsSectionCardHeader(
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
             text = title,
-            fontFamily = JetBrainsMonoFontFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = 11.sp,
-            letterSpacing = 0.8.sp,
-            color = onyxTheme.accentColor,
+            fontFamily = if (onyxTheme.isMaterialExpressive) SpaceGroteskFontFamily else JetBrainsMonoFontFamily,
+            fontWeight = if (onyxTheme.isMaterialExpressive) FontWeight.SemiBold else FontWeight.Bold,
+            fontSize = if (onyxTheme.isMaterialExpressive) 13.sp else 11.sp,
+            letterSpacing = if (onyxTheme.isMaterialExpressive) 0.2.sp else 0.8.sp,
+            color = if (onyxTheme.isMaterialExpressive) onyxTheme.m3Primary else onyxTheme.accentColor,
             modifier = Modifier.padding(
-                start = 4.dp,
+                start = if (onyxTheme.isMaterialExpressive) 8.dp else 4.dp,
                 bottom = if (subtitle.isNullOrBlank()) 8.dp else 2.dp
             )
         )
@@ -7034,8 +7386,8 @@ private fun SettingsSectionCardHeader(
                 text = subtitle,
                 fontFamily = InterFontFamily,
                 fontSize = 12.sp,
-                color = TextSecondary,
-                modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
+                color = if (onyxTheme.isMaterialExpressive) onyxTheme.m3OnSurfaceVariant else TextSecondary,
+                modifier = Modifier.padding(start = if (onyxTheme.isMaterialExpressive) 8.dp else 4.dp, bottom = 8.dp)
             )
         }
         SettingsSectionCardSegmentBox(
@@ -7057,6 +7409,50 @@ private fun SettingsSectionCardSegmentBox(
     content: @Composable () -> Unit
 ) {
     val onyxTheme = LocalOnyxThemeState.current
+    if (onyxTheme.isMaterialExpressive) {
+        val m3Shape = remember(segment) {
+            when (segment) {
+                SettingsCardSegment.TOP -> RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 6.dp, bottomEnd = 6.dp)
+                SettingsCardSegment.MIDDLE -> RoundedCornerShape(6.dp)
+                SettingsCardSegment.BOTTOM -> RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 24.dp, bottomEnd = 24.dp)
+            }
+        }
+        val bgTint by animateColorAsState(
+            targetValue = if (isHighlighted) onyxTheme.m3Primary.copy(alpha = 0.14f) else Color.Transparent,
+            animationSpec = tween(durationMillis = 320),
+            label = "m3e_segment_highlight_bg"
+        )
+        val effectiveGap = if (outerBottomSpacing > 0.dp) {
+            outerBottomSpacing
+        } else if (segment != SettingsCardSegment.BOTTOM) {
+            3.dp
+        } else {
+            0.dp
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = effectiveGap)
+                .clip(m3Shape)
+                .background(
+                    if (onyxTheme.baseThemeMode == AppBaseThemeMode.AMOLED) {
+                        onyxTheme.m3SurfaceContainerLow
+                    } else {
+                        onyxTheme.m3SurfaceContainer
+                    }
+                )
+                .background(bgTint)
+                .padding(
+                    start = 14.dp,
+                    end = 14.dp,
+                    top = if (segment == SettingsCardSegment.TOP) 14.dp else 10.dp,
+                    bottom = if (contentBottomPadding > 0.dp) contentBottomPadding else 10.dp
+                )
+        ) {
+            content()
+        }
+        return
+    }
     val shape = remember(segment) {
         when (segment) {
             SettingsCardSegment.TOP -> RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)

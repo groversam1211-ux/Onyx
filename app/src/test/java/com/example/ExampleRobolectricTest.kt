@@ -409,7 +409,7 @@ class ExampleRobolectricTest {
 
         // Default theme must be Pure Onyx
         assertEquals(com.example.model.AppUiTheme.PURE_ONYX, prefs.globalSettings.appUiTheme)
-        assertEquals(8, com.example.model.AppUiTheme.entries.size)
+        assertEquals(9, com.example.model.AppUiTheme.entries.size)
 
         // Persist Dynamic Cinema ambient color
         val sampleDarkColor = 0xFF1A222B.toInt()
@@ -441,7 +441,11 @@ class ExampleRobolectricTest {
                     }
                     com.example.model.AppBaseThemeMode.LIGHT -> {
                         assertTrue(palette.isLightPalette)
-                        assertEquals(androidx.compose.ui.graphics.Color(0xFF111318), palette.primaryText)
+                        if (theme == com.example.model.AppUiTheme.MATERIAL_EXPRESSIVE) {
+                            assertTrue(palette.primaryText.red < 0.25f && palette.primaryText.green < 0.25f && palette.primaryText.blue < 0.25f)
+                        } else {
+                            assertEquals(androidx.compose.ui.graphics.Color(0xFF111318), palette.primaryText)
+                        }
                     }
                 }
                 val state = com.example.ui.theme.computeOnyxThemeState(
@@ -509,7 +513,7 @@ class ExampleRobolectricTest {
         assertTrue(pureGlassLight.isLightPalette)
         assertEquals(androidx.compose.ui.graphics.Color(0xFF111318), pureGlassLight.primaryText)
 
-        assertEquals(8, com.example.model.HudGlassStyle.entries.size)
+        assertEquals(9, com.example.model.HudGlassStyle.entries.size)
         assertTrue(com.example.model.HudGlassStyle.PURE_GLASS.isBackdropGlass)
         assertEquals(8, com.example.model.AppFontPreset.BUILT_IN_PRESETS.size)
         assertEquals(

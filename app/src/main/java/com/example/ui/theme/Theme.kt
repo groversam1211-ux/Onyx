@@ -1,6 +1,7 @@
 package com.example.ui.theme
 
 import android.app.Activity
+import android.content.Context
 import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -18,6 +19,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -106,8 +109,166 @@ data class AppThemePalette(
     val themeAmbientTint: Color = Color(0xFF1A1D24),
     val isWireframe: Boolean = false,
     val isLightPalette: Boolean = false,
-    val isGlassTheme: Boolean = false
+    val isGlassTheme: Boolean = false,
+    val isMaterialExpressive: Boolean = false
 )
+
+@Immutable
+data class MaterialTonalTokens(
+    val m3Surface: Color = Color(0xFF000000),
+    val m3SurfaceContainerLowest: Color = Color(0xFF000000),
+    val m3SurfaceContainerLow: Color = Color(0xFF111318),
+    val m3SurfaceContainer: Color = Color(0xFF181B22),
+    val m3SurfaceContainerHigh: Color = Color(0xFF222630),
+    val m3SurfaceContainerHighest: Color = Color(0xFF2B303B),
+    val m3Primary: Color = Color(0xFFB3C5FF),
+    val m3OnPrimary: Color = Color(0xFF102A6B),
+    val m3PrimaryContainer: Color = Color(0xFF2A428A),
+    val m3OnPrimaryContainer: Color = Color(0xFFDBE2FF),
+    val m3SecondaryContainer: Color = Color(0xFF3A4560),
+    val m3OnSecondaryContainer: Color = Color(0xFFDCE2F9),
+    val m3TertiaryContainer: Color = Color(0xFF5A3D58),
+    val m3OnTertiaryContainer: Color = Color(0xFFFFD6F9),
+    val m3OnSurface: Color = Color(0xFFE4E6EE),
+    val m3OnSurfaceVariant: Color = Color(0xFFC2C6D4),
+    val m3OutlineVariant: Color = Color(0xFF444854)
+)
+
+/**
+ * Resolves Material 3 Expressive tonal roles:
+ * - On Android 12+ (API 31+), derives from dynamic wallpaper palette via [dynamicDarkColorScheme] / [dynamicLightColorScheme].
+ * - On Android 7–11 (API 24–30) or headless unit tests, uses a curated Material 3 Indigo/Cobalt tonal fallback.
+ * - When [mode] is [AppBaseThemeMode.AMOLED], keeps the root canvas strictly pure `#000000` with stepped dark tonal cards.
+ * - When a chromatic [accentOption] is explicitly selected, harmoniously tints primary/secondary/surfaceContainer roles.
+ */
+fun resolveMaterialTonalTokens(
+    context: Context?,
+    mode: AppBaseThemeMode,
+    accentOption: AccentThemeOption = AccentThemeOption.OBSIDIAN_MONOCHROME
+): MaterialTonalTokens {
+    val isLight = mode == AppBaseThemeMode.LIGHT
+    val isAmoled = mode == AppBaseThemeMode.AMOLED
+    val hasCustomChromaticAccent = accentOption != AccentThemeOption.OBSIDIAN_MONOCHROME &&
+        accentOption != AccentThemeOption.TITANIUM_SILVER
+    val dynamicScheme = if (context != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        runCatching {
+            if (isLight) dynamicLightColorScheme(context) else dynamicDarkColorScheme(context)
+        }.getOrNull()
+    } else {
+        null
+    }
+
+    val baseTokens = if (dynamicScheme != null) {
+        MaterialTonalTokens(
+            m3Surface = if (isAmoled) Color.Black else dynamicScheme.surface,
+            m3SurfaceContainerLowest = if (isAmoled) Color.Black else dynamicScheme.surfaceContainerLowest,
+            m3SurfaceContainerLow = if (isAmoled) lerp(Color(0xFF111318), dynamicScheme.primary, 0.05f) else dynamicScheme.surfaceContainerLow,
+            m3SurfaceContainer = if (isAmoled) lerp(Color(0xFF181B22), dynamicScheme.primary, 0.07f) else dynamicScheme.surfaceContainer,
+            m3SurfaceContainerHigh = if (isAmoled) lerp(Color(0xFF222630), dynamicScheme.primary, 0.09f) else dynamicScheme.surfaceContainerHigh,
+            m3SurfaceContainerHighest = if (isAmoled) lerp(Color(0xFF2B303B), dynamicScheme.primary, 0.11f) else dynamicScheme.surfaceContainerHighest,
+            m3Primary = dynamicScheme.primary,
+            m3OnPrimary = dynamicScheme.onPrimary,
+            m3PrimaryContainer = dynamicScheme.primaryContainer,
+            m3OnPrimaryContainer = dynamicScheme.onPrimaryContainer,
+            m3SecondaryContainer = dynamicScheme.secondaryContainer,
+            m3OnSecondaryContainer = dynamicScheme.onSecondaryContainer,
+            m3TertiaryContainer = dynamicScheme.tertiaryContainer,
+            m3OnTertiaryContainer = dynamicScheme.onTertiaryContainer,
+            m3OnSurface = dynamicScheme.onSurface,
+            m3OnSurfaceVariant = dynamicScheme.onSurfaceVariant,
+            m3OutlineVariant = dynamicScheme.outlineVariant
+        )
+    } else if (isLight) {
+        MaterialTonalTokens(
+            m3Surface = Color(0xFFF6F7FC),
+            m3SurfaceContainerLowest = Color(0xFFFFFFFF),
+            m3SurfaceContainerLow = Color(0xFFF0F2FA),
+            m3SurfaceContainer = Color(0xFFE9ECF6),
+            m3SurfaceContainerHigh = Color(0xFFE1E5F2),
+            m3SurfaceContainerHighest = Color(0xFFD8DDEC),
+            m3Primary = Color(0xFF3E5BA9),
+            m3OnPrimary = Color(0xFFFFFFFF),
+            m3PrimaryContainer = Color(0xFFDCE2FF),
+            m3OnPrimaryContainer = Color(0xFF0A1F5E),
+            m3SecondaryContainer = Color(0xFFDDE2F3),
+            m3OnSecondaryContainer = Color(0xFF18223A),
+            m3TertiaryContainer = Color(0xFFF5D8F0),
+            m3OnTertiaryContainer = Color(0xFF351330),
+            m3OnSurface = Color(0xFF191C22),
+            m3OnSurfaceVariant = Color(0xFF454A59),
+            m3OutlineVariant = Color(0xFFC5C9D8)
+        )
+    } else {
+        MaterialTonalTokens(
+            m3Surface = if (isAmoled) Color.Black else Color(0xFF101218),
+            m3SurfaceContainerLowest = if (isAmoled) Color.Black else Color(0xFF0B0D12),
+            m3SurfaceContainerLow = if (isAmoled) Color(0xFF111318) else Color(0xFF171A22),
+            m3SurfaceContainer = if (isAmoled) Color(0xFF181B22) else Color(0xFF1D212B),
+            m3SurfaceContainerHigh = if (isAmoled) Color(0xFF222630) else Color(0xFF262B37),
+            m3SurfaceContainerHighest = if (isAmoled) Color(0xFF2B303B) else Color(0xFF303645),
+            m3Primary = Color(0xFFB3C5FF),
+            m3OnPrimary = Color(0xFF102A6B),
+            m3PrimaryContainer = Color(0xFF2B438A),
+            m3OnPrimaryContainer = Color(0xFFDBE2FF),
+            m3SecondaryContainer = Color(0xFF36415B),
+            m3OnSecondaryContainer = Color(0xFFDCE2F9),
+            m3TertiaryContainer = Color(0xFF563B54),
+            m3OnTertiaryContainer = Color(0xFFFFD6F9),
+            m3OnSurface = Color(0xFFE4E6EE),
+            m3OnSurfaceVariant = Color(0xFFC0C5D4),
+            m3OutlineVariant = Color(0xFF444854)
+        )
+    }
+
+    if (!hasCustomChromaticAccent) {
+        return baseTokens
+    }
+
+    val chosen = Color(accentOption.hexColor)
+    return if (isLight) {
+        val tintedPrimary = lerp(chosen, Color(0xFF111318), 0.16f)
+        val tintedPrimaryContainer = lerp(chosen, Color(0xFFFFFFFF), 0.78f)
+        val tintedSecondaryContainer = lerp(chosen, Color(0xFFEEF0F6), 0.80f)
+        val tintedTertiary = clampColorHsv(chosen, minSat = 0.25f, maxSat = 0.55f, minVal = 0.70f, maxVal = 0.92f)
+        val tintedTertiaryContainer = lerp(tintedTertiary, Color(0xFFFFFFFF), 0.74f)
+        baseTokens.copy(
+            m3Surface = lerp(baseTokens.m3Surface, chosen, 0.02f),
+            m3SurfaceContainerLow = lerp(baseTokens.m3SurfaceContainerLow, chosen, 0.03f),
+            m3SurfaceContainer = lerp(baseTokens.m3SurfaceContainer, chosen, 0.045f),
+            m3SurfaceContainerHigh = lerp(baseTokens.m3SurfaceContainerHigh, chosen, 0.06f),
+            m3SurfaceContainerHighest = lerp(baseTokens.m3SurfaceContainerHighest, chosen, 0.08f),
+            m3Primary = tintedPrimary,
+            m3OnPrimary = contrastContentColor(tintedPrimary),
+            m3PrimaryContainer = tintedPrimaryContainer,
+            m3OnPrimaryContainer = lerp(chosen, Color(0xFF0A0D12), 0.68f),
+            m3SecondaryContainer = tintedSecondaryContainer,
+            m3OnSecondaryContainer = lerp(chosen, Color(0xFF14171F), 0.62f),
+            m3TertiaryContainer = tintedTertiaryContainer,
+            m3OnTertiaryContainer = lerp(tintedTertiary, Color(0xFF14171F), 0.66f)
+        )
+    } else {
+        val tintedPrimary = lerp(chosen, Color.White, 0.34f)
+        val tintedPrimaryContainer = lerp(chosen, Color(0xFF0B0E14), 0.60f)
+        val tintedSecondaryContainer = lerp(chosen, Color(0xFF181D26), 0.70f)
+        val tintedTertiaryContainer = lerp(chosen, Color(0xFF231829), 0.62f)
+        baseTokens.copy(
+            m3Surface = if (isAmoled) Color.Black else lerp(Color(0xFF101218), chosen, 0.04f),
+            m3SurfaceContainerLowest = if (isAmoled) Color.Black else lerp(Color(0xFF0B0D12), chosen, 0.03f),
+            m3SurfaceContainerLow = lerp(if (isAmoled) Color(0xFF111318) else Color(0xFF171A22), chosen, 0.06f),
+            m3SurfaceContainer = lerp(if (isAmoled) Color(0xFF181B22) else Color(0xFF1D212B), chosen, 0.08f),
+            m3SurfaceContainerHigh = lerp(if (isAmoled) Color(0xFF222630) else Color(0xFF262B37), chosen, 0.10f),
+            m3SurfaceContainerHighest = lerp(if (isAmoled) Color(0xFF2B303B) else Color(0xFF303645), chosen, 0.12f),
+            m3Primary = tintedPrimary,
+            m3OnPrimary = contrastContentColor(tintedPrimary),
+            m3PrimaryContainer = tintedPrimaryContainer,
+            m3OnPrimaryContainer = lerp(chosen, Color.White, 0.76f),
+            m3SecondaryContainer = tintedSecondaryContainer,
+            m3OnSecondaryContainer = lerp(chosen, Color.White, 0.80f),
+            m3TertiaryContainer = tintedTertiaryContainer,
+            m3OnTertiaryContainer = lerp(chosen, Color.White, 0.78f)
+        )
+    }
+}
 
 /**
  * Pure Kotlin RGB <-> HSV transform for Dynamic Cinema mode adaptation (AMOLED / Dark / Light)
@@ -169,8 +330,45 @@ fun buildAppThemePalette(
 fun resolveAppThemePalette(
     mode: AppBaseThemeMode,
     theme: AppUiTheme,
-    dynamicCinemaTopColor: Color = Color(DEFAULT_DYNAMIC_CINEMA_COLOR_ARGB)
+    dynamicCinemaTopColor: Color = Color(DEFAULT_DYNAMIC_CINEMA_COLOR_ARGB),
+    materialTonalTokens: MaterialTonalTokens? = null
 ): AppThemePalette {
+    if (theme == AppUiTheme.MATERIAL_EXPRESSIVE) {
+        val m3 = materialTonalTokens ?: resolveMaterialTonalTokens(context = null, mode = mode)
+        val isLight = mode == AppBaseThemeMode.LIGHT
+        val isAmoled = mode == AppBaseThemeMode.AMOLED
+        val canvas = if (isAmoled) Color.Black else m3.m3Surface
+        return AppThemePalette(
+            canvasGradientTop = canvas,
+            canvasGradientMid = canvas,
+            canvasGradientLower = canvas,
+            canvasGradientBottom = canvas,
+            canvasStops = listOf(
+                0.00f to canvas,
+                0.50f to canvas,
+                1.00f to canvas
+            ),
+            surfaceCard = if (isAmoled) m3.m3SurfaceContainerLow else m3.m3SurfaceContainer,
+            surfaceElevated = m3.m3SurfaceContainerHigh,
+            modalSurface = m3.m3SurfaceContainerHigh,
+            surfaceBorder = Color.Transparent,
+            borderWidthDp = 0f,
+            dockBorderColor = if (isLight || isAmoled) m3.m3OutlineVariant.copy(alpha = 0.25f) else Color.Transparent,
+            dockBorderWidthDp = if (isLight || isAmoled) 0.75f else 0f,
+            badgeFill = m3.m3SecondaryContainer,
+            badgeBorder = Color.Transparent,
+            badgeBorderWidthDp = 0f,
+            dockActivePill = m3.m3SecondaryContainer,
+            dockActivePillBorder = Color.Transparent,
+            primaryText = m3.m3OnSurface,
+            secondaryText = m3.m3OnSurfaceVariant,
+            themeAmbientTint = m3.m3Primary,
+            isWireframe = false,
+            isLightPalette = isLight,
+            isGlassTheme = false,
+            isMaterialExpressive = true
+        )
+    }
     return when (mode) {
         AppBaseThemeMode.AMOLED -> buildAmoledPalette(theme, dynamicCinemaTopColor)
         AppBaseThemeMode.DARK -> buildDarkPalette(theme, dynamicCinemaTopColor)
@@ -437,6 +635,7 @@ private fun buildAmoledPalette(
             isLightPalette = false,
             isGlassTheme = true
         )
+        AppUiTheme.MATERIAL_EXPRESSIVE -> error("Handled in resolveAppThemePalette")
     }
 }
 
@@ -699,6 +898,7 @@ private fun buildDarkPalette(
             isLightPalette = false,
             isGlassTheme = true
         )
+        AppUiTheme.MATERIAL_EXPRESSIVE -> error("Handled in resolveAppThemePalette")
     }
 }
 
@@ -973,6 +1173,7 @@ private fun buildLightPalette(
             isLightPalette = true,
             isGlassTheme = true
         )
+        AppUiTheme.MATERIAL_EXPRESSIVE -> error("Handled in resolveAppThemePalette")
     }
 }
 
@@ -1024,10 +1225,31 @@ data class OnyxThemeState(
     val dynamicCinemaAmbientColor: Color = Color(DEFAULT_DYNAMIC_CINEMA_COLOR_ARGB),
     val enableBackdropBlur: Boolean = true,
     val enableNavBarAnimations: Boolean = true,
-    val enableFolderEffects: Boolean = true
+    val enableFolderEffects: Boolean = true,
+    val isMaterialExpressive: Boolean = false,
+    val m3Surface: Color = Color(0xFF000000),
+    val m3SurfaceContainerLowest: Color = Color(0xFF000000),
+    val m3SurfaceContainerLow: Color = Color(0xFF111318),
+    val m3SurfaceContainer: Color = Color(0xFF181B22),
+    val m3SurfaceContainerHigh: Color = Color(0xFF222630),
+    val m3SurfaceContainerHighest: Color = Color(0xFF2B303B),
+    val m3Primary: Color = Color(0xFFB3C5FF),
+    val m3OnPrimary: Color = Color(0xFF102A6B),
+    val m3PrimaryContainer: Color = Color(0xFF2B438A),
+    val m3OnPrimaryContainer: Color = Color(0xFFDBE2FF),
+    val m3SecondaryContainer: Color = Color(0xFF36415B),
+    val m3OnSecondaryContainer: Color = Color(0xFFDCE2F9),
+    val m3TertiaryContainer: Color = Color(0xFF563B54),
+    val m3OnTertiaryContainer: Color = Color(0xFFFFD6F9),
+    val m3OnSurface: Color = Color(0xFFE4E6EE),
+    val m3OnSurfaceVariant: Color = Color(0xFFC0C5D4),
+    val m3OutlineVariant: Color = Color(0xFF444854)
 ) {
     val isPureGlassActive: Boolean
-        get() = appUiTheme == AppUiTheme.PURE_GLASS || glassStyle == HudGlassStyle.PURE_GLASS
+        get() = !isMaterialExpressive && (appUiTheme == AppUiTheme.PURE_GLASS || glassStyle == HudGlassStyle.PURE_GLASS)
+
+    val isMaterialTonalSurfaceActive: Boolean
+        get() = isMaterialExpressive || glassStyle == HudGlassStyle.MATERIAL_TONAL
 
     /**
      * Used inside the fullscreen video player so the cinema backdrop is ALWAYS strictly
@@ -1062,10 +1284,18 @@ fun computeOnyxThemeState(
     settings: NocturneGlobalSettings,
     palette: AppThemePalette? = null,
     canvasBrush: Brush? = null,
-    dynamicCinemaAmbientColor: Color = Color(DEFAULT_DYNAMIC_CINEMA_COLOR_ARGB)
+    dynamicCinemaAmbientColor: Color = Color(DEFAULT_DYNAMIC_CINEMA_COLOR_ARGB),
+    materialTonalTokens: MaterialTonalTokens? = null
 ): OnyxThemeState {
     val baseMode = settings.baseThemeMode
     val isLight = baseMode == AppBaseThemeMode.LIGHT
+    val isM3Expressive = settings.appUiTheme == AppUiTheme.MATERIAL_EXPRESSIVE
+    val isM3TonalSurface = isM3Expressive || settings.hudGlassStyle == HudGlassStyle.MATERIAL_TONAL
+    val m3Tokens = materialTonalTokens ?: resolveMaterialTonalTokens(
+        context = null,
+        mode = baseMode,
+        accentOption = settings.accentTheme
+    )
     val rawAccent = Color(settings.accentTheme.hexColor)
     val cinemaSafeAccent = if (settings.accentTheme == AccentThemeOption.OBSIDIAN_MONOCHROME) {
         Color.White
@@ -1073,7 +1303,9 @@ fun computeOnyxThemeState(
         rawAccent
     }
 
-    val accent = if (isLight) {
+    val accent = if (isM3Expressive) {
+        m3Tokens.m3Primary
+    } else if (isLight) {
         when (settings.accentTheme) {
             AccentThemeOption.OBSIDIAN_MONOCHROME -> Color(0xFF111318)
             AccentThemeOption.TITANIUM_SILVER -> Color(0xFF374151)
@@ -1083,7 +1315,9 @@ fun computeOnyxThemeState(
     } else {
         rawAccent
     }
-    val onAccent = if (isLight && (settings.accentTheme == AccentThemeOption.OBSIDIAN_MONOCHROME || settings.accentTheme == AccentThemeOption.TITANIUM_SILVER)) {
+    val onAccent = if (isM3Expressive) {
+        m3Tokens.m3OnPrimary
+    } else if (isLight && (settings.accentTheme == AccentThemeOption.OBSIDIAN_MONOCHROME || settings.accentTheme == AccentThemeOption.TITANIUM_SILVER)) {
         Color(0xFFFFFFFF)
     } else {
         Color(0xFF000000)
@@ -1092,7 +1326,8 @@ fun computeOnyxThemeState(
     val effectivePalette = palette ?: resolveAppThemePalette(
         mode = baseMode,
         theme = settings.appUiTheme,
-        dynamicCinemaTopColor = dynamicCinemaAmbientColor
+        dynamicCinemaTopColor = dynamicCinemaAmbientColor,
+        materialTonalTokens = m3Tokens
     )
     val effectiveCanvasBrush = canvasBrush ?: Brush.verticalGradient(*effectivePalette.canvasStops.toTypedArray())
     val glow = settings.glassBorderGlowIntensity.coerceIn(0f, 1f)
@@ -1103,9 +1338,10 @@ fun computeOnyxThemeState(
     } else {
         lerp(Color(0xFF0A0D14), effectivePalette.themeAmbientTint, 0.22f)
     }
-    val isPureGlassTheme = settings.appUiTheme == AppUiTheme.PURE_GLASS
-    val isPureGlass = isPureGlassTheme || settings.hudGlassStyle == HudGlassStyle.PURE_GLASS
+    val isPureGlassTheme = !isM3Expressive && settings.appUiTheme == AppUiTheme.PURE_GLASS
+    val isPureGlass = !isM3TonalSurface && (isPureGlassTheme || settings.hudGlassStyle == HudGlassStyle.PURE_GLASS)
     val surfaceColor = when {
+        isM3TonalSurface -> if (baseMode == AppBaseThemeMode.AMOLED) m3Tokens.m3SurfaceContainerLow else m3Tokens.m3SurfaceContainer
         isPureGlassTheme -> when (settings.hudGlassStyle) {
             HudGlassStyle.PURE_GLASS -> when {
                 isLight -> Color(0xFFFFFFFF).copy(alpha = 0.26f)
@@ -1141,6 +1377,7 @@ fun computeOnyxThemeState(
                 isLight -> Color(0xFFCBD4E2).copy(alpha = 0.56f)
                 else -> Color(0xFF090C11).copy(alpha = 0.68f)
             }
+            HudGlassStyle.MATERIAL_TONAL -> if (baseMode == AppBaseThemeMode.AMOLED) m3Tokens.m3SurfaceContainerLow else m3Tokens.m3SurfaceContainer
         }
         isPureGlass ->
             when {
@@ -1164,6 +1401,7 @@ fun computeOnyxThemeState(
     }
 
     val elevatedColor = when {
+        isM3TonalSurface -> m3Tokens.m3SurfaceContainerHigh
         isPureGlassTheme -> when (settings.hudGlassStyle) {
             HudGlassStyle.PURE_GLASS, HudGlassStyle.CRYSTAL_CLEAR_GLASS ->
                 if (isLight) Color(0xFFFFFFFF).copy(alpha = 0.30f) else Color.Black.copy(alpha = 0.12f)
@@ -1179,6 +1417,7 @@ fun computeOnyxThemeState(
                 if (isLight) Color(0xFFEEF2F8).copy(alpha = 0.54f) else Color(0xFF0F141E).copy(alpha = 0.40f)
             HudGlassStyle.DEEP_OBSIDIAN ->
                 if (isLight) Color(0xFFC6D0DF).copy(alpha = 0.60f) else Color(0xFF090C11).copy(alpha = 0.70f)
+            HudGlassStyle.MATERIAL_TONAL -> m3Tokens.m3SurfaceContainerHigh
         }
         isPureGlass ->
             when {
@@ -1202,6 +1441,7 @@ fun computeOnyxThemeState(
     }
 
     val resolvedModalSurface = when {
+        isM3TonalSurface -> m3Tokens.m3SurfaceContainerHigh
         isPureGlassTheme -> when (settings.hudGlassStyle) {
             HudGlassStyle.PURE_GLASS, HudGlassStyle.CRYSTAL_CLEAR_GLASS -> when {
                 isLight -> Color(0xFFFFFFFF).copy(alpha = 0.80f)
@@ -1218,6 +1458,7 @@ fun computeOnyxThemeState(
                 if (isLight) Color(0xFFEEF2F8).copy(alpha = 0.86f) else Color(0xFF0F141E).copy(alpha = 0.84f)
             HudGlassStyle.DEEP_OBSIDIAN ->
                 if (isLight) Color(0xFFD5DCE8).copy(alpha = 0.90f) else Color(0xFF090C11).copy(alpha = 0.92f)
+            HudGlassStyle.MATERIAL_TONAL -> m3Tokens.m3SurfaceContainerHigh
         }
         isPureGlass ->
             when {
@@ -1237,6 +1478,7 @@ fun computeOnyxThemeState(
 
     val baseBorderWidth = effectivePalette.borderWidthDp.dp
     val borderWidth = when {
+        isM3TonalSurface -> 0.dp
         isPureGlassTheme -> (1.05f + glow * 0.30f).dp
         isPureGlass -> (1.0f + extraGlowFactor * 0.28f).dp
         settings.hudGlassStyle == HudGlassStyle.SUSPENDED_LIQUID_GLASS -> (0.85f + extraGlowFactor * 0.25f).dp
@@ -1247,6 +1489,7 @@ fun computeOnyxThemeState(
     }
 
     val borderColor = when {
+        isM3TonalSurface -> Color.Transparent
         isPureGlassTheme -> {
             val baseRim = if (isLight) Color.White.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.38f)
             if (glow <= 0.01f) {
@@ -1307,6 +1550,7 @@ fun computeOnyxThemeState(
     }
 
     val dockBorderWidth = when {
+        isM3TonalSurface -> if (isLight || baseMode == AppBaseThemeMode.AMOLED) 0.75.dp else 0.dp
         isPureGlassTheme -> (1.10f + glow * 0.25f).dp
         isPureGlass -> (1.0f + extraGlowFactor * 0.24f).dp
         settings.hudGlassStyle == HudGlassStyle.SUSPENDED_LIQUID_GLASS -> (0.85f + extraGlowFactor * 0.20f).dp
@@ -1315,7 +1559,9 @@ fun computeOnyxThemeState(
         else -> effectivePalette.dockBorderWidthDp.dp
     }
 
-    val dockBorderColor = if (isPureGlass || settings.hudGlassStyle.isBackdropGlass) {
+    val dockBorderColor = if (isM3TonalSurface) {
+        if (isLight || baseMode == AppBaseThemeMode.AMOLED) m3Tokens.m3OutlineVariant.copy(alpha = 0.22f) else Color.Transparent
+    } else if (isPureGlass || settings.hudGlassStyle.isBackdropGlass) {
         borderColor
     } else if (extraGlowFactor > 0.01f && !effectivePalette.isWireframe) {
         val brightenedAlpha = (effectivePalette.dockBorderColor.alpha + extraGlowFactor * 0.36f).coerceAtMost(if (isLight) 0.85f else 0.75f)
@@ -1325,6 +1571,7 @@ fun computeOnyxThemeState(
     }
 
     val resolvedActiveTabPillColor = when {
+        isM3Expressive -> m3Tokens.m3SecondaryContainer
         isPureGlassTheme -> when (settings.hudGlassStyle) {
             HudGlassStyle.PURE_GLASS, HudGlassStyle.CRYSTAL_CLEAR_GLASS ->
                 if (isLight) Color.White.copy(alpha = 0.48f) else Color.White.copy(alpha = 0.14f)
@@ -1345,6 +1592,7 @@ fun computeOnyxThemeState(
     }
 
     val resolvedActiveTabPillBorderColor = when {
+        isM3Expressive -> Color.Transparent
         isPureGlassTheme -> {
             val basePillRim = if (isLight) Color.White.copy(alpha = 0.86f) else Color.White.copy(alpha = 0.42f)
             if (glow <= 0.25f) {
@@ -1366,6 +1614,7 @@ fun computeOnyxThemeState(
     }
 
     val dividerColor = when {
+        isM3TonalSurface -> m3Tokens.m3OutlineVariant.copy(alpha = if (isLight) 0.45f else 0.30f)
         effectivePalette.isWireframe && isLight -> Color(0x28111318)
         effectivePalette.isWireframe -> Color(0x28FFFFFF)
         isLight -> effectivePalette.surfaceBorder.copy(alpha = 0.75f)
@@ -1412,9 +1661,27 @@ fun computeOnyxThemeState(
         rowFolderThumbWidth = settings.listRowDensity.folderThumbWidthDp.dp,
         showFloatingResumeMiniBar = settings.showFloatingResumeMiniBar,
         dynamicCinemaAmbientColor = dynamicCinemaAmbientColor,
-        enableBackdropBlur = settings.enableBackdropBlur,
+        enableBackdropBlur = if (isM3TonalSurface) false else settings.enableBackdropBlur,
         enableNavBarAnimations = settings.enableNavBarAnimations,
-        enableFolderEffects = settings.enableFolderEffects
+        enableFolderEffects = settings.enableFolderEffects,
+        isMaterialExpressive = isM3Expressive,
+        m3Surface = m3Tokens.m3Surface,
+        m3SurfaceContainerLowest = m3Tokens.m3SurfaceContainerLowest,
+        m3SurfaceContainerLow = m3Tokens.m3SurfaceContainerLow,
+        m3SurfaceContainer = m3Tokens.m3SurfaceContainer,
+        m3SurfaceContainerHigh = m3Tokens.m3SurfaceContainerHigh,
+        m3SurfaceContainerHighest = m3Tokens.m3SurfaceContainerHighest,
+        m3Primary = m3Tokens.m3Primary,
+        m3OnPrimary = m3Tokens.m3OnPrimary,
+        m3PrimaryContainer = m3Tokens.m3PrimaryContainer,
+        m3OnPrimaryContainer = m3Tokens.m3OnPrimaryContainer,
+        m3SecondaryContainer = m3Tokens.m3SecondaryContainer,
+        m3OnSecondaryContainer = m3Tokens.m3OnSecondaryContainer,
+        m3TertiaryContainer = m3Tokens.m3TertiaryContainer,
+        m3OnTertiaryContainer = m3Tokens.m3OnTertiaryContainer,
+        m3OnSurface = m3Tokens.m3OnSurface,
+        m3OnSurfaceVariant = m3Tokens.m3OnSurfaceVariant,
+        m3OutlineVariant = m3Tokens.m3OutlineVariant
     )
 }
 
@@ -1558,6 +1825,23 @@ private fun blendOnyxThemeState(
         badgeFillColor = lerpColorNoDarken(from.badgeFillColor, to.badgeFillColor, fraction),
         badgeBorderColor = lerpColorNoDarken(from.badgeBorderColor, to.badgeBorderColor, fraction),
         badgeBorderWidth = lerpDp(from.badgeBorderWidth, to.badgeBorderWidth, fraction),
+        m3Surface = lerpColorNoDarken(from.m3Surface, to.m3Surface, fraction),
+        m3SurfaceContainerLowest = lerpColorNoDarken(from.m3SurfaceContainerLowest, to.m3SurfaceContainerLowest, fraction),
+        m3SurfaceContainerLow = lerpColorNoDarken(from.m3SurfaceContainerLow, to.m3SurfaceContainerLow, fraction),
+        m3SurfaceContainer = lerpColorNoDarken(from.m3SurfaceContainer, to.m3SurfaceContainer, fraction),
+        m3SurfaceContainerHigh = lerpColorNoDarken(from.m3SurfaceContainerHigh, to.m3SurfaceContainerHigh, fraction),
+        m3SurfaceContainerHighest = lerpColorNoDarken(from.m3SurfaceContainerHighest, to.m3SurfaceContainerHighest, fraction),
+        m3Primary = lerpColorNoDarken(from.m3Primary, to.m3Primary, fraction),
+        m3OnPrimary = lerpColorNoDarken(from.m3OnPrimary, to.m3OnPrimary, fraction),
+        m3PrimaryContainer = lerpColorNoDarken(from.m3PrimaryContainer, to.m3PrimaryContainer, fraction),
+        m3OnPrimaryContainer = lerpColorNoDarken(from.m3OnPrimaryContainer, to.m3OnPrimaryContainer, fraction),
+        m3SecondaryContainer = lerpColorNoDarken(from.m3SecondaryContainer, to.m3SecondaryContainer, fraction),
+        m3OnSecondaryContainer = lerpColorNoDarken(from.m3OnSecondaryContainer, to.m3OnSecondaryContainer, fraction),
+        m3TertiaryContainer = lerpColorNoDarken(from.m3TertiaryContainer, to.m3TertiaryContainer, fraction),
+        m3OnTertiaryContainer = lerpColorNoDarken(from.m3OnTertiaryContainer, to.m3OnTertiaryContainer, fraction),
+        m3OnSurface = lerpColorNoDarken(from.m3OnSurface, to.m3OnSurface, fraction),
+        m3OnSurfaceVariant = lerpColorNoDarken(from.m3OnSurfaceVariant, to.m3OnSurfaceVariant, fraction),
+        m3OutlineVariant = lerpColorNoDarken(from.m3OutlineVariant, to.m3OutlineVariant, fraction),
         primaryTextColor = lerpColorNoDarken(from.primaryTextColor, to.primaryTextColor, fraction),
         secondaryTextColor = lerpColorNoDarken(from.secondaryTextColor, to.secondaryTextColor, fraction),
         mutedTextColor = lerpColorNoDarken(from.mutedTextColor, to.mutedTextColor, fraction),
@@ -1588,15 +1872,32 @@ fun MyApplicationTheme(
         label = "dynamicCinemaTopColor"
     )
 
+    val themeContext = LocalContext.current
+    val materialTonalTokens = remember(
+        themeContext,
+        globalSettings.baseThemeMode,
+        globalSettings.accentTheme,
+        globalSettings.appUiTheme,
+        globalSettings.hudGlassStyle
+    ) {
+        resolveMaterialTonalTokens(
+            context = themeContext,
+            mode = globalSettings.baseThemeMode,
+            accentOption = globalSettings.accentTheme
+        )
+    }
+
     val activePalette = remember(
         globalSettings.baseThemeMode,
         globalSettings.appUiTheme,
-        animatedDynamicTopColor
+        animatedDynamicTopColor,
+        materialTonalTokens
     ) {
         resolveAppThemePalette(
             mode = globalSettings.baseThemeMode,
             theme = globalSettings.appUiTheme,
-            dynamicCinemaTopColor = animatedDynamicTopColor
+            dynamicCinemaTopColor = animatedDynamicTopColor,
+            materialTonalTokens = materialTonalTokens
         )
     }
 
@@ -1621,13 +1922,15 @@ fun MyApplicationTheme(
         globalSettings.enableFolderEffects,
         activePalette,
         targetCanvasBrush,
-        animatedDynamicTopColor
+        animatedDynamicTopColor,
+        materialTonalTokens
     ) {
         computeOnyxThemeState(
             settings = globalSettings,
             palette = activePalette,
             canvasBrush = targetCanvasBrush,
-            dynamicCinemaAmbientColor = animatedDynamicTopColor
+            dynamicCinemaAmbientColor = animatedDynamicTopColor,
+            materialTonalTokens = materialTonalTokens
         )
     }
 
@@ -1838,7 +2141,67 @@ fun MyApplicationTheme(
     }
 
     val colorScheme = remember(onyxThemeState, activeAccent) {
-        if (onyxThemeState.isLightTheme) {
+        if (onyxThemeState.isMaterialExpressive) {
+            if (onyxThemeState.isLightTheme) {
+                lightColorScheme(
+                    primary = onyxThemeState.m3Primary,
+                    onPrimary = onyxThemeState.m3OnPrimary,
+                    primaryContainer = onyxThemeState.m3PrimaryContainer,
+                    onPrimaryContainer = onyxThemeState.m3OnPrimaryContainer,
+                    secondary = onyxThemeState.m3Primary,
+                    onSecondary = onyxThemeState.m3OnPrimary,
+                    secondaryContainer = onyxThemeState.m3SecondaryContainer,
+                    onSecondaryContainer = onyxThemeState.m3OnSecondaryContainer,
+                    tertiary = onyxThemeState.m3OnTertiaryContainer,
+                    onTertiary = onyxThemeState.m3TertiaryContainer,
+                    tertiaryContainer = onyxThemeState.m3TertiaryContainer,
+                    onTertiaryContainer = onyxThemeState.m3OnTertiaryContainer,
+                    background = onyxThemeState.m3Surface,
+                    onBackground = onyxThemeState.m3OnSurface,
+                    surface = onyxThemeState.m3Surface,
+                    onSurface = onyxThemeState.m3OnSurface,
+                    surfaceVariant = onyxThemeState.m3SurfaceContainerHigh,
+                    onSurfaceVariant = onyxThemeState.m3OnSurfaceVariant,
+                    surfaceContainerLowest = onyxThemeState.m3SurfaceContainerLowest,
+                    surfaceContainerLow = onyxThemeState.m3SurfaceContainerLow,
+                    surfaceContainer = onyxThemeState.m3SurfaceContainer,
+                    surfaceContainerHigh = onyxThemeState.m3SurfaceContainerHigh,
+                    surfaceContainerHighest = onyxThemeState.m3SurfaceContainerHighest,
+                    outline = onyxThemeState.m3OutlineVariant,
+                    outlineVariant = onyxThemeState.m3OutlineVariant,
+                    error = NocturneCoral
+                )
+            } else {
+                darkColorScheme(
+                    primary = onyxThemeState.m3Primary,
+                    onPrimary = onyxThemeState.m3OnPrimary,
+                    primaryContainer = onyxThemeState.m3PrimaryContainer,
+                    onPrimaryContainer = onyxThemeState.m3OnPrimaryContainer,
+                    secondary = onyxThemeState.m3Primary,
+                    onSecondary = onyxThemeState.m3OnPrimary,
+                    secondaryContainer = onyxThemeState.m3SecondaryContainer,
+                    onSecondaryContainer = onyxThemeState.m3OnSecondaryContainer,
+                    tertiary = onyxThemeState.m3OnTertiaryContainer,
+                    onTertiary = onyxThemeState.m3TertiaryContainer,
+                    tertiaryContainer = onyxThemeState.m3TertiaryContainer,
+                    onTertiaryContainer = onyxThemeState.m3OnTertiaryContainer,
+                    background = onyxThemeState.m3Surface,
+                    onBackground = onyxThemeState.m3OnSurface,
+                    surface = onyxThemeState.m3Surface,
+                    onSurface = onyxThemeState.m3OnSurface,
+                    surfaceVariant = onyxThemeState.m3SurfaceContainerHigh,
+                    onSurfaceVariant = onyxThemeState.m3OnSurfaceVariant,
+                    surfaceContainerLowest = onyxThemeState.m3SurfaceContainerLowest,
+                    surfaceContainerLow = onyxThemeState.m3SurfaceContainerLow,
+                    surfaceContainer = onyxThemeState.m3SurfaceContainer,
+                    surfaceContainerHigh = onyxThemeState.m3SurfaceContainerHigh,
+                    surfaceContainerHighest = onyxThemeState.m3SurfaceContainerHighest,
+                    outline = onyxThemeState.m3OutlineVariant,
+                    outlineVariant = onyxThemeState.m3OutlineVariant,
+                    error = NocturneCoral
+                )
+            }
+        } else if (onyxThemeState.isLightTheme) {
             lightColorScheme(
                 primary = activeAccent,
                 onPrimary = onyxThemeState.onAccentColor,
@@ -2131,6 +2494,12 @@ private fun buildOnyxBackdropGlassVisuals(
                 liveTintAlpha = if (isLight) 0.52f else 0.62f
                 fallbackAlpha = if (isModal) 0.90f else (if (isLight) 0.56f else 0.68f)
                 blurRadiusDp = 14f
+            }
+            HudGlassStyle.MATERIAL_TONAL -> {
+                baseColor = if (isModal) theme.m3SurfaceContainerHigh else theme.m3SurfaceContainer
+                liveTintAlpha = 1f
+                fallbackAlpha = 1f
+                blurRadiusDp = 0f
             }
         }
         return OnyxBackdropGlassVisuals(
@@ -2520,6 +2889,25 @@ fun Modifier.onyxGlassSurface(
     isDock: Boolean = false,
     isModal: Boolean = false
 ): Modifier {
+    if (theme.isMaterialTonalSurfaceActive) {
+        val tonalFill = when {
+            isModal || isDock || isElevated -> theme.m3SurfaceContainerHigh
+            theme.baseThemeMode == AppBaseThemeMode.AMOLED -> theme.m3SurfaceContainerLow
+            else -> theme.m3SurfaceContainer
+        }
+        val needsSubtleHairline = (isDock || isModal) &&
+            (theme.isLightTheme || theme.baseThemeMode == AppBaseThemeMode.AMOLED)
+        return this
+            .clip(shape)
+            .background(tonalFill)
+            .then(
+                if (needsSubtleHairline) {
+                    Modifier.border(0.75.dp, theme.m3OutlineVariant.copy(alpha = 0.25f), shape)
+                } else {
+                    Modifier
+                }
+            )
+    }
     val useFloatingBackdrop = theme.isPureGlassActive ||
         theme.glassStyle.isBackdropGlass ||
         (isDock && theme.glassStyle == HudGlassStyle.SIMPLE_LIQUID_GLASS)
@@ -2616,6 +3004,11 @@ fun Modifier.onyxPlayerGlassSurface(
     fallbackBorderColor: Color,
     theme: OnyxThemeState = LocalOnyxThemeState.current
 ): Modifier {
+    if (theme.isMaterialTonalSurfaceActive) {
+        return this
+            .clip(shape)
+            .background(theme.m3SurfaceContainerHigh)
+    }
     if (!theme.glassStyle.isBackdropGlass) {
         return this
             .clip(shape)

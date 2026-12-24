@@ -3,16 +3,21 @@ package com.example.ui.components
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -31,13 +36,10 @@ import com.example.ui.theme.LocalOnyxThemeState
 
 /**
  * Unified High-Contrast OnyxSwitch Toggle (AMOLED, Dark, and Light Mode aware):
- * - Track size: width = 46.dp, height = 26.dp, RoundedCornerShape(13.dp)
- * - Light Mode:
- *   - ON: Track = #14161C (when Obsidian White) or active accent, Thumb = pure crisp #FFFFFF
- *   - OFF: Track = soft cool grey #D0D5DF, Thumb = pure crisp #FFFFFF with subtle hairline
- * - Dark / AMOLED Mode:
- *   - ON: Track = Pure White #FFFFFF (or active Curated Accent), Thumb = #0D0E12
- *   - OFF: Track = #1C1D23 with 1.dp #3A3C46 border, Thumb = #8E929E
+ * - When [LocalOnyxThemeState.current.isMaterialExpressive] is true: uses true M3 Expressive
+ *   52x32dp proportions, growing 16dp -> 24dp thumb (28dp on press), checkmark inside thumb,
+ *   and snappy spatial spring physics.
+ * - All other 8 App Themes remain 100% pixel- and motion-identical.
  */
 @Composable
 fun OnyxSwitch(
@@ -48,6 +50,89 @@ fun OnyxSwitch(
     interactive: Boolean = true
 ) {
     val onyxTheme = LocalOnyxThemeState.current
+    val interactionSource = remember { MutableInteractionSource() }
+
+    if (onyxTheme.isMaterialExpressive) {
+        val isPressed by interactionSource.collectIsPressedAsState()
+        val springSpec = remember { spring<androidx.compose.ui.unit.Dp>(dampingRatio = 0.68f, stiffness = 520f) }
+        val trackColor by animateColorAsState(
+            targetValue = if (checked) onyxTheme.m3Primary else onyxTheme.m3SurfaceContainerHighest,
+            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+            label = "m3e_switch_track_color"
+        )
+        val borderColor by animateColorAsState(
+            targetValue = if (checked) onyxTheme.m3Primary else onyxTheme.m3OutlineVariant,
+            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+            label = "m3e_switch_border_color"
+        )
+        val thumbSize by animateDpAsState(
+            targetValue = when {
+                isPressed -> 28.dp
+                checked -> 24.dp
+                else -> 16.dp
+            },
+            animationSpec = springSpec,
+            label = "m3e_switch_thumb_size"
+        )
+        val thumbOffset by animateDpAsState(
+            targetValue = if (checked) {
+                (52.dp - 4.dp - thumbSize).coerceAtLeast(4.dp)
+            } else {
+                if (isPressed) 2.dp else 8.dp
+            },
+            animationSpec = springSpec,
+            label = "m3e_switch_thumb_offset"
+        )
+        val thumbColor by animateColorAsState(
+            targetValue = if (checked) onyxTheme.m3OnPrimary else onyxTheme.m3OnSurfaceVariant,
+            animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+            label = "m3e_switch_thumb_color"
+        )
+
+        Box(
+            contentAlignment = Alignment.CenterStart,
+            modifier = modifier
+                .size(width = 52.dp, height = 32.dp)
+                .alpha(if (enabled) 1f else 0.45f)
+                .clip(RoundedCornerShape(16.dp))
+                .background(trackColor)
+                .border(
+                    width = if (checked) 0.dp else 2.dp,
+                    color = borderColor,
+                    shape = RoundedCornerShape(16.dp)
+                )
+                .semantics {
+                    toggleableState = ToggleableState(checked)
+                }
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    enabled = enabled && interactive,
+                    role = Role.Switch,
+                    onClick = { onCheckedChange(!checked) }
+                )
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .offset(x = thumbOffset)
+                    .size(thumbSize)
+                    .clip(CircleShape)
+                    .background(thumbColor)
+            ) {
+                if (checked) {
+                    Icon(
+                        imageVector = Icons.Default.Check,
+                        contentDescription = null,
+                        tint = onyxTheme.m3Primary,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+            }
+        }
+        return
+    }
+
     val isLight = onyxTheme.isLightTheme
 
     val activeTrackTarget = if (isLight) {
@@ -102,8 +187,6 @@ fun OnyxSwitch(
         animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
         label = "onyx_switch_thumb_border_color"
     )
-
-    val interactionSource = remember { MutableInteractionSource() }
 
     Box(
         contentAlignment = Alignment.CenterStart,

@@ -730,7 +730,8 @@ enum class HudGlassStyle(val label: String, val alpha: Float) {
     SUSPENDED_LIQUID_GLASS("Suspended Liquid Glass", 0.46f),
     CRYSTAL_CLEAR_GLASS("Crystal Clear Glass", 0.32f),
     OBSIDIAN_ACRYLIC("Obsidian Acrylic", 0.67f),
-    PURE_GLASS("Pure Glass", 0.38f);
+    PURE_GLASS("Pure Glass", 0.38f),
+    MATERIAL_TONAL("Material Tonal", 1.0f);
 
     val isBackdropGlass: Boolean
         get() = this == SUSPENDED_LIQUID_GLASS ||
@@ -739,7 +740,7 @@ enum class HudGlassStyle(val label: String, val alpha: Float) {
             this == PURE_GLASS
 
     val hasFloatingGlassBottomBar: Boolean
-        get() = this == SIMPLE_LIQUID_GLASS || isBackdropGlass
+        get() = this == SIMPLE_LIQUID_GLASS || isBackdropGlass || this == MATERIAL_TONAL
 
     companion object {
         val SMOKED_CHARCOAL get() = DEEP_OBSIDIAN
@@ -921,7 +922,8 @@ enum class AppUiTheme(val label: String, val subtitle: String) {
     MIDNIGHT_OBSIDIAN("Midnight Obsidian", "Ultra-dark nocturnal navy haze"),
     TUNGSTEN_NOIR("Tungsten Noir", "Warm dark cinema projection glow"),
     OBSIDIAN_WIREFRAME("Obsidian Wireframe", "Zero-fill crisp silver outlines"),
-    PURE_GLASS("Pure Glass", "Optical translucent glass across all modes")
+    PURE_GLASS("Pure Glass", "Optical translucent glass across all modes"),
+    MATERIAL_EXPRESSIVE("Material Expressive", "Dynamic tonal & expressive motion")
 }
 
 @Immutable

@@ -82,8 +82,12 @@ import kotlin.math.roundToInt
 
 private const val DOCK_PILL_SPRING_DAMPING = 0.76f
 private const val DOCK_PILL_SPRING_STIFFNESS = 340f
+private const val M3E_DOCK_PILL_SPRING_DAMPING = 0.68f
+private const val M3E_DOCK_PILL_SPRING_STIFFNESS = 480f
 private const val DOCK_PILL_MAX_STRETCH_X = 0.15f
 private const val DOCK_PILL_MAX_SQUASH_Y = 0.06f
+private const val M3E_DOCK_PILL_MAX_POP_X = 0.055f
+private const val M3E_DOCK_PILL_MAX_POP_Y = 0.025f
 private const val DOCK_PILL_DRAG_LIFT = 0.04f
 private const val DOCK_ICON_ARRIVAL_DELAY_MS = 45
 
@@ -127,6 +131,7 @@ fun OnyxBottomNavigationPill(
     modifier: Modifier = Modifier
 ) {
     val onyxTheme = LocalOnyxThemeState.current
+    val isM3Expressive = onyxTheme.isMaterialExpressive
     val haptic = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
     val systemAnimationsEnabled = rememberSystemAnimationsEnabled()
@@ -181,7 +186,7 @@ fun OnyxBottomNavigationPill(
     val tabArrivalDelays = remember { mutableStateMapOf<BottomTab, Int>() }
     var lastHandledTab by remember { mutableStateOf(activeTab) }
 
-    LaunchedEffect(selectedTabIndex, tabCount, isDraggingPill, animationsEnabled) {
+    LaunchedEffect(selectedTabIndex, tabCount, isDraggingPill, animationsEnabled, isM3Expressive) {
         if (isDraggingPill) return@LaunchedEffect
         val target = selectedTabIndex.coerceIn(0, tabCount - 1).toFloat()
         if (!animationsEnabled) {
@@ -190,8 +195,8 @@ fun OnyxBottomNavigationPill(
             pillPosAnimatable.animateTo(
                 targetValue = target,
                 animationSpec = spring(
-                    dampingRatio = DOCK_PILL_SPRING_DAMPING,
-                    stiffness = DOCK_PILL_SPRING_STIFFNESS
+                    dampingRatio = if (isM3Expressive) M3E_DOCK_PILL_SPRING_DAMPING else DOCK_PILL_SPRING_DAMPING,
+                    stiffness = if (isM3Expressive) M3E_DOCK_PILL_SPRING_STIFFNESS else DOCK_PILL_SPRING_STIFFNESS
                 )
             )
         }
@@ -218,6 +223,14 @@ fun OnyxBottomNavigationPill(
                         shape = navBarShape
                         ambientShadowColor = Color(0xFF0F172A).copy(alpha = 0.14f)
                         spotShadowColor = Color(0xFF0F172A).copy(alpha = 0.18f)
+                        clip = false
+                    }
+                } else if (isM3Expressive && onyxTheme.isLightTheme && !isPreview) {
+                    Modifier.graphicsLayer {
+                        shadowElevation = 6.dp.toPx()
+                        shape = navBarShape
+                        ambientShadowColor = Color.Black.copy(alpha = 0.10f)
+                        spotShadowColor = Color.Black.copy(alpha = 0.12f)
                         clip = false
                     }
                 } else {
@@ -318,10 +331,19 @@ fun OnyxBottomNavigationPill(
                         } else {
                             1f
                         }
-                        val desiredScaleX = (1f + (dropletEnergy * DOCK_PILL_MAX_STRETCH_X)) * liftScale
+                        val desiredScaleX = if (isM3Expressive) {
+                            (1f + (dropletEnergy * M3E_DOCK_PILL_MAX_POP_X)) * liftScale
+                        } else {
+                            (1f + (dropletEnergy * DOCK_PILL_MAX_STRETCH_X)) * liftScale
+                        }
+                        val desiredScaleY = if (isM3Expressive) {
+                            (1f + (dropletEnergy * M3E_DOCK_PILL_MAX_POP_Y)) * liftScale
+                        } else {
+                            (1f - (dropletEnergy * DOCK_PILL_MAX_SQUASH_Y)) * liftScale
+                        }
                         transformOrigin = TransformOrigin.Center
                         scaleX = minOf(desiredScaleX, edgeSafeMaxScaleX)
-                        scaleY = (1f - (dropletEnergy * DOCK_PILL_MAX_SQUASH_Y)) * liftScale
+                        scaleY = desiredScaleY
                     }
                     .clip(innerPillShape)
                     .background(onyxTheme.activeTabPillColor)
@@ -342,8 +364,11 @@ fun OnyxBottomNavigationPill(
             ) {
                 safeTabs.forEachIndexed { index, tab ->
                     val visuallySelected = if (isDraggingPill) hoveredDragSlot == index else activeTab == tab
+                    val activeInk = if (isM3Expressive) onyxTheme.m3OnSecondaryContainer else onyxTheme.primaryTextColor
+                    val inactiveInk = if (isM3Expressive) onyxTheme.m3OnSurfaceVariant else onyxTheme.secondaryTextColor
+                    val iconAccentColor = if (isM3Expressive) onyxTheme.m3Primary else onyxTheme.accentColor
                     val contentColor by animateColorAsState(
-                        targetValue = if (visuallySelected) onyxTheme.primaryTextColor else onyxTheme.secondaryTextColor,
+                        targetValue = if (visuallySelected) activeInk else inactiveInk,
                         animationSpec = if (animationsEnabled) tween(180) else tween(0),
                         label = "BottomNavTabColor_${tab.name}"
                     )
@@ -490,7 +515,7 @@ fun OnyxBottomNavigationPill(
                                     tab = tab,
                                     isSelected = visuallySelected,
                                     baseInk = contentColor,
-                                    accentColor = onyxTheme.accentColor,
+                                    accentColor = iconAccentColor,
                                     pillBackgroundColor = onyxTheme.activeTabPillColor,
                                     isLightTheme = onyxTheme.isLightTheme,
                                     triggerKey = tabTriggerKey,
@@ -503,7 +528,7 @@ fun OnyxBottomNavigationPill(
                                 Text(
                                     text = tab.label,
                                     fontFamily = SpaceGroteskFontFamily,
-                                    fontWeight = FontWeight.Medium,
+                                    fontWeight = if (isM3Expressive && visuallySelected) FontWeight.SemiBold else FontWeight.Medium,
                                     fontSize = labelSp,
                                     color = contentColor,
                                     maxLines = 1,
@@ -518,7 +543,7 @@ fun OnyxBottomNavigationPill(
                                 tab = tab,
                                 isSelected = visuallySelected,
                                 baseInk = contentColor,
-                                accentColor = onyxTheme.accentColor,
+                                accentColor = iconAccentColor,
                                 pillBackgroundColor = onyxTheme.activeTabPillColor,
                                 isLightTheme = onyxTheme.isLightTheme,
                                 triggerKey = tabTriggerKey,

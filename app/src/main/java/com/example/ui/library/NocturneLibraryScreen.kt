@@ -971,7 +971,7 @@ fun NocturneLibraryScreen(
     }
 
     CompositionLocalProvider(
-        LocalOnyxHazeState provides if (onyxTheme.enableBackdropBlur && hasFloatingGlassBottomBar) hazeState else null,
+        LocalOnyxHazeState provides if (onyxTheme.enableBackdropBlur && hasFloatingGlassBottomBar && !onyxTheme.isMaterialTonalSurfaceActive) hazeState else null,
         LocalOnyxDockBottomClearance provides dockBottomClearance,
         LocalOnyxAutoHideScrollController provides autoHideController
     ) {
@@ -1008,7 +1008,7 @@ fun NocturneLibraryScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .then(
-                    if (hasFloatingGlassBottomBar && onyxTheme.enableBackdropBlur) Modifier.hazeSource(state = hazeState) else Modifier
+                    if (hasFloatingGlassBottomBar && onyxTheme.enableBackdropBlur && !onyxTheme.isMaterialTonalSurfaceActive) Modifier.hazeSource(state = hazeState) else Modifier
                 )
         ) {
         // Structurally prevent any descendant inside hazeSource from ever attaching a circular hazeEffect

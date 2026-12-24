@@ -10120,6 +10120,7 @@ private fun resolveHudPillGlassAlpha(
         HudGlassStyle.CRYSTAL_CLEAR_GLASS -> 0.72f
         HudGlassStyle.OBSIDIAN_ACRYLIC -> 0.92f
         HudGlassStyle.PURE_GLASS -> 0.76f
+        HudGlassStyle.MATERIAL_TONAL -> 1.00f
     }
     return (baseAlpha * factor).coerceIn(minLegibleAlpha, 0.98f)
 }
@@ -10130,7 +10131,8 @@ private fun resolveHudPillGlassSheenBrush(
 ): Brush? = when (glassStyle) {
     HudGlassStyle.DEEP_OBSIDIAN,
     HudGlassStyle.SIMPLE_LIQUID_GLASS,
-    HudGlassStyle.ULTRA_TRANSPARENT -> null
+    HudGlassStyle.ULTRA_TRANSPARENT,
+    HudGlassStyle.MATERIAL_TONAL -> null
     HudGlassStyle.LIGHT_BLUR -> Brush.verticalGradient(
         0.00f to Color.White.copy(alpha = 0.11f),
         0.48f to Color.Transparent,
