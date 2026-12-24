@@ -57,7 +57,9 @@ import androidx.compose.ui.unit.sp
 import com.example.model.EqBand
 import com.example.model.EqPreset
 import com.example.ui.components.OnyxSwitch
+import androidx.compose.foundation.shape.RoundedCornerShape
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.LocalOnyxThemeState
 import com.example.ui.theme.SpaceGroteskFontFamily
 import java.util.Locale
 import kotlin.math.abs
@@ -149,20 +151,39 @@ fun OnyxEqualizerDrawer(
                 }
                 .horizontalScroll(presetScrollState)
         ) {
+            val eqTheme = LocalOnyxThemeState.current
+            val isM3eEq = eqTheme.isMaterialExpressive ||
+                eqTheme.playerControlsTheme == com.example.model.PlayerControlsTheme.MATERIAL_EXPRESSIVE
+            val m3Eq = remember(eqTheme.cinemaSafeAccent, isM3eEq) {
+                if (isM3eEq) resolveM3eCinemaTokens(eqTheme.cinemaSafeAccent) else null
+            }
             visiblePresets.forEach { preset ->
                 val isSelected = activePreset == preset
-                val pillFill = if (isSelected) Color.White else Color.White.copy(alpha = 0.08f)
+                val pillFill = when {
+                    m3Eq != null && isSelected -> m3Eq.secondaryContainer
+                    m3Eq != null -> m3Eq.surfaceContainerHigh
+                    isSelected -> Color.White
+                    else -> Color.White.copy(alpha = 0.08f)
+                }
                 val pillBorder = if (isSelected) Color.White else Color.White.copy(alpha = 0.25f)
-                val pillTextColor = if (isSelected) Color(0xFF0A0B0E) else Color.White.copy(alpha = 0.90f)
+                val pillTextColor = when {
+                    m3Eq != null && isSelected -> m3Eq.onSecondaryContainer
+                    m3Eq != null -> m3Eq.onSurfaceVariant
+                    isSelected -> Color(0xFF0A0B0E)
+                    else -> Color.White.copy(alpha = 0.90f)
+                }
 
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .clip(CircleShape)
+                        .clip(if (isM3eEq) RoundedCornerShape(if (isSelected) 16.dp else 10.dp) else CircleShape)
                         .background(pillFill)
-                        .border(width = 1.dp, color = pillBorder, shape = CircleShape)
+                        .then(
+                            if (isM3eEq) Modifier
+                            else Modifier.border(width = 1.dp, color = pillBorder, shape = CircleShape)
+                        )
                         .clickable(enabled = enabled) { onSelectPreset(preset) }
-                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                        .padding(horizontal = 11.dp, vertical = 6.dp)
                         .testTag("eq_preset_${preset.name.lowercase(Locale.ROOT)}")
                 ) {
                     Text(

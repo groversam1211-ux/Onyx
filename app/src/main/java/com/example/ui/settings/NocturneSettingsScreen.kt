@@ -1192,16 +1192,33 @@ fun NocturneSettingsScreen(
     }
 }
 
-@Composable
+private fun m3eSettingsCardSurface(onyxTheme: OnyxThemeState): Color = when {
+    onyxTheme.isLightTheme -> onyxTheme.m3SurfaceContainerLowest
+    onyxTheme.baseThemeMode == AppBaseThemeMode.AMOLED -> onyxTheme.m3SurfaceContainerLow
+    else -> onyxTheme.m3SurfaceContainer
+}
+
+private fun m3eSettingsUnselectedChipBg(onyxTheme: OnyxThemeState): Color = when {
+    onyxTheme.isLightTheme -> onyxTheme.m3SurfaceContainerHigh
+    else -> onyxTheme.m3SurfaceContainerHighest
+}
+
 private fun resolveM3CategoryBadgeColors(
     category: SettingsCategory,
     onyxTheme: OnyxThemeState
 ): Pair<Color, Color> {
     val isLight = onyxTheme.isLightTheme
+    // Harmonized pastel luminance/saturation tier across all 8 root categories (zero neon glare).
     return when (category) {
-        SettingsCategory.UI_THEMES -> onyxTheme.m3PrimaryContainer to onyxTheme.m3OnPrimaryContainer
-        SettingsCategory.LIST -> onyxTheme.m3SecondaryContainer to onyxTheme.m3OnSecondaryContainer
-        SettingsCategory.PLAYER -> onyxTheme.m3TertiaryContainer to onyxTheme.m3OnTertiaryContainer
+        SettingsCategory.UI_THEMES -> {
+            val baseBg = if (isLight) Color(0xFFD5E3FF) else Color(0xFF1F3864)
+            val baseFg = if (isLight) Color(0xFF1A3A70) else Color(0xFFBBD2FF)
+            lerp(baseBg, onyxTheme.m3PrimaryContainer, 0.28f) to lerp(baseFg, onyxTheme.m3OnPrimaryContainer, 0.22f)
+        }
+        SettingsCategory.LIST ->
+            if (isLight) Color(0xFFDCE4F5) to Color(0xFF283B60) else Color(0xFF26334D) to Color(0xFFC5D5F5)
+        SettingsCategory.PLAYER ->
+            if (isLight) Color(0xFFF6D6EA) to Color(0xFF5D2148) else Color(0xFF542241) to Color(0xFFF7C9E6)
         SettingsCategory.BACKGROUND_PIP ->
             if (isLight) Color(0xFFCDEEF0) to Color(0xFF004F55) else Color(0xFF124A50) to Color(0xFFA7ECF2)
         SettingsCategory.AUDIO ->
@@ -1222,8 +1239,13 @@ private fun resolveM3NavTileBadgeColors(
 ): Pair<Color, Color> {
     val isLight = onyxTheme.isLightTheme
     return when (testTag) {
-        "setting_navigation_bar_button" -> onyxTheme.m3PrimaryContainer to onyxTheme.m3OnPrimaryContainer
-        "setting_visual_styling_button" -> onyxTheme.m3TertiaryContainer to onyxTheme.m3OnTertiaryContainer
+        "setting_navigation_bar_button" -> {
+            val baseBg = if (isLight) Color(0xFFD5E3FF) else Color(0xFF1F3864)
+            val baseFg = if (isLight) Color(0xFF1A3A70) else Color(0xFFBBD2FF)
+            lerp(baseBg, onyxTheme.m3PrimaryContainer, 0.28f) to lerp(baseFg, onyxTheme.m3OnPrimaryContainer, 0.22f)
+        }
+        "setting_visual_styling_button" ->
+            if (isLight) Color(0xFFF6D6EA) to Color(0xFF5D2148) else Color(0xFF542241) to Color(0xFFF7C9E6)
         "setting_app_font_button" ->
             if (isLight) Color(0xFFCDEEF0) to Color(0xFF004F55) else Color(0xFF124A50) to Color(0xFFA7ECF2)
         "setting_performance_effects_button" ->
@@ -1330,13 +1352,7 @@ private fun SettingsCategoryCard(
                     scaleY = pressScale
                 }
                 .clip(m3Shape)
-                .background(
-                    if (onyxTheme.baseThemeMode == AppBaseThemeMode.AMOLED) {
-                        onyxTheme.m3SurfaceContainerLow
-                    } else {
-                        onyxTheme.m3SurfaceContainer
-                    }
-                )
+                .background(m3eSettingsCardSurface(onyxTheme))
                 .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
                 .padding(horizontal = 16.dp, vertical = 15.dp)
                 .testTag("settings_category_${category.name.lowercase()}")
@@ -1492,13 +1508,21 @@ internal fun UiAndThemesSettingsSubScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(IntrinsicSize.Min)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(onyxTheme.glassElevatedColor)
-                        .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(if (onyxTheme.isMaterialExpressive) 20.dp else 14.dp))
+                        .background(
+                            if (onyxTheme.isMaterialExpressive) m3eSettingsUnselectedChipBg(onyxTheme)
+                            else onyxTheme.glassElevatedColor
+                        )
+                        .then(
+                            if (onyxTheme.isMaterialExpressive) Modifier
+                            else Modifier.border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(14.dp))
+                        )
                         .padding(4.dp)
                 ) {
                     AppBaseThemeMode.entries.forEach { mode ->
                         val selected = onyxTheme.baseThemeMode == mode
+                        val isM3e = onyxTheme.isMaterialExpressive
+                        val modeChipShape = RoundedCornerShape(if (isM3e) 16.dp else 10.dp)
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center,
@@ -1506,12 +1530,22 @@ internal fun UiAndThemesSettingsSubScreen(
                                 .weight(1f)
                                 .fillMaxHeight()
                                 .heightIn(min = 48.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (selected) OnyxActivePill else Color.Transparent)
-                                .border(
-                                    width = if (selected) 1.2.dp else 0.dp,
-                                    color = if (selected) accentColor else Color.Transparent,
-                                    shape = RoundedCornerShape(10.dp)
+                                .clip(modeChipShape)
+                                .background(
+                                    when {
+                                        isM3e && selected -> onyxTheme.m3SecondaryContainer
+                                        isM3e -> Color.Transparent
+                                        selected -> OnyxActivePill
+                                        else -> Color.Transparent
+                                    }
+                                )
+                                .then(
+                                    if (isM3e) Modifier
+                                    else Modifier.border(
+                                        width = if (selected) 1.2.dp else 0.dp,
+                                        color = if (selected) accentColor else Color.Transparent,
+                                        shape = modeChipShape
+                                    )
                                 )
                                 .clickable { onUpdate { it.copy(baseThemeMode = mode) } }
                                 .padding(vertical = 10.dp, horizontal = 6.dp)
@@ -1710,20 +1744,32 @@ internal fun UiAndThemesSettingsSubScreen(
                 ) {
                     ThumbnailCornerStyle.entries.forEach { corner ->
                         val selected = settings.thumbnailCornerStyle == corner
+                        val isM3e = onyxTheme.isMaterialExpressive
                         val cornerTitle = corner.label.substringBeforeLast(" ")
                         val cornerValue = "${corner.cornerDp}dp"
+                        val chipShape = RoundedCornerShape(if (isM3e) (if (selected) 20.dp else 14.dp) else 12.dp)
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
                                 .heightIn(min = 48.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (selected) OnyxActivePill else NocturneCardElevated)
-                                .border(
-                                    width = 1.dp,
-                                    color = if (selected) accentColor else NocturneBorder,
-                                    shape = RoundedCornerShape(12.dp)
+                                .clip(chipShape)
+                                .background(
+                                    when {
+                                        isM3e && selected -> onyxTheme.m3SecondaryContainer
+                                        isM3e -> m3eSettingsUnselectedChipBg(onyxTheme)
+                                        selected -> OnyxActivePill
+                                        else -> NocturneCardElevated
+                                    }
+                                )
+                                .then(
+                                    if (isM3e) Modifier
+                                    else Modifier.border(
+                                        width = 1.dp,
+                                        color = if (selected) accentColor else NocturneBorder,
+                                        shape = chipShape
+                                    )
                                 )
                                 .clickable { onUpdate { it.copy(thumbnailCornerStyle = corner) } }
                                 .padding(vertical = 9.dp, horizontal = 6.dp)
@@ -1739,7 +1785,12 @@ internal fun UiAndThemesSettingsSubScreen(
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                     fontSize = 12.sp,
                                     lineHeight = 15.sp,
-                                    color = if (selected) TextPrimary else TextSecondary,
+                                    color = when {
+                                        isM3e && selected -> onyxTheme.m3OnSecondaryContainer
+                                        isM3e -> onyxTheme.m3OnSurfaceVariant
+                                        selected -> TextPrimary
+                                        else -> TextSecondary
+                                    },
                                     maxLines = 1,
                                     softWrap = false,
                                     overflow = TextOverflow.Ellipsis
@@ -1751,7 +1802,12 @@ internal fun UiAndThemesSettingsSubScreen(
                                     fontWeight = FontWeight.Medium,
                                     fontSize = 10.5.sp,
                                     lineHeight = 13.sp,
-                                    color = if (selected) accentColor else TextSecondary.copy(alpha = 0.85f),
+                                    color = when {
+                                        isM3e && selected -> onyxTheme.m3OnSecondaryContainer.copy(alpha = 0.85f)
+                                        isM3e -> onyxTheme.m3OnSurfaceVariant.copy(alpha = 0.78f)
+                                        selected -> accentColor
+                                        else -> TextSecondary.copy(alpha = 0.85f)
+                                    },
                                     maxLines = 1,
                                     softWrap = false,
                                     overflow = TextOverflow.Ellipsis
@@ -1777,18 +1833,30 @@ internal fun UiAndThemesSettingsSubScreen(
                 ) {
                     ListRowDensity.entries.forEach { density ->
                         val selected = settings.listRowDensity == density
+                        val isM3e = onyxTheme.isMaterialExpressive
+                        val chipShape = RoundedCornerShape(if (isM3e) (if (selected) 20.dp else 14.dp) else 12.dp)
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
                                 .heightIn(min = 48.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (selected) OnyxActivePill else NocturneCardElevated)
-                                .border(
-                                    width = 1.dp,
-                                    color = if (selected) accentColor else NocturneBorder,
-                                    shape = RoundedCornerShape(12.dp)
+                                .clip(chipShape)
+                                .background(
+                                    when {
+                                        isM3e && selected -> onyxTheme.m3SecondaryContainer
+                                        isM3e -> m3eSettingsUnselectedChipBg(onyxTheme)
+                                        selected -> OnyxActivePill
+                                        else -> NocturneCardElevated
+                                    }
+                                )
+                                .then(
+                                    if (isM3e) Modifier
+                                    else Modifier.border(
+                                        width = 1.dp,
+                                        color = if (selected) accentColor else NocturneBorder,
+                                        shape = chipShape
+                                    )
                                 )
                                 .clickable { onUpdate { it.copy(listRowDensity = density) } }
                                 .padding(vertical = 10.dp, horizontal = 6.dp)
@@ -1799,7 +1867,12 @@ internal fun UiAndThemesSettingsSubScreen(
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 12.sp,
-                                color = if (selected) TextPrimary else TextSecondary,
+                                color = when {
+                                    isM3e && selected -> onyxTheme.m3OnSecondaryContainer
+                                    isM3e -> onyxTheme.m3OnSurfaceVariant
+                                    selected -> TextPrimary
+                                    else -> TextSecondary
+                                },
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis
@@ -1844,13 +1917,7 @@ private fun UiThemesNavigationTile(
                     scaleY = pressScale
                 }
                 .clip(m3Shape)
-                .background(
-                    if (onyxTheme.baseThemeMode == AppBaseThemeMode.AMOLED) {
-                        onyxTheme.m3SurfaceContainerLow
-                    } else {
-                        onyxTheme.m3SurfaceContainer
-                    }
-                )
+                .background(m3eSettingsCardSurface(onyxTheme))
                 .settingsHighlightPulse(
                     isHighlighted = isHighlighted,
                     accentColor = onyxTheme.m3Primary,
@@ -2043,25 +2110,43 @@ internal fun PerformanceEffectsSettingsSubScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(IntrinsicSize.Min)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(onyxTheme.glassElevatedColor)
-                        .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(if (onyxTheme.isMaterialExpressive) 20.dp else 14.dp))
+                        .background(
+                            if (onyxTheme.isMaterialExpressive) m3eSettingsUnselectedChipBg(onyxTheme)
+                            else onyxTheme.glassElevatedColor
+                        )
+                        .then(
+                            if (onyxTheme.isMaterialExpressive) Modifier
+                            else Modifier.border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(14.dp))
+                        )
                         .padding(4.dp)
                 ) {
                     PerformanceEffectsPreset.entries.forEach { preset ->
                         val selected = activePreset == preset
+                        val isM3e = onyxTheme.isMaterialExpressive
+                        val presetShape = RoundedCornerShape(if (isM3e) 16.dp else 10.dp)
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
                                 .heightIn(min = 48.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (selected) OnyxActivePill else Color.Transparent)
-                                .border(
-                                    width = if (selected) 1.2.dp else 0.dp,
-                                    color = if (selected) accentColor else Color.Transparent,
-                                    shape = RoundedCornerShape(10.dp)
+                                .clip(presetShape)
+                                .background(
+                                    when {
+                                        isM3e && selected -> onyxTheme.m3SecondaryContainer
+                                        isM3e -> Color.Transparent
+                                        selected -> OnyxActivePill
+                                        else -> Color.Transparent
+                                    }
+                                )
+                                .then(
+                                    if (isM3e) Modifier
+                                    else Modifier.border(
+                                        width = if (selected) 1.2.dp else 0.dp,
+                                        color = if (selected) accentColor else Color.Transparent,
+                                        shape = presetShape
+                                    )
                                 )
                                 .clickable { onApplyPreset(preset) }
                                 .padding(vertical = 10.dp, horizontal = 8.dp)
@@ -2072,7 +2157,12 @@ internal fun PerformanceEffectsSettingsSubScreen(
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 13.sp,
-                                color = if (selected) TextPrimary else TextSecondary,
+                                color = when {
+                                    isM3e && selected -> onyxTheme.m3OnSecondaryContainer
+                                    isM3e -> onyxTheme.m3OnSurfaceVariant
+                                    selected -> TextPrimary
+                                    else -> TextSecondary
+                                },
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis
@@ -2084,40 +2174,41 @@ internal fun PerformanceEffectsSettingsSubScreen(
         }
 
         item {
-            SettingsSectionCard(title = "EFFECTS & ANIMATIONS") {
-                SettingsCheckboxRow(
-                    title = "Live Backdrop Blur & Glass Glow",
-                    subtitle = "Real-time background blur and glass rim glow on dock, pills, cards, and modals. Turn off for clean solid surfaces and faster scrolling.",
-                    checked = settings.enableBackdropBlur,
-                    accentColor = accentColor,
-                    onCheckedChange = onSetBackdropBlur,
-                    testTag = "perf_toggle_backdrop_blur"
+            SettingsSegmentedRowsSection(
+                title = "EFFECTS & ANIMATIONS",
+                rows = listOf(
+                    {
+                        SettingsCheckboxRow(
+                            title = "Live Backdrop Blur & Glass Glow",
+                            subtitle = "Real-time background blur and glass rim glow on dock, pills, cards, and modals. Turn off for clean solid surfaces and faster scrolling.",
+                            checked = settings.enableBackdropBlur,
+                            accentColor = accentColor,
+                            onCheckedChange = onSetBackdropBlur,
+                            testTag = "perf_toggle_backdrop_blur"
+                        )
+                    },
+                    {
+                        SettingsCheckboxRow(
+                            title = "Navigation Bar Animations",
+                            subtitle = "Sliding liquid pill stretch and animated tab icons on the bottom dock. Turn off for instant tab switching with static icons.",
+                            checked = settings.enableNavBarAnimations,
+                            accentColor = accentColor,
+                            onCheckedChange = onSetNavBarAnimations,
+                            testTag = "perf_toggle_nav_bar_animations"
+                        )
+                    },
+                    {
+                        SettingsCheckboxRow(
+                            title = "Folder Depth & Effects",
+                            subtitle = "Ambient thumbnail color bleed, glass sheen, and press motion on Folio and Glass Pockets folders.",
+                            checked = settings.enableFolderEffects,
+                            accentColor = accentColor,
+                            onCheckedChange = onSetFolderEffects,
+                            testTag = "perf_toggle_folder_effects"
+                        )
+                    }
                 )
-                HorizontalDivider(
-                    color = onyxTheme.hairlineDividerColor,
-                    modifier = Modifier.padding(vertical = 4.dp)
-                )
-                SettingsCheckboxRow(
-                    title = "Navigation Bar Animations",
-                    subtitle = "Sliding liquid pill stretch and animated tab icons on the bottom dock. Turn off for instant tab switching with static icons.",
-                    checked = settings.enableNavBarAnimations,
-                    accentColor = accentColor,
-                    onCheckedChange = onSetNavBarAnimations,
-                    testTag = "perf_toggle_nav_bar_animations"
-                )
-                HorizontalDivider(
-                    color = onyxTheme.hairlineDividerColor,
-                    modifier = Modifier.padding(vertical = 4.dp)
-                )
-                SettingsCheckboxRow(
-                    title = "Folder Depth & Effects",
-                    subtitle = "Ambient thumbnail color bleed, glass sheen, and press motion on Folio and Glass Pockets folders.",
-                    checked = settings.enableFolderEffects,
-                    accentColor = accentColor,
-                    onCheckedChange = onSetFolderEffects,
-                    testTag = "perf_toggle_folder_effects"
-                )
-            }
+            )
         }
     }
 }
@@ -2515,12 +2606,22 @@ private fun PlayerControlsThemePreviewCard(
 
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (selected) OnyxActivePill else onyxTheme.glassElevatedColor)
-            .border(
-                width = if (selected) 1.4.dp else 0.8.dp,
-                color = if (selected) accentColor else onyxTheme.glassBorderColor,
-                shape = RoundedCornerShape(14.dp)
+            .clip(RoundedCornerShape(if (onyxTheme.isMaterialExpressive) 18.dp else 14.dp))
+            .background(
+                when {
+                    onyxTheme.isMaterialExpressive && selected -> onyxTheme.m3SecondaryContainer
+                    onyxTheme.isMaterialExpressive -> m3eSettingsUnselectedChipBg(onyxTheme)
+                    selected -> OnyxActivePill
+                    else -> onyxTheme.glassElevatedColor
+                }
+            )
+            .then(
+                if (onyxTheme.isMaterialExpressive) Modifier
+                else Modifier.border(
+                    width = if (selected) 1.4.dp else 0.8.dp,
+                    color = if (selected) accentColor else onyxTheme.glassBorderColor,
+                    shape = RoundedCornerShape(14.dp)
+                )
             )
             .clickable(onClick = onClick)
             .padding(10.dp)
@@ -3122,12 +3223,22 @@ private fun PlayerSliderThemePreviewCard(
 
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (selected) OnyxActivePill else onyxTheme.glassElevatedColor)
-            .border(
-                width = if (selected) 1.4.dp else 0.8.dp,
-                color = if (selected) accentColor else onyxTheme.glassBorderColor,
-                shape = RoundedCornerShape(14.dp)
+            .clip(RoundedCornerShape(if (onyxTheme.isMaterialExpressive) 18.dp else 14.dp))
+            .background(
+                when {
+                    onyxTheme.isMaterialExpressive && selected -> onyxTheme.m3SecondaryContainer
+                    onyxTheme.isMaterialExpressive -> m3eSettingsUnselectedChipBg(onyxTheme)
+                    selected -> OnyxActivePill
+                    else -> onyxTheme.glassElevatedColor
+                }
+            )
+            .then(
+                if (onyxTheme.isMaterialExpressive) Modifier
+                else Modifier.border(
+                    width = if (selected) 1.4.dp else 0.8.dp,
+                    color = if (selected) accentColor else onyxTheme.glassBorderColor,
+                    shape = RoundedCornerShape(14.dp)
+                )
             )
             .clickable(onClick = onClick)
             .padding(10.dp)
@@ -3564,63 +3675,77 @@ private fun ListSettingsSubScreen(
         modifier = Modifier.fillMaxSize()
     ) {
         item {
-            SettingsSectionCard(title = "MEDIA LIST & MULTI-SELECT") {
-                SettingsCheckboxRow(
-                    title = "Last media in each folder",
-                    subtitle = "Distinguish last played media in each folder with a highlight badge",
-                    checked = settings.highlightLastMediaInFolder,
-                    accentColor = accentColor,
-                    isHighlighted = highlightedSettingId == "list_last_media",
-                    onCheckedChange = { checked ->
-                        onUpdate { it.copy(highlightLastMediaInFolder = checked) }
+            SettingsSegmentedRowsSection(
+                title = "MEDIA LIST & MULTI-SELECT",
+                rows = listOf(
+                    {
+                        SettingsCheckboxRow(
+                            title = "Last media in each folder",
+                            subtitle = "Distinguish last played media in each folder with a highlight badge",
+                            checked = settings.highlightLastMediaInFolder,
+                            accentColor = accentColor,
+                            isHighlighted = highlightedSettingId == "list_last_media",
+                            onCheckedChange = { checked ->
+                                onUpdate { it.copy(highlightLastMediaInFolder = checked) }
+                            },
+                            testTag = "setting_highlight_last_media"
+                        )
                     },
-                    testTag = "setting_highlight_last_media"
-                )
-                SettingsCheckboxRow(
-                    title = "Scroll down to last media",
-                    subtitle = "Automatically scroll to the last played video when opening a list",
-                    checked = settings.scrollToLastMedia,
-                    accentColor = accentColor,
-                    isHighlighted = highlightedSettingId == "list_scroll_last",
-                    onCheckedChange = { checked ->
-                        onUpdate { it.copy(scrollToLastMedia = checked) }
+                    {
+                        SettingsCheckboxRow(
+                            title = "Scroll down to last media",
+                            subtitle = "Automatically scroll to the last played video when opening a list",
+                            checked = settings.scrollToLastMedia,
+                            accentColor = accentColor,
+                            isHighlighted = highlightedSettingId == "list_scroll_last",
+                            onCheckedChange = { checked ->
+                                onUpdate { it.copy(scrollToLastMedia = checked) }
+                            },
+                            testTag = "setting_scroll_to_last_media"
+                        )
                     },
-                    testTag = "setting_scroll_to_last_media"
-                )
-                SettingsCheckboxRow(
-                    title = "Select thumbnail",
-                    subtitle = "Touch video thumbnail to select item for Multi-Select Batch Mode instead of playing",
-                    checked = settings.selectThumbnailToMultiSelect,
-                    accentColor = accentColor,
-                    isHighlighted = highlightedSettingId == "list_select_thumbnail",
-                    onCheckedChange = { checked ->
-                        onUpdate { it.copy(selectThumbnailToMultiSelect = checked) }
+                    {
+                        SettingsCheckboxRow(
+                            title = "Select thumbnail",
+                            subtitle = "Touch video thumbnail to select item for Multi-Select Batch Mode instead of playing",
+                            checked = settings.selectThumbnailToMultiSelect,
+                            accentColor = accentColor,
+                            isHighlighted = highlightedSettingId == "list_select_thumbnail",
+                            onCheckedChange = { checked ->
+                                onUpdate { it.copy(selectThumbnailToMultiSelect = checked) }
+                            },
+                            testTag = "setting_select_thumbnail"
+                        )
                     },
-                    testTag = "setting_select_thumbnail"
-                )
-                SettingsCheckboxRow(
-                    title = "Floating Resume Button",
-                    subtitle = "Show a floating button to resume your last played video",
-                    checked = settings.showFloatingResumeMiniBar,
-                    accentColor = accentColor,
-                    isHighlighted = highlightedSettingId == "list_floating_resume",
-                    onCheckedChange = { checked ->
-                        onUpdate { it.copy(showFloatingResumeMiniBar = checked) }
+                    {
+                        SettingsCheckboxRow(
+                            title = "Floating Resume Button",
+                            subtitle = "Show a floating button to resume your last played video",
+                            checked = settings.showFloatingResumeMiniBar,
+                            accentColor = accentColor,
+                            isHighlighted = highlightedSettingId == "list_floating_resume",
+                            onCheckedChange = { checked ->
+                                onUpdate { it.copy(showFloatingResumeMiniBar = checked) }
+                            },
+                            testTag = "setting_floating_resume_minibar"
+                        )
                     },
-                    testTag = "setting_floating_resume_minibar"
-                )
-                SettingsCheckboxRow(
-                    title = "Subtitle Tag",
-                    subtitle = "Show SRT, ASS, or SUB badge on video thumbnails",
-                    checked = settings.showSubtitleTag,
-                    accentColor = accentColor,
-                    isHighlighted = highlightedSettingId == "list_subtitle_tag",
-                    onCheckedChange = { checked ->
-                        onUpdate { it.copy(showSubtitleTag = checked) }
-                    },
-                    testTag = "setting_show_subtitle_tag"
-                )
-            }
+                    {
+                        SettingsCheckboxRow(
+                            title = "Subtitle Tag",
+                            subtitle = "Show SRT, ASS, or SUB badge on video thumbnails",
+                            checked = settings.showSubtitleTag,
+                            accentColor = accentColor,
+                            isHighlighted = highlightedSettingId == "list_subtitle_tag",
+                            onCheckedChange = { checked ->
+                                onUpdate { it.copy(showSubtitleTag = checked) }
+                            },
+                            testTag = "setting_show_subtitle_tag"
+                        )
+                    }
+                ),
+                useDividersInClassic = false
+            )
         }
 
         item {
@@ -3642,26 +3767,33 @@ private fun ListSettingsSubScreen(
                         ) {
                             rowPeriods.forEach { period ->
                                 val selected = settings.newTagPeriod == period
+                                val isM3e = onyxTheme.isMaterialExpressive
+                                val chipShape = if (isM3e) RoundedCornerShape(if (selected) 20.dp else 14.dp) else CircleShape
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
                                         .weight(1f)
-                                        .clip(CircleShape)
+                                        .heightIn(min = 48.dp)
+                                        .clip(chipShape)
                                         .background(
-                                            if (isLight) {
-                                                if (selected) lightSelectedBg else Color(0xFFEBF0F7)
-                                            } else {
-                                                if (selected) accentColor.copy(alpha = 0.25f) else NocturneCardElevated
+                                            when {
+                                                isM3e && selected -> onyxTheme.m3SecondaryContainer
+                                                isM3e -> m3eSettingsUnselectedChipBg(onyxTheme)
+                                                isLight -> if (selected) lightSelectedBg else Color(0xFFEBF0F7)
+                                                else -> if (selected) accentColor.copy(alpha = 0.25f) else NocturneCardElevated
                                             }
                                         )
-                                        .border(
-                                            1.dp,
-                                            if (isLight) {
-                                                if (selected) lightSelectedBg else Color(0x1A111318)
-                                            } else {
-                                                if (selected) accentColor else NocturneBorder
-                                            },
-                                            CircleShape
+                                        .then(
+                                            if (isM3e) Modifier
+                                            else Modifier.border(
+                                                1.dp,
+                                                if (isLight) {
+                                                    if (selected) lightSelectedBg else Color(0x1A111318)
+                                                } else {
+                                                    if (selected) accentColor else NocturneBorder
+                                                },
+                                                CircleShape
+                                            )
                                         )
                                         .clickable { onUpdate { it.copy(newTagPeriod = period) } }
                                         .padding(horizontal = 8.dp, vertical = 9.dp)
@@ -3669,15 +3801,16 @@ private fun ListSettingsSubScreen(
                                 ) {
                                     Text(
                                         text = period.label,
-                                        fontFamily = JetBrainsMonoFontFamily,
-                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = if (isM3e) SpaceGroteskFontFamily else JetBrainsMonoFontFamily,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                         fontSize = 12.sp,
                                         maxLines = 1,
                                         softWrap = false,
-                                        color = if (isLight) {
-                                            if (selected) contrastContentColor(lightSelectedBg) else Color(0xFF14171F)
-                                        } else {
-                                            if (selected) accentColor else TextSecondary
+                                        color = when {
+                                            isM3e && selected -> onyxTheme.m3OnSecondaryContainer
+                                            isM3e -> onyxTheme.m3OnSurfaceVariant
+                                            isLight -> if (selected) contrastContentColor(lightSelectedBg) else Color(0xFF14171F)
+                                            else -> if (selected) accentColor else TextSecondary
                                         }
                                     )
                                 }
@@ -3883,39 +4016,47 @@ private fun PlayerSettingsSubScreen(
                 val onyxTheme = LocalOnyxThemeState.current
                 val isLight = onyxTheme.isLightTheme
                 val lightSelectedBg = if (onyxTheme.accentOption == AccentThemeOption.OBSIDIAN_MONOCHROME) Color(0xFF14171F) else accentColor
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     CutoutMode.entries.forEach { mode ->
                         val selected = settings.cutoutMode == mode
+                        val isM3e = onyxTheme.isMaterialExpressive
+                        val chipShape = if (isM3e) RoundedCornerShape(if (selected) 20.dp else 14.dp) else CircleShape
                         Box(
                             modifier = Modifier
-                                .clip(CircleShape)
+                                .heightIn(min = 48.dp)
+                                .clip(chipShape)
                                 .background(
-                                    if (isLight) {
-                                        if (selected) lightSelectedBg else Color(0xFFEBF0F7)
-                                    } else {
-                                        if (selected) accentColor.copy(alpha = 0.25f) else NocturneCardElevated
+                                    when {
+                                        isM3e && selected -> onyxTheme.m3SecondaryContainer
+                                        isM3e -> m3eSettingsUnselectedChipBg(onyxTheme)
+                                        isLight -> if (selected) lightSelectedBg else Color(0xFFEBF0F7)
+                                        else -> if (selected) accentColor.copy(alpha = 0.25f) else NocturneCardElevated
                                     }
                                 )
-                                .border(
-                                    1.dp,
-                                    if (isLight) {
-                                        if (selected) lightSelectedBg else Color(0x1A111318)
-                                    } else {
-                                        if (selected) accentColor else NocturneBorder
-                                    },
-                                    CircleShape
+                                .then(
+                                    if (isM3e) Modifier
+                                    else Modifier.border(
+                                        1.dp,
+                                        if (isLight) {
+                                            if (selected) lightSelectedBg else Color(0x1A111318)
+                                        } else {
+                                            if (selected) accentColor else NocturneBorder
+                                        },
+                                        CircleShape
+                                    )
                                 )
                                 .clickable { onUpdate { it.copy(cutoutMode = mode) } }
-                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                                .padding(horizontal = 14.dp, vertical = 12.dp)
                         ) {
                             Text(
                                 text = mode.label,
                                 fontSize = 12.sp,
-                                fontWeight = if (isLight && selected) FontWeight.Bold else FontWeight.Normal,
-                                color = if (isLight) {
-                                    if (selected) contrastContentColor(lightSelectedBg) else Color(0xFF14171F)
-                                } else {
-                                    if (selected) accentColor else TextSecondary
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = when {
+                                    isM3e && selected -> onyxTheme.m3OnSecondaryContainer
+                                    isM3e -> onyxTheme.m3OnSurfaceVariant
+                                    isLight -> if (selected) contrastContentColor(lightSelectedBg) else Color(0xFF14171F)
+                                    else -> if (selected) accentColor else TextSecondary
                                 }
                             )
                         }
@@ -4009,14 +4150,18 @@ private fun PlayerSettingsSubScreen(
                         color = TextSecondary,
                         modifier = Modifier.padding(top = 2.dp, bottom = 8.dp)
                     )
+                    val isM3eBarSize = barSizeOnyxTheme.isMaterialExpressive
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(barSizeContainerBg)
-                            .border(1.dp, barSizeContainerBorder, RoundedCornerShape(12.dp))
-                            .padding(3.dp)
+                            .clip(RoundedCornerShape(if (isM3eBarSize) 20.dp else 12.dp))
+                            .background(if (isM3eBarSize) m3eSettingsUnselectedChipBg(barSizeOnyxTheme) else barSizeContainerBg)
+                            .then(
+                                if (isM3eBarSize) Modifier
+                                else Modifier.border(1.dp, barSizeContainerBorder, RoundedCornerShape(12.dp))
+                            )
+                            .padding(4.dp)
                     ) {
                         GestureBarSize.entries.forEach { sizeOption ->
                             val selected = gestureConfig.gestureBarSize == sizeOption
@@ -4025,8 +4170,14 @@ private fun PlayerSettingsSubScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .heightIn(min = 48.dp)
-                                    .clip(RoundedCornerShape(9.dp))
-                                    .background(if (selected) barSizeSelectedBg else Color.Transparent)
+                                    .clip(RoundedCornerShape(if (isM3eBarSize) 16.dp else 9.dp))
+                                    .background(
+                                        when {
+                                            isM3eBarSize && selected -> barSizeOnyxTheme.m3SecondaryContainer
+                                            selected -> barSizeSelectedBg
+                                            else -> Color.Transparent
+                                        }
+                                    )
                                     .clickable {
                                         onUpdateGestureConfig { it.copy(gestureBarSize = sizeOption) }
                                     }
@@ -4037,7 +4188,12 @@ private fun PlayerSettingsSubScreen(
                                     text = sizeOption.label,
                                     fontSize = 12.sp,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (selected) barSizeSelectedFg else TextSecondary,
+                                    color = when {
+                                        isM3eBarSize && selected -> barSizeOnyxTheme.m3OnSecondaryContainer
+                                        isM3eBarSize -> barSizeOnyxTheme.m3OnSurfaceVariant
+                                        selected -> barSizeSelectedFg
+                                        else -> TextSecondary
+                                    },
                                     maxLines = 1,
                                     softWrap = false,
                                     overflow = TextOverflow.Ellipsis
@@ -5085,16 +5241,27 @@ private fun SubtitleSettingsSubScreen(
                         } else {
                             Color.White.copy(alpha = 0.24f)
                         }
+                        val isM3eSwatch = onyxTheme.isMaterialExpressive
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
-                                .heightIn(min = 38.dp)
+                                .heightIn(min = 48.dp)
                                 .clip(CircleShape)
-                                .background(if (selected) OnyxActivePill else NocturneCardElevated)
-                                .border(
-                                    width = 1.dp,
-                                    color = if (selected) accentColor else NocturneBorder,
-                                    shape = CircleShape
+                                .background(
+                                    when {
+                                        isM3eSwatch && selected -> onyxTheme.m3SecondaryContainer
+                                        isM3eSwatch -> m3eSettingsUnselectedChipBg(onyxTheme)
+                                        selected -> OnyxActivePill
+                                        else -> NocturneCardElevated
+                                    }
+                                )
+                                .then(
+                                    if (isM3eSwatch) Modifier
+                                    else Modifier.border(
+                                        width = 1.dp,
+                                        color = if (selected) accentColor else NocturneBorder,
+                                        shape = CircleShape
+                                    )
                                 )
                                 .clickable { onUpdateSub { it.copy(textColorHex = hex) } }
                                 .padding(horizontal = 12.dp, vertical = 7.dp)
@@ -5112,7 +5279,12 @@ private fun SubtitleSettingsSubScreen(
                                 fontFamily = InterFontFamily,
                                 fontSize = 12.sp,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (selected) TextPrimary else TextSecondary,
+                                color = when {
+                                    isM3eSwatch && selected -> onyxTheme.m3OnSecondaryContainer
+                                    isM3eSwatch -> onyxTheme.m3OnSurfaceVariant
+                                    selected -> TextPrimary
+                                    else -> TextSecondary
+                                },
                                 maxLines = 1,
                                 softWrap = false
                             )
@@ -6167,17 +6339,27 @@ private fun VisualStylingSettingsSubScreen(
                     AccentThemeOption.entries.forEach { option ->
                         val selected = settings.accentTheme == option
                         val swatchColor = Color(option.hexColor)
+                        val isM3eAccent = onyxTheme.isMaterialExpressive
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
+                                .heightIn(min = 48.dp)
                                 .clip(CircleShape)
                                 .background(
-                                    if (selected) OnyxActivePill else NocturneCardElevated
+                                    when {
+                                        isM3eAccent && selected -> onyxTheme.m3SecondaryContainer
+                                        isM3eAccent -> m3eSettingsUnselectedChipBg(onyxTheme)
+                                        selected -> OnyxActivePill
+                                        else -> NocturneCardElevated
+                                    }
                                 )
-                                .border(
-                                    width = if (selected) 1.5.dp else 0.8.dp,
-                                    color = if (selected) accentColor else NocturneBorder,
-                                    shape = CircleShape
+                                .then(
+                                    if (isM3eAccent) Modifier
+                                    else Modifier.border(
+                                        width = if (selected) 1.5.dp else 0.8.dp,
+                                        color = if (selected) accentColor else NocturneBorder,
+                                        shape = CircleShape
+                                    )
                                 )
                                 .clickable { onUpdate { it.copy(accentTheme = option) } }
                                 .padding(horizontal = 12.dp, vertical = 8.dp)
@@ -6195,7 +6377,7 @@ private fun VisualStylingSettingsSubScreen(
                                     Icon(
                                         imageVector = Icons.Default.Check,
                                         contentDescription = option.label,
-                                        tint = if (onyxTheme.isLightTheme) contrastContentColor(swatchColor) else OledBlack,
+                                        tint = contrastContentColor(swatchColor),
                                         modifier = Modifier.size(11.dp)
                                     )
                                 }
@@ -6206,7 +6388,11 @@ private fun VisualStylingSettingsSubScreen(
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 12.sp,
-                                color = TextPrimary
+                                color = when {
+                                    isM3eAccent && selected -> onyxTheme.m3OnSecondaryContainer
+                                    isM3eAccent -> onyxTheme.m3OnSurfaceVariant
+                                    else -> TextPrimary
+                                }
                             )
                         }
                     }
@@ -6256,8 +6442,8 @@ private fun VisualStylingSettingsSubScreen(
                                 .clip(chipShape)
                                 .background(
                                     when {
-                                        isM3e && selected -> onyxTheme.m3PrimaryContainer
-                                        isM3e -> onyxTheme.m3SurfaceContainerHigh
+                                        isM3e && selected -> onyxTheme.m3SecondaryContainer
+                                        isM3e -> m3eSettingsUnselectedChipBg(onyxTheme)
                                         selected -> OnyxActivePill
                                         else -> NocturneCardElevated
                                     }
@@ -6283,7 +6469,7 @@ private fun VisualStylingSettingsSubScreen(
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 12.sp,
                                 color = when {
-                                    isM3e && selected -> onyxTheme.m3OnPrimaryContainer
+                                    isM3e && selected -> onyxTheme.m3OnSecondaryContainer
                                     isM3e -> onyxTheme.m3OnSurfaceVariant
                                     selected -> TextPrimary
                                     else -> TextSecondary
@@ -7401,13 +7587,7 @@ private fun SettingsSectionCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(m3Shape)
-                    .background(
-                        if (onyxTheme.baseThemeMode == AppBaseThemeMode.AMOLED) {
-                            onyxTheme.m3SurfaceContainerLow
-                        } else {
-                            onyxTheme.m3SurfaceContainer
-                        }
-                    )
+                    .background(m3eSettingsCardSurface(onyxTheme))
                     .settingsHighlightPulse(
                         isHighlighted = isHighlighted,
                         accentColor = onyxTheme.m3Primary,
@@ -7493,6 +7673,80 @@ private fun SettingsSectionCard(
 private enum class SettingsCardSegment { TOP, MIDDLE, BOTTOM }
 
 @Composable
+private fun SettingsSegmentedRowsSection(
+    title: String,
+    rows: List<@Composable () -> Unit>,
+    subtitle: String? = null,
+    isHighlighted: Boolean = false,
+    useDividersInClassic: Boolean = true
+) {
+    val onyxTheme = LocalOnyxThemeState.current
+    if (!onyxTheme.isMaterialExpressive) {
+        SettingsSectionCard(
+            title = title,
+            subtitle = subtitle,
+            isHighlighted = isHighlighted
+        ) {
+            rows.forEachIndexed { idx, rowContent ->
+                rowContent()
+                if (useDividersInClassic && idx < rows.lastIndex) {
+                    HorizontalDivider(
+                        color = onyxTheme.hairlineDividerColor,
+                        modifier = Modifier.padding(vertical = 4.dp)
+                    )
+                }
+            }
+        }
+        return
+    }
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = title,
+            fontFamily = SpaceGroteskFontFamily,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 13.sp,
+            letterSpacing = 0.2.sp,
+            color = onyxTheme.m3Primary,
+            modifier = Modifier.padding(
+                start = 8.dp,
+                bottom = if (subtitle.isNullOrBlank()) 8.dp else 2.dp
+            )
+        )
+        if (!subtitle.isNullOrBlank()) {
+            Text(
+                text = subtitle,
+                fontFamily = InterFontFamily,
+                fontSize = 12.sp,
+                color = onyxTheme.m3OnSurfaceVariant,
+                modifier = Modifier.padding(start = 8.dp, bottom = 8.dp)
+            )
+        }
+        Column(
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            rows.forEachIndexed { idx, rowContent ->
+                val segShape = when {
+                    rows.size == 1 -> RoundedCornerShape(24.dp)
+                    idx == 0 -> RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 6.dp, bottomEnd = 6.dp)
+                    idx == rows.lastIndex -> RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 24.dp, bottomEnd = 24.dp)
+                    else -> RoundedCornerShape(6.dp)
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(segShape)
+                        .background(m3eSettingsCardSurface(onyxTheme))
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                ) {
+                    rowContent()
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun SettingsSectionCardHeader(
     title: String,
     subtitle: String? = null,
@@ -7567,13 +7821,7 @@ private fun SettingsSectionCardSegmentBox(
                 .fillMaxWidth()
                 .padding(bottom = effectiveGap)
                 .clip(m3Shape)
-                .background(
-                    if (onyxTheme.baseThemeMode == AppBaseThemeMode.AMOLED) {
-                        onyxTheme.m3SurfaceContainerLow
-                    } else {
-                        onyxTheme.m3SurfaceContainer
-                    }
-                )
+                .background(m3eSettingsCardSurface(onyxTheme))
                 .background(bgTint)
                 .padding(
                     start = 14.dp,
@@ -10508,12 +10756,17 @@ fun OnyxSettingsSearchOverlay(
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         recentSearches.forEach { recent ->
-                                            val chipBg = if (isLight) Color(0xFFEBF0F7) else NocturneCardElevated
+                                            val chipBg = if (onyxTheme.isMaterialExpressive) {
+                                                m3eSettingsUnselectedChipBg(onyxTheme)
+                                            } else if (isLight) Color(0xFFEBF0F7) else NocturneCardElevated
                                             Box(
                                                 modifier = Modifier
                                                     .clip(CircleShape)
                                                     .background(chipBg)
-                                                    .border(0.9.dp, onyxTheme.glassBorderColor, CircleShape)
+                                                    .then(
+                                                        if (onyxTheme.isMaterialExpressive) Modifier
+                                                        else Modifier.border(0.9.dp, onyxTheme.glassBorderColor, CircleShape)
+                                                    )
                                                     .clickable {
                                                         query = recent
                                                         recordRecentSearch(recent)
@@ -10526,7 +10779,7 @@ fun OnyxSettingsSearchOverlay(
                                                     fontFamily = SpaceGroteskFontFamily,
                                                     fontWeight = FontWeight.SemiBold,
                                                     fontSize = 12.5.sp,
-                                                    color = TextPrimary
+                                                    color = if (onyxTheme.isMaterialExpressive) onyxTheme.m3OnSurface else TextPrimary
                                                 )
                                             }
                                         }
@@ -10539,10 +10792,10 @@ fun OnyxSettingsSearchOverlay(
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Text(
                                     text = "QUICK SEARCHES",
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = if (onyxTheme.isMaterialExpressive) SpaceGroteskFontFamily else JetBrainsMonoFontFamily,
+                                    fontWeight = if (onyxTheme.isMaterialExpressive) FontWeight.SemiBold else FontWeight.Bold,
                                     fontSize = 11.sp,
-                                    color = accentColor
+                                    color = if (onyxTheme.isMaterialExpressive) onyxTheme.m3Primary else accentColor
                                 )
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -10550,12 +10803,17 @@ fun OnyxSettingsSearchOverlay(
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     SETTINGS_SEARCH_SUGGESTIONS.forEach { chip ->
-                                        val chipBg = if (isLight) Color(0xFFEBF0F7) else NocturneCardElevated
+                                        val chipBg = if (onyxTheme.isMaterialExpressive) {
+                                            m3eSettingsUnselectedChipBg(onyxTheme)
+                                        } else if (isLight) Color(0xFFEBF0F7) else NocturneCardElevated
                                         Box(
                                             modifier = Modifier
                                                 .clip(CircleShape)
                                                 .background(chipBg)
-                                                .border(0.9.dp, onyxTheme.glassBorderColor, CircleShape)
+                                                .then(
+                                                    if (onyxTheme.isMaterialExpressive) Modifier
+                                                    else Modifier.border(0.9.dp, onyxTheme.glassBorderColor, CircleShape)
+                                                )
                                                 .clickable {
                                                     query = chip
                                                     recordRecentSearch(chip)
@@ -10568,7 +10826,7 @@ fun OnyxSettingsSearchOverlay(
                                                 fontFamily = SpaceGroteskFontFamily,
                                                 fontWeight = FontWeight.SemiBold,
                                                 fontSize = 12.5.sp,
-                                                color = TextPrimary
+                                                color = if (onyxTheme.isMaterialExpressive) onyxTheme.m3OnSurface else TextPrimary
                                             )
                                         }
                                     }

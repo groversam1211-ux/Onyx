@@ -90,8 +90,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.data.OnyxThumbnailLoader
 import com.example.model.AppBaseThemeMode
 import com.example.model.AppUiTheme
@@ -1263,10 +1261,17 @@ internal fun FrostedPocketFolderCard(
                 }
         ) {
             if (onyxTheme.isMaterialExpressive) {
+                val m3SleeveFill = if (isSelected) {
+                    onyxTheme.m3SecondaryContainer
+                } else if (onyxTheme.isLightTheme) {
+                    onyxTheme.m3SurfaceContainerLowest
+                } else {
+                    onyxTheme.m3SurfaceContainerHigh
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(if (isSelected) onyxTheme.m3SecondaryContainer else onyxTheme.m3SurfaceContainerHigh)
+                        .background(m3SleeveFill)
                 )
             } else if (onyxTheme.isPureGlassActive) {
                 val isPureGlassTheme = onyxTheme.appUiTheme == AppUiTheme.PURE_GLASS

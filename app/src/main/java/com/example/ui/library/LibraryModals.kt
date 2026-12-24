@@ -169,7 +169,6 @@ import com.example.ui.theme.contrastContentColor
 import com.example.ui.theme.onyxGlassSurface
 import kotlinx.coroutines.launch
 import kotlin.math.abs
-import kotlin.math.roundToInt
 
 /**
  * Tracks whether the current drag gesture started while the inner Sort & View body was scrolled
@@ -1007,7 +1006,9 @@ fun OnyxSortAndViewBottomSheet(
                                 val chipShape = if (isM3E) RoundedCornerShape(m3eChipCorner) else SortChipShape
                                 val chipBgColor by animateColorAsState(
                                     targetValue = if (isM3E) {
-                                        if (active) onyxTheme.m3SecondaryContainer else onyxTheme.m3SurfaceContainer
+                                        if (active) onyxTheme.m3SecondaryContainer
+                                        else if (onyxTheme.isLightTheme) onyxTheme.m3SurfaceContainerHigh
+                                        else onyxTheme.m3SurfaceContainerHighest
                                     } else {
                                         if (active) OnyxActivePill else onyxTheme.glassElevatedColor
                                     },
@@ -1232,7 +1233,9 @@ fun OnyxSortAndViewBottomSheet(
                         val chipShape = if (isM3E) RoundedCornerShape(m3eChipCorner) else SortChipShape
                         val chipBgColor by animateColorAsState(
                             targetValue = if (isM3E) {
-                                if (active) onyxTheme.m3SecondaryContainer else onyxTheme.m3SurfaceContainer
+                                if (active) onyxTheme.m3SecondaryContainer
+                                else if (onyxTheme.isLightTheme) onyxTheme.m3SurfaceContainerHigh
+                                else onyxTheme.m3SurfaceContainerHighest
                             } else {
                                 if (active) OnyxActivePill else onyxTheme.glassElevatedColor
                             },
@@ -1349,7 +1352,9 @@ fun OnyxSortAndViewBottomSheet(
                     val chipShape = if (isM3E) RoundedCornerShape(m3eChipCorner) else SortChipShape
                     val chipBgColor by animateColorAsState(
                         targetValue = if (isM3E) {
-                            if (active) onyxTheme.m3PrimaryContainer else onyxTheme.m3SurfaceContainer
+                            if (active) onyxTheme.m3SecondaryContainer
+                            else if (onyxTheme.isLightTheme) onyxTheme.m3SurfaceContainerHigh
+                            else onyxTheme.m3SurfaceContainerHighest
                         } else {
                             if (active) OnyxActivePill else onyxTheme.glassElevatedColor
                         },
@@ -1367,7 +1372,7 @@ fun OnyxSortAndViewBottomSheet(
                     )
                     val chipContentColor by animateColorAsState(
                         targetValue = if (isM3E) {
-                            if (active) onyxTheme.m3OnPrimaryContainer else onyxTheme.m3OnSurfaceVariant
+                            if (active) onyxTheme.m3OnSecondaryContainer else onyxTheme.m3OnSurfaceVariant
                         } else {
                             if (active) TextPrimary else TextSecondary
                         },
@@ -1812,7 +1817,9 @@ fun OnyxAppThemeDialog(
                             .clip(chipShape)
                             .background(
                                 if (isM3E) {
-                                    if (active) onyxTheme.m3SecondaryContainer else onyxTheme.m3SurfaceContainer
+                                    if (active) onyxTheme.m3SecondaryContainer
+                                    else if (onyxTheme.isLightTheme) onyxTheme.m3SurfaceContainerHigh
+                                    else onyxTheme.m3SurfaceContainerHighest
                                 } else {
                                     if (active) OnyxActivePill else onyxTheme.glassElevatedColor
                                 }
@@ -1949,7 +1956,9 @@ fun OnyxAppThemeDialog(
                             .clip(chipShape)
                             .background(
                                 if (isM3E) {
-                                    if (active) onyxTheme.m3SecondaryContainer else onyxTheme.m3SurfaceContainer
+                                    if (active) onyxTheme.m3SecondaryContainer
+                                    else if (onyxTheme.isLightTheme) onyxTheme.m3SurfaceContainerHigh
+                                    else onyxTheme.m3SurfaceContainerHighest
                                 } else {
                                     if (active) OnyxActivePill else onyxTheme.glassElevatedColor
                                 }

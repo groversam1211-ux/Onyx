@@ -525,8 +525,8 @@ private fun resolveFolioThemeSpec(onyxTheme: OnyxThemeState): FolioThemeSpec {
 
     if (onyxTheme.isMaterialExpressive) {
         val m3Back = onyxTheme.m3SurfaceContainer
-        val m3Front = onyxTheme.m3SurfaceContainerHigh
-        val m3Rim = onyxTheme.m3OutlineVariant.copy(alpha = 0.28f)
+        val m3Front = if (isLight) onyxTheme.m3SurfaceContainerLowest else onyxTheme.m3SurfaceContainerHigh
+        val m3Rim = onyxTheme.m3OutlineVariant.copy(alpha = if (isLight) 0.24f else 0.28f)
         val transparentBrush = Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Transparent)
         return FolioThemeSpec(
             backBaseColor = m3Back,
@@ -1790,8 +1790,9 @@ internal fun OnyxFolioFolderCard(
                     onDrawBehind {
                         if (onyxTheme.isMaterialExpressive) {
                             val pSel = selectionProgressState.value
+                            val m3FrontBase = if (onyxTheme.isLightTheme) onyxTheme.m3SurfaceContainerLowest else onyxTheme.m3SurfaceContainerHigh
                             val m3Front = lerp(
-                                onyxTheme.m3SurfaceContainerHigh,
+                                m3FrontBase,
                                 onyxTheme.m3SecondaryContainer,
                                 pSel
                             )
@@ -2084,6 +2085,7 @@ internal fun OnyxGlassPocketUnboundCard(
     }
     val frontPocketOpaqueColor = remember(
         onyxTheme.isMaterialExpressive,
+        onyxTheme.m3SurfaceContainerLowest,
         onyxTheme.m3SurfaceContainerHigh,
         onyxTheme.m3SecondaryContainer,
         isSelected,
@@ -2094,7 +2096,9 @@ internal fun OnyxGlassPocketUnboundCard(
         onyxTheme.modalSurfaceColor
     ) {
         if (onyxTheme.isMaterialExpressive) {
-            if (isSelected) onyxTheme.m3SecondaryContainer else onyxTheme.m3SurfaceContainerHigh
+            if (isSelected) onyxTheme.m3SecondaryContainer
+            else if (isLight) onyxTheme.m3SurfaceContainerLowest
+            else onyxTheme.m3SurfaceContainerHigh
         } else if (isLight) {
             if (isWireframe) {
                 Color(0xFFF7F8FB)
@@ -2957,8 +2961,9 @@ private fun OnyxFolioUnboundCard(
                     onDrawBehind {
                         if (onyxTheme.isMaterialExpressive) {
                             val pSel = selectionProgressState.value
+                            val m3FrontBase = if (onyxTheme.isLightTheme) onyxTheme.m3SurfaceContainerLowest else onyxTheme.m3SurfaceContainerHigh
                             val m3Front = lerp(
-                                onyxTheme.m3SurfaceContainerHigh,
+                                m3FrontBase,
                                 onyxTheme.m3SecondaryContainer,
                                 pSel
                             )

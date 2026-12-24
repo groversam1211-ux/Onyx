@@ -58,7 +58,9 @@ import androidx.compose.ui.unit.sp
 import com.example.model.VideoDisplaySettings
 import com.example.model.VideoPicturePreset
 import com.example.ui.components.OnyxSwitch
+import androidx.compose.foundation.shape.RoundedCornerShape
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.LocalOnyxThemeState
 import com.example.ui.theme.SpaceGroteskFontFamily
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -107,27 +109,33 @@ fun OnyxDisplayFilterContent(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                val displayTheme = LocalOnyxThemeState.current
+                val isM3eDisplay = displayTheme.isMaterialExpressive ||
+                    displayTheme.playerControlsTheme == com.example.model.PlayerControlsTheme.MATERIAL_EXPRESSIVE
+                val m3Display = remember(displayTheme.cinemaSafeAccent, isM3eDisplay) {
+                    if (isM3eDisplay) resolveM3eCinemaTokens(displayTheme.cinemaSafeAccent) else null
+                }
                 // Press-and-hold "Compare" preview button (temporarily bypasses color grading to Original)
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(26.dp)
+                        .size(28.dp)
                         .clip(CircleShape)
                         .background(
-                            if (isComparingOriginal) {
-                                Color.White
-                            } else {
-                                Color.White.copy(alpha = 0.10f)
+                            when {
+                                m3Display != null && isComparingOriginal -> m3Display.primary
+                                m3Display != null -> m3Display.surfaceContainerHigh
+                                isComparingOriginal -> Color.White
+                                else -> Color.White.copy(alpha = 0.10f)
                             }
                         )
-                        .border(
-                            width = 1.dp,
-                            color = if (isComparingOriginal) {
-                                Color.White
-                            } else {
-                                Color.White.copy(alpha = 0.25f)
-                            },
-                            shape = CircleShape
+                        .then(
+                            if (isM3eDisplay) Modifier
+                            else Modifier.border(
+                                width = 1.dp,
+                                color = if (isComparingOriginal) Color.White else Color.White.copy(alpha = 0.25f),
+                                shape = CircleShape
+                            )
                         )
                         .alpha(if (hasActiveColorGrading || isComparingOriginal) 1f else 0.42f)
                         .semantics {
@@ -159,7 +167,12 @@ fun OnyxDisplayFilterContent(
                             Icons.Outlined.Visibility
                         },
                         contentDescription = null,
-                        tint = if (isComparingOriginal) Color(0xFF0A0B0E) else Color.White,
+                        tint = when {
+                            m3Display != null && isComparingOriginal -> m3Display.onPrimary
+                            m3Display != null -> m3Display.onSurface
+                            isComparingOriginal -> Color(0xFF0A0B0E)
+                            else -> Color.White
+                        },
                         modifier = Modifier.size(14.dp)
                     )
                 }
@@ -168,14 +181,17 @@ fun OnyxDisplayFilterContent(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.10f))
-                        .border(
-                            width = 1.dp,
-                            color = Color.White.copy(alpha = 0.25f),
-                            shape = CircleShape
+                        .background(m3Display?.surfaceContainerHigh ?: Color.White.copy(alpha = 0.10f))
+                        .then(
+                            if (isM3eDisplay) Modifier
+                            else Modifier.border(
+                                width = 1.dp,
+                                color = Color.White.copy(alpha = 0.25f),
+                                shape = CircleShape
+                            )
                         )
                         .clickable { onResetColors() }
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                        .padding(horizontal = 11.dp, vertical = 5.dp)
                         .testTag("reset_colors_button")
                 ) {
                     Text(
@@ -183,7 +199,7 @@ fun OnyxDisplayFilterContent(
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 11.sp,
-                        color = Color.White,
+                        color = m3Display?.onSurface ?: Color.White,
                         maxLines = 1,
                         softWrap = false
                     )
@@ -209,6 +225,12 @@ fun OnyxDisplayFilterContent(
                     .padding(bottom = if (isPortrait) 14.dp else 11.dp)
                     .testTag("picture_presets_strip")
             ) {
+                val presetTheme = LocalOnyxThemeState.current
+                val isM3ePreset = presetTheme.isMaterialExpressive ||
+                    presetTheme.playerControlsTheme == com.example.model.PlayerControlsTheme.MATERIAL_EXPRESSIVE
+                val m3Preset = remember(presetTheme.cinemaSafeAccent, isM3ePreset) {
+                    if (isM3ePreset) resolveM3eCinemaTokens(presetTheme.cinemaSafeAccent) else null
+                }
                 VideoPicturePreset.entries.forEach { preset ->
                     val isSelected = !isComparingOriginal && settings.picturePreset == preset
                     val isCompareHighlighted = isComparingOriginal && preset == VideoPicturePreset.ORIGINAL
@@ -216,20 +238,28 @@ fun OnyxDisplayFilterContent(
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .clip(CircleShape)
+                            .clip(if (isM3ePreset) RoundedCornerShape(if (activePill) 16.dp else 10.dp) else CircleShape)
                             .background(
-                                if (activePill) Color.White else Color.White.copy(alpha = 0.08f)
+                                when {
+                                    m3Preset != null && activePill -> m3Preset.secondaryContainer
+                                    m3Preset != null -> m3Preset.surfaceContainerHigh
+                                    activePill -> Color.White
+                                    else -> Color.White.copy(alpha = 0.08f)
+                                }
                             )
-                            .border(
-                                width = 1.dp,
-                                color = if (activePill) Color.White else Color.White.copy(alpha = 0.25f),
-                                shape = CircleShape
+                            .then(
+                                if (isM3ePreset) Modifier
+                                else Modifier.border(
+                                    width = 1.dp,
+                                    color = if (activePill) Color.White else Color.White.copy(alpha = 0.25f),
+                                    shape = CircleShape
+                                )
                             )
                             .clickable {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onSelectPreset(preset)
                             }
-                            .padding(horizontal = 12.dp, vertical = 5.5.dp)
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
                             .testTag("picture_preset_${preset.id}")
                     ) {
                         Text(
@@ -237,7 +267,12 @@ fun OnyxDisplayFilterContent(
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = if (activePill) FontWeight.Bold else FontWeight.Medium,
                             fontSize = 11.5.sp,
-                            color = if (activePill) Color(0xFF0A0B0E) else Color.White.copy(alpha = 0.90f),
+                            color = when {
+                                m3Preset != null && activePill -> m3Preset.onSecondaryContainer
+                                m3Preset != null -> m3Preset.onSurfaceVariant
+                                activePill -> Color(0xFF0A0B0E)
+                                else -> Color.White.copy(alpha = 0.90f)
+                            },
                             maxLines = 1,
                             softWrap = false
                         )

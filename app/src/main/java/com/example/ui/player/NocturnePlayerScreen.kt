@@ -7150,7 +7150,7 @@ private fun ThemedTransportCluster(
                             scaleY = playScale
                         }
                         .clip(RoundedCornerShape(heroCorner))
-                        .background(m3.primaryContainer)
+                        .background(m3.primary)
                         .clickable(
                             interactionSource = playInteraction,
                             indication = null,
@@ -7161,7 +7161,7 @@ private fun ThemedTransportCluster(
                     Icon(
                         imageVector = playIcon,
                         contentDescription = playContentDesc,
-                        tint = m3.onPrimaryContainer,
+                        tint = m3.onPrimary,
                         modifier = Modifier.size(30.dp)
                     )
                 }
@@ -8904,6 +8904,10 @@ private fun CustomizableHudSlotView(
     val activeBorderGlow = LocalOnyxThemeState.current.borderGlowIntensity.coerceIn(0f, 1f)
     val activeAccentColor = LocalOnyxThemeState.current.cinemaSafeAccent
     val isPureGlassSlot = !isCustomizeMode && activeControlsTheme == PlayerControlsTheme.PURE_GLASS
+    val isM3eSlot = !isCustomizeMode && activeControlsTheme == PlayerControlsTheme.MATERIAL_EXPRESSIVE
+    val m3SlotTokens = remember(activeAccentColor, isM3eSlot) {
+        if (isM3eSlot) resolveM3eCinemaTokens(activeAccentColor) else null
+    }
     val slotIsLit = isHighlighted || (assignedItem == QuickActionItem.AB_REPEAT && (abLoopState == 1 || abLoopState == 2))
 
     Box(
@@ -8987,7 +8991,7 @@ private fun CustomizableHudSlotView(
         val slotInteraction = remember { MutableInteractionSource() }
         val slotPressed by slotInteraction.collectIsPressedAsState()
         val slotPressScale by animateFloatAsState(
-            targetValue = if (isPureGlassSlot && slotPressed) 0.93f else 1f,
+            targetValue = if ((isPureGlassSlot || isM3eSlot) && slotPressed) 0.93f else 1f,
             animationSpec = spring(dampingRatio = 0.68f, stiffness = 560f),
             label = "pureGlassSlotScale"
         )
@@ -9035,7 +9039,16 @@ private fun CustomizableHudSlotView(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .size(buttonSize)
-                        .clip(RoundedCornerShape(10.dp))
+                        .graphicsLayer {
+                            scaleX = slotPressScale
+                            scaleY = slotPressScale
+                        }
+                        .clip(RoundedCornerShape(if (isM3eSlot) 14.dp else 10.dp))
+                        .then(
+                            if (m3SlotTokens != null) {
+                                Modifier.background(if (slotIsLit) m3SlotTokens.secondaryContainer else m3SlotTokens.surfaceContainerHigh)
+                            } else Modifier
+                        )
                         .clickable(
                             interactionSource = slotInteraction,
                             indication = null
@@ -9048,8 +9061,10 @@ private fun CustomizableHudSlotView(
                         text = activeDecoderBadge,
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp,
-                        color = Color.White
+                        fontSize = if (isM3eSlot) 11.5.sp else 14.sp,
+                        color = if (m3SlotTokens != null) {
+                            if (slotIsLit) m3SlotTokens.onSecondaryContainer else m3SlotTokens.onSurface
+                        } else Color.White
                     )
                 }
             }
@@ -9097,7 +9112,16 @@ private fun CustomizableHudSlotView(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .size(buttonSize)
-                        .clip(RoundedCornerShape(10.dp))
+                        .graphicsLayer {
+                            scaleX = slotPressScale
+                            scaleY = slotPressScale
+                        }
+                        .clip(RoundedCornerShape(if (isM3eSlot) 14.dp else 10.dp))
+                        .then(
+                            if (m3SlotTokens != null) {
+                                Modifier.background(if (slotIsLit) m3SlotTokens.secondaryContainer else m3SlotTokens.surfaceContainerHigh)
+                            } else Modifier
+                        )
                         .clickable(
                             interactionSource = slotInteraction,
                             indication = null
@@ -9110,8 +9134,10 @@ private fun CustomizableHudSlotView(
                         text = formatSpeedLabel(playbackSpeed),
                         fontFamily = JetBrainsMonoFontFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp,
-                        color = TextPrimary
+                        fontSize = if (isM3eSlot) 10.5.sp else 11.sp,
+                        color = if (m3SlotTokens != null) {
+                            if (slotIsLit) m3SlotTokens.onSecondaryContainer else m3SlotTokens.onSurface
+                        } else TextPrimary
                     )
                 }
             }
@@ -9154,6 +9180,35 @@ private fun CustomizableHudSlotView(
                             modifier = Modifier.size(if (assignedItem == QuickActionItem.AB_REPEAT) 22.dp else iconSize)
                         )
                     }
+                }
+            } else if (m3SlotTokens != null) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .size(buttonSize.coerceAtLeast(40.dp))
+                        .graphicsLayer {
+                            scaleX = slotPressScale
+                            scaleY = slotPressScale
+                        }
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (slotIsLit) m3SlotTokens.secondaryContainer else m3SlotTokens.surfaceContainerHigh)
+                        .clickable(
+                            interactionSource = slotInteraction,
+                            indication = null
+                        ) {
+                            onExecuteItem(assignedItem)
+                        }
+                        .testTag(testTagName)
+                ) {
+                    QuickActionIconGraphic(
+                        item = assignedItem,
+                        loopMode = loopMode,
+                        isMuted = isMuted,
+                        abLoopState = abLoopState,
+                        tint = if (slotIsLit) m3SlotTokens.onSecondaryContainer else m3SlotTokens.onSurface,
+                        modifier = Modifier.size(if (assignedItem == QuickActionItem.AB_REPEAT) 20.dp else (iconSize - 1.dp).coerceAtLeast(18.dp))
+                    )
                 }
             } else {
                 IconButton(

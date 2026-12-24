@@ -50,7 +50,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import com.example.ui.components.OnyxSwitch
+import com.example.ui.theme.LocalOnyxThemeState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -191,25 +193,43 @@ fun PlayerFloatingSideTile(
         return
     }
 
+    val onyxTheme = LocalOnyxThemeState.current
+    val isM3eDrawer = onyxTheme.isMaterialExpressive ||
+        onyxTheme.playerControlsTheme == com.example.model.PlayerControlsTheme.MATERIAL_EXPRESSIVE
+    val m3Tokens = remember(onyxTheme.cinemaSafeAccent, isM3eDrawer) {
+        if (isM3eDrawer) resolveM3eCinemaTokens(onyxTheme.cinemaSafeAccent) else null
+    }
     val configuration = LocalConfiguration.current
     val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
     val widthFraction = if (isPortrait) 0.78f else 0.46f
     val noRippleSource = remember { MutableInteractionSource() }
+    val drawerShape = if (isM3eDrawer) {
+        RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp)
+    } else null
 
     Box(
         modifier = modifier
             .fillMaxHeight()
             .fillMaxWidth(widthFraction)
-            .graphicsLayer {
-                compositingStrategy = CompositingStrategy.Offscreen
-            }
-            .background(
-                Brush.horizontalGradient(
-                    0.00f to Color.Transparent,
-                    0.28f to Color(0x80000000),
-                    0.65f to Color(0xD9050608),
-                    1.00f to Color(0xF2050608)
-                )
+            .then(
+                if (m3Tokens != null && drawerShape != null) {
+                    Modifier
+                        .clip(drawerShape)
+                        .background(m3Tokens.surfaceContainerLow)
+                } else {
+                    Modifier
+                        .graphicsLayer {
+                            compositingStrategy = CompositingStrategy.Offscreen
+                        }
+                        .background(
+                            Brush.horizontalGradient(
+                                0.00f to Color.Transparent,
+                                0.28f to Color(0x80000000),
+                                0.65f to Color(0xD9050608),
+                                1.00f to Color(0xF2050608)
+                            )
+                        )
+                }
             )
             .clickable(
                 interactionSource = noRippleSource,
@@ -220,7 +240,12 @@ fun PlayerFloatingSideTile(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(start = 38.dp, end = 26.dp, top = 20.dp, bottom = 16.dp)
+                .padding(
+                    start = if (isM3eDrawer) 24.dp else 38.dp,
+                    end = 22.dp,
+                    top = 20.dp,
+                    bottom = 16.dp
+                )
                 .then(
                     if (useLazyContainer) Modifier else Modifier.verticalScroll(rememberScrollState())
                 )
@@ -231,14 +256,14 @@ fun PlayerFloatingSideTile(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 12.dp)
+                    .padding(bottom = 14.dp)
             ) {
                 Text(
                     text = title,
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 20.sp,
-                    color = Color.White,
+                    color = m3Tokens?.onSurface ?: Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
@@ -248,16 +273,24 @@ fun PlayerFloatingSideTile(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     headerTrailingContent?.invoke()
-                    IconButton(
-                        onClick = onClose,
+                    Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(28.dp)
+                            .minimumInteractiveComponentSize()
+                            .size(if (isM3eDrawer) 34.dp else 28.dp)
+                            .clip(CircleShape)
+                            .then(
+                                if (m3Tokens != null) {
+                                    Modifier.background(m3Tokens.surfaceContainerHigh)
+                                } else Modifier
+                            )
+                            .clickable(onClick = onClose)
                             .testTag("close_right_drawer_button")
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "Close Overlay",
-                            tint = Color.White.copy(alpha = 0.75f),
+                            tint = m3Tokens?.onSurfaceVariant ?: Color.White.copy(alpha = 0.75f),
                             modifier = Modifier.size(18.dp)
                         )
                     }

@@ -1555,6 +1555,7 @@ private fun ThemedCenterPlayPauseOverlay(
 }
 
 internal data class M3eCinemaTokens(
+    val surfaceContainerLow: Color = Color(0xF512151C),
     val surfaceContainer: Color,
     val surfaceContainerHigh: Color,
     val surfaceContainerHighest: Color,
@@ -1570,49 +1571,50 @@ internal data class M3eCinemaTokens(
 )
 
 internal fun resolveM3eCinemaTokens(accentColor: Color): M3eCinemaTokens {
-    // Cinema-safe dark Material 3 tonal palette regardless of Light/Dark/AMOLED app mode.
+    // Cinema-safe dark Material 3 Expressive tonal palette regardless of Light/Dark/AMOLED app mode.
     val isNeutralAccent = kotlin.math.abs(accentColor.red - accentColor.green) +
         kotlin.math.abs(accentColor.green - accentColor.blue) < 0.08f
     val primary = if (isNeutralAccent) {
-        Color(0xFFB3C5FF)
+        Color(0xFFA9C3FF)
     } else {
-        androidx.compose.ui.graphics.lerp(accentColor, Color.White, 0.28f)
+        androidx.compose.ui.graphics.lerp(accentColor, Color.White, 0.22f)
     }
     val onPrimary = if (
-        (0.299f * primary.red + 0.587f * primary.green + 0.114f * primary.blue) > 0.58f
+        (0.299f * primary.red + 0.587f * primary.green + 0.114f * primary.blue) > 0.55f
     ) {
-        Color(0xFF0E1B3A)
+        Color(0xFF0A1633)
     } else {
         Color.White
     }
     val primaryContainer = if (isNeutralAccent) {
-        Color(0xFF2B438A)
+        Color(0xFF28489C)
     } else {
-        androidx.compose.ui.graphics.lerp(accentColor, Color(0xFF0C0E14), 0.56f)
+        androidx.compose.ui.graphics.lerp(accentColor, Color(0xFF0E121A), 0.42f)
     }
     val onPrimaryContainer = if (isNeutralAccent) {
-        Color(0xFFDBE2FF)
+        Color(0xFFDCE5FF)
     } else {
-        androidx.compose.ui.graphics.lerp(accentColor, Color.White, 0.80f)
+        androidx.compose.ui.graphics.lerp(accentColor, Color.White, 0.84f)
     }
     val secondaryContainer = if (isNeutralAccent) {
-        Color(0xFF343E56)
+        Color(0xFF2F3D5E)
     } else {
-        androidx.compose.ui.graphics.lerp(accentColor, Color(0xFF1A1E28), 0.70f)
+        androidx.compose.ui.graphics.lerp(accentColor, Color(0xFF1A202E), 0.62f)
     }
     return M3eCinemaTokens(
-        surfaceContainer = Color(0xEB181B22),
-        surfaceContainerHigh = Color(0xF0222630),
-        surfaceContainerHighest = Color(0xF52B303B),
+        surfaceContainerLow = Color(0xF512151C),
+        surfaceContainer = Color(0xF2181C24),
+        surfaceContainerHigh = Color(0xF5222733),
+        surfaceContainerHighest = Color(0xF82C3240),
         primary = primary,
         onPrimary = onPrimary,
         primaryContainer = primaryContainer,
         onPrimaryContainer = onPrimaryContainer,
         secondaryContainer = secondaryContainer,
-        onSecondaryContainer = Color(0xFFE4E8F5),
-        onSurface = Color(0xFFECEEF6),
-        onSurfaceVariant = Color(0xFFC0C5D4),
-        outlineVariant = Color(0xFF444854)
+        onSecondaryContainer = Color(0xFFE7ECFA),
+        onSurface = Color(0xFFEDF0F7),
+        onSurfaceVariant = Color(0xFFC2C8D8),
+        outlineVariant = Color(0xFF454B5A)
     )
 }
 

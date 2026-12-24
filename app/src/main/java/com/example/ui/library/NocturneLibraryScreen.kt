@@ -2167,8 +2167,14 @@ fun NocturneLibraryScreen(
                     Box(
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(accentColor.copy(alpha = if (onyxTheme.isLightTheme) 0.16f else 0.20f))
-                            .border(0.9.dp, accentColor.copy(alpha = 0.6f), CircleShape)
+                            .background(
+                                if (onyxTheme.isMaterialExpressive) onyxTheme.m3PrimaryContainer
+                                else accentColor.copy(alpha = if (onyxTheme.isLightTheme) 0.16f else 0.20f)
+                            )
+                            .then(
+                                if (onyxTheme.isMaterialExpressive) Modifier
+                                else Modifier.border(0.9.dp, accentColor.copy(alpha = 0.6f), CircleShape)
+                            )
                             .clickable { snackbarData.performAction() }
                             .padding(horizontal = 14.dp, vertical = 6.dp)
                             .testTag("onyx_undo_snackbar_action")
@@ -2178,7 +2184,11 @@ fun NocturneLibraryScreen(
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.5.sp,
-                            color = if (onyxTheme.isLightTheme) Color(0xFF14171F) else accentColor
+                            color = when {
+                                onyxTheme.isMaterialExpressive -> onyxTheme.m3OnPrimaryContainer
+                                onyxTheme.isLightTheme -> Color(0xFF14171F)
+                                else -> accentColor
+                            }
                         )
                     }
                 }
@@ -2533,10 +2543,10 @@ fun NocturneLibraryScreen(
                                 }
                             },
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = accentColor,
-                                contentColor = Color.Black
+                                containerColor = if (onyxTheme.isMaterialExpressive) onyxTheme.m3Primary else accentColor,
+                                contentColor = if (onyxTheme.isMaterialExpressive) onyxTheme.m3OnPrimary else Color.Black
                             ),
-                            shape = RoundedCornerShape(14.dp)
+                            shape = if (onyxTheme.isMaterialExpressive) CircleShape else RoundedCornerShape(14.dp)
                         ) {
                             Text(
                                 text = "Grant Access",
@@ -2617,10 +2627,10 @@ fun NocturneLibraryScreen(
                                 }
                             },
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = accentColor,
-                                contentColor = Color.Black
+                                containerColor = if (onyxTheme.isMaterialExpressive) onyxTheme.m3Primary else accentColor,
+                                contentColor = if (onyxTheme.isMaterialExpressive) onyxTheme.m3OnPrimary else Color.Black
                             ),
-                            shape = RoundedCornerShape(14.dp),
+                            shape = if (onyxTheme.isMaterialExpressive) CircleShape else RoundedCornerShape(14.dp),
                             modifier = Modifier.testTag("vault_all_files_grant_button")
                         ) {
                             Text(
@@ -2703,10 +2713,10 @@ fun NocturneLibraryScreen(
                                 }
                             },
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = accentColor,
-                                contentColor = com.example.ui.theme.contrastContentColor(accentColor)
+                                containerColor = if (onyxTheme.isMaterialExpressive) onyxTheme.m3Primary else accentColor,
+                                contentColor = if (onyxTheme.isMaterialExpressive) onyxTheme.m3OnPrimary else com.example.ui.theme.contrastContentColor(accentColor)
                             ),
-                            shape = RoundedCornerShape(14.dp),
+                            shape = if (onyxTheme.isMaterialExpressive) CircleShape else RoundedCornerShape(14.dp),
                             modifier = Modifier.testTag("hidden_folders_all_files_grant_button")
                         ) {
                             Text(
@@ -5648,8 +5658,8 @@ private fun OnyxPermissionStateScreen(
     onPickExternalVideoClick: () -> Unit
 ) {
     val onyxTheme = LocalOnyxThemeState.current
-    val primaryBtnContainer = onyxTheme.accentColor
-    val primaryBtnContent = contrastContentColor(primaryBtnContainer)
+    val primaryBtnContainer = if (onyxTheme.isMaterialExpressive) onyxTheme.m3Primary else onyxTheme.accentColor
+    val primaryBtnContent = if (onyxTheme.isMaterialExpressive) onyxTheme.m3OnPrimary else contrastContentColor(primaryBtnContainer)
 
     Box(
         contentAlignment = Alignment.Center,
@@ -5678,7 +5688,7 @@ private fun OnyxPermissionStateScreen(
                 Icon(
                     imageVector = Icons.Default.VideoLibrary,
                     contentDescription = "Video library permission",
-                    tint = onyxTheme.accentColor,
+                    tint = if (onyxTheme.isMaterialExpressive) onyxTheme.m3Primary else onyxTheme.accentColor,
                     modifier = Modifier.size(30.dp)
                 )
             }
@@ -5973,6 +5983,7 @@ private fun OnyxBorderlessFolderRow(
     val m3eCardShape = m3eSegmentedListShape(segment)
     val m3eCardBg = when {
         isSelected -> onyxTheme.m3SecondaryContainer
+        onyxTheme.isLightTheme -> onyxTheme.m3SurfaceContainerLowest
         onyxTheme.baseThemeMode == com.example.model.AppBaseThemeMode.AMOLED -> onyxTheme.m3SurfaceContainerLow
         else -> onyxTheme.m3SurfaceContainer
     }
@@ -6064,8 +6075,8 @@ private fun OnyxBorderlessFolderRow(
                 visible = isMultiSelectMode,
                 isSelected = isSelected,
                 contentDescription = "Select Folder",
-                checkedTint = accentColor,
-                uncheckedTint = TextSecondary
+                checkedTint = if (isM3E) onyxTheme.m3Primary else accentColor,
+                uncheckedTint = if (isM3E) onyxTheme.m3OnSurfaceVariant else TextSecondary
             )
 
             // Left visual:
@@ -6129,7 +6140,7 @@ private fun OnyxBorderlessFolderRow(
                         Icon(
                             imageVector = Icons.Default.Folder,
                             contentDescription = null,
-                            tint = if (isSelected) accentColor else accentColor.copy(alpha = 0.90f),
+                            tint = if (isM3E) onyxTheme.m3Primary else if (isSelected) accentColor else accentColor.copy(alpha = 0.90f),
                             modifier = Modifier.size(22.dp)
                         )
                     }
@@ -6206,11 +6217,15 @@ private fun OnyxBorderlessFolderRow(
                     }
                     if (globalSettings.showFolderNewTag && folder.newVideoCount > 0) {
                         Spacer(modifier = Modifier.width(8.dp))
+                        val newBadgeShape = if (isM3E) RoundedCornerShape(6.dp) else OnyxListBadgeShape5Dp
                         Box(
                             modifier = Modifier
-                                .clip(OnyxListBadgeShape5Dp)
-                                .background(onyxTheme.badgeFillColor)
-                                .border(onyxTheme.badgeBorderWidth, onyxTheme.badgeBorderColor, OnyxListBadgeShape5Dp)
+                                .clip(newBadgeShape)
+                                .background(if (isM3E) onyxTheme.m3PrimaryContainer else onyxTheme.badgeFillColor)
+                                .then(
+                                    if (isM3E) Modifier
+                                    else Modifier.border(onyxTheme.badgeBorderWidth, onyxTheme.badgeBorderColor, OnyxListBadgeShape5Dp)
+                                )
                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                         ) {
                             Text(
@@ -6218,23 +6233,30 @@ private fun OnyxBorderlessFolderRow(
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 9.sp,
-                                color = TextPrimary
+                                color = if (isM3E) onyxTheme.m3OnPrimaryContainer else TextPrimary
                             )
                         }
                     }
                     if (globalSettings.highlightLastMediaInFolder && folder.containsLastPlayed) {
                         Spacer(modifier = Modifier.width(6.dp))
+                        val lastBadgeShape = if (isM3E) RoundedCornerShape(6.dp) else OnyxListBadgeShape5Dp
                         Box(
                             modifier = Modifier
-                                .clip(OnyxListBadgeShape5Dp)
+                                .clip(lastBadgeShape)
                                 .background(
-                                    if (onyxTheme.appThemePalette.isWireframe) Color.Transparent
-                                    else onyxTheme.accentColor.copy(alpha = 0.2f)
+                                    when {
+                                        isM3E -> onyxTheme.m3TertiaryContainer
+                                        onyxTheme.appThemePalette.isWireframe -> Color.Transparent
+                                        else -> onyxTheme.accentColor.copy(alpha = 0.2f)
+                                    }
                                 )
-                                .border(
-                                    width = if (onyxTheme.appThemePalette.isWireframe) 1.1.dp else 0.7.dp,
-                                    color = if (onyxTheme.appThemePalette.isWireframe) onyxTheme.badgeBorderColor else onyxTheme.accentColor,
-                                    shape = OnyxListBadgeShape5Dp
+                                .then(
+                                    if (isM3E) Modifier
+                                    else Modifier.border(
+                                        width = if (onyxTheme.appThemePalette.isWireframe) 1.1.dp else 0.7.dp,
+                                        color = if (onyxTheme.appThemePalette.isWireframe) onyxTheme.badgeBorderColor else onyxTheme.accentColor,
+                                        shape = OnyxListBadgeShape5Dp
+                                    )
                                 )
                                 .padding(horizontal = 5.dp, vertical = 1.5.dp)
                         ) {
@@ -6243,7 +6265,11 @@ private fun OnyxBorderlessFolderRow(
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 8.sp,
-                                color = if (onyxTheme.appThemePalette.isWireframe) TextPrimary else onyxTheme.accentColor
+                                color = when {
+                                    isM3E -> onyxTheme.m3OnTertiaryContainer
+                                    onyxTheme.appThemePalette.isWireframe -> TextPrimary
+                                    else -> onyxTheme.accentColor
+                                }
                             )
                         }
                     }
@@ -6298,6 +6324,7 @@ private fun OnyxCinemaFolderGridCard(
     val isM3E = onyxTheme.isMaterialExpressive
     val m3eCardBg = when {
         isSelected -> onyxTheme.m3SecondaryContainer
+        onyxTheme.isLightTheme -> onyxTheme.m3SurfaceContainerLowest
         onyxTheme.baseThemeMode == com.example.model.AppBaseThemeMode.AMOLED -> onyxTheme.m3SurfaceContainerLow
         else -> onyxTheme.m3SurfaceContainer
     }
@@ -7489,6 +7516,7 @@ internal fun OnyxBorderlessVideoRow(
     val m3eCardShape = m3eSegmentedListShape(segment)
     val m3eCardBg = when {
         isSelected -> onyxTheme.m3SecondaryContainer
+        onyxTheme.isLightTheme -> onyxTheme.m3SurfaceContainerLowest
         onyxTheme.baseThemeMode == com.example.model.AppBaseThemeMode.AMOLED -> onyxTheme.m3SurfaceContainerLow
         else -> onyxTheme.m3SurfaceContainer
     }
@@ -7580,8 +7608,8 @@ internal fun OnyxBorderlessVideoRow(
             visible = isMultiSelectMode,
             isSelected = isSelected,
             contentDescription = "Select Video",
-            checkedTint = accentColor,
-            uncheckedTint = TextSecondary
+            checkedTint = if (isM3E) onyxTheme.m3Primary else accentColor,
+            uncheckedTint = if (isM3E) onyxTheme.m3OnSurfaceVariant else TextSecondary
         )
 
         // Left side: 16:9 specular-framed real video thumbnail scaled by ListRowDensity
@@ -7911,18 +7939,35 @@ private fun OnyxCinemaGridCard(
     val cardInteractionSource = remember { MutableInteractionSource() }
     val thumbInteractionSource = remember { MutableInteractionSource() }
 
+    val isM3E = onyxTheme.isMaterialExpressive
+    val m3eCardBg = when {
+        isSelected -> onyxTheme.m3SecondaryContainer
+        onyxTheme.isLightTheme -> onyxTheme.m3SurfaceContainerLowest
+        onyxTheme.baseThemeMode == com.example.model.AppBaseThemeMode.AMOLED -> onyxTheme.m3SurfaceContainerLow
+        else -> onyxTheme.m3SurfaceContainer
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .drawBehind {
-                drawInsetRoundedSelectionBackdrop(
-                    progress = selectionProgressState.value,
-                    isLightTheme = isLightTheme,
-                    horizontalInset = 0.dp,
-                    verticalInset = 0.dp,
-                    cornerRadius = onyxTheme.thumbnailCornerRadius + 2.dp
-                )
-            }
+            .then(
+                if (isM3E) {
+                    Modifier
+                        .clip(M3eGridCardShape)
+                        .background(m3eCardBg)
+                        .padding(8.dp)
+                } else {
+                    Modifier.drawBehind {
+                        drawInsetRoundedSelectionBackdrop(
+                            progress = selectionProgressState.value,
+                            isLightTheme = isLightTheme,
+                            horizontalInset = 0.dp,
+                            verticalInset = 0.dp,
+                            cornerRadius = onyxTheme.thumbnailCornerRadius + 2.dp
+                        )
+                    }
+                }
+            )
             .graphicsLayer {
                 alpha = dimAlphaState.value
                 val p = selectionProgressState.value
@@ -8004,7 +8049,7 @@ private fun OnyxCinemaGridCard(
                 visible = isMultiSelectMode,
                 isSelected = isSelected,
                 contentDescription = "Select",
-                accentColor = accentColor,
+                accentColor = if (isM3E) onyxTheme.m3Primary else accentColor,
                 compact = true,
                 modifier = Modifier
                     .align(Alignment.TopStart)
@@ -8056,13 +8101,13 @@ private fun OnyxCinemaGridCard(
                         .align(Alignment.BottomStart)
                         .fillMaxWidth()
                         .height(2.5.dp)
-                        .background(Color(0x55000000))
+                        .background(if (isM3E) onyxTheme.m3SurfaceContainerHighest.copy(alpha = 0.85f) else Color(0x55000000))
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxHeight()
                             .fillMaxWidth(video.progressFraction)
-                            .background(onyxTheme.accentColor)
+                            .background(if (isM3E) onyxTheme.m3Primary else onyxTheme.accentColor)
                     )
                 }
             }
@@ -8086,12 +8131,16 @@ private fun OnyxCinemaGridCard(
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (isPinned) {
+                        val pinShape = if (isM3E) RoundedCornerShape(6.dp) else OnyxListBadgeShape4Dp
                         Box(
                             modifier = Modifier
                                 .padding(end = 5.dp)
-                                .clip(OnyxListBadgeShape4Dp)
-                                .background(onyxTheme.badgeFillColor)
-                                .border(onyxTheme.badgeBorderWidth, onyxTheme.badgeBorderColor, OnyxListBadgeShape4Dp)
+                                .clip(pinShape)
+                                .background(if (isM3E) onyxTheme.m3SurfaceContainerHighest else onyxTheme.badgeFillColor)
+                                .then(
+                                    if (isM3E) Modifier
+                                    else Modifier.border(onyxTheme.badgeBorderWidth, onyxTheme.badgeBorderColor, OnyxListBadgeShape4Dp)
+                                )
                                 .padding(horizontal = 4.dp, vertical = 1.dp)
                         ) {
                             Text(
@@ -8099,20 +8148,24 @@ private fun OnyxCinemaGridCard(
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 9.sp,
-                                color = TextPrimary
+                                color = if (isM3E) onyxTheme.m3OnSurfaceVariant else TextPrimary
                             )
                         }
                     }
                     if (isLastPlayed) {
+                        val lastShape = if (isM3E) RoundedCornerShape(6.dp) else OnyxListBadgeShape4Dp
                         Box(
                             modifier = Modifier
                                 .padding(end = 5.dp)
-                                .clip(OnyxListBadgeShape4Dp)
-                                .background(lastPillFillColor)
-                                .border(
-                                    width = if (isWireframe) 1.0.dp else 0.75.dp,
-                                    color = lastPillBorderColor,
-                                    shape = OnyxListBadgeShape4Dp
+                                .clip(lastShape)
+                                .background(if (isM3E) onyxTheme.m3TertiaryContainer else lastPillFillColor)
+                                .then(
+                                    if (isM3E) Modifier
+                                    else Modifier.border(
+                                        width = if (isWireframe) 1.0.dp else 0.75.dp,
+                                        color = lastPillBorderColor,
+                                        shape = OnyxListBadgeShape4Dp
+                                    )
                                 )
                                 .padding(horizontal = 4.dp, vertical = 1.dp)
                                 .testTag("video_last_badge_${video.id}")
@@ -8122,17 +8175,21 @@ private fun OnyxCinemaGridCard(
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 9.sp,
-                                color = lastAccentTextColor
+                                color = if (isM3E) onyxTheme.m3OnTertiaryContainer else lastAccentTextColor
                             )
                         }
                     }
                     if (globalSettings.showNewTag && video.isNew) {
+                        val newShape = if (isM3E) RoundedCornerShape(6.dp) else OnyxListBadgeShape4Dp
                         Box(
                             modifier = Modifier
                                 .padding(end = 5.dp)
-                                .clip(OnyxListBadgeShape4Dp)
-                                .background(onyxTheme.badgeFillColor)
-                                .border(onyxTheme.badgeBorderWidth, onyxTheme.badgeBorderColor, OnyxListBadgeShape4Dp)
+                                .clip(newShape)
+                                .background(if (isM3E) onyxTheme.m3PrimaryContainer else onyxTheme.badgeFillColor)
+                                .then(
+                                    if (isM3E) Modifier
+                                    else Modifier.border(onyxTheme.badgeBorderWidth, onyxTheme.badgeBorderColor, OnyxListBadgeShape4Dp)
+                                )
                                 .padding(horizontal = 4.dp, vertical = 1.dp)
                         ) {
                             Text(
@@ -8140,7 +8197,7 @@ private fun OnyxCinemaGridCard(
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 9.sp,
-                                color = TextPrimary
+                                color = if (isM3E) onyxTheme.m3OnPrimaryContainer else TextPrimary
                             )
                         }
                     }
@@ -8813,10 +8870,10 @@ private fun OnyxHistoryVideoRow(
     val thumbW = onyxTheme.rowVideoThumbWidth
 
     val m3eCardShape = m3eSegmentedListShape(segment)
-    val m3eCardBg = if (onyxTheme.baseThemeMode == com.example.model.AppBaseThemeMode.AMOLED) {
-        onyxTheme.m3SurfaceContainerLow
-    } else {
-        onyxTheme.m3SurfaceContainer
+    val m3eCardBg = when {
+        onyxTheme.isLightTheme -> onyxTheme.m3SurfaceContainerLowest
+        onyxTheme.baseThemeMode == com.example.model.AppBaseThemeMode.AMOLED -> onyxTheme.m3SurfaceContainerLow
+        else -> onyxTheme.m3SurfaceContainer
     }
     val isPureGlass = !isM3E && onyxTheme.isPureGlassActive
     val pureCardShape = remember { RoundedCornerShape(16.dp) }
@@ -9131,10 +9188,14 @@ private fun OnyxSearchTabContent(
             singleLine = true,
             shape = RoundedCornerShape(18.dp),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = onyxTheme.glassSurfaceColor,
-                unfocusedContainerColor = onyxTheme.glassSurfaceColor,
-                focusedBorderColor = onyxTheme.accentColor,
-                unfocusedBorderColor = onyxTheme.glassBorderColor,
+                focusedContainerColor = if (onyxTheme.isMaterialExpressive) {
+                    if (onyxTheme.isLightTheme) onyxTheme.m3SurfaceContainerLowest else onyxTheme.m3SurfaceContainer
+                } else onyxTheme.glassSurfaceColor,
+                unfocusedContainerColor = if (onyxTheme.isMaterialExpressive) {
+                    if (onyxTheme.isLightTheme) onyxTheme.m3SurfaceContainerLowest else onyxTheme.m3SurfaceContainer
+                } else onyxTheme.glassSurfaceColor,
+                focusedBorderColor = if (onyxTheme.isMaterialExpressive) onyxTheme.m3Primary else onyxTheme.accentColor,
+                unfocusedBorderColor = if (onyxTheme.isMaterialExpressive) onyxTheme.m3OutlineVariant.copy(alpha = 0.4f) else onyxTheme.glassBorderColor,
                 focusedTextColor = TextPrimary,
                 unfocusedTextColor = TextPrimary
             ),
@@ -9155,6 +9216,7 @@ private fun OnyxSearchTabContent(
                 .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
         ) {
+            val isM3ESearch = onyxTheme.isMaterialExpressive
             val searchPillPureRimBrush = remember(
                 onyxTheme.isPureGlassActive,
                 onyxTheme.enableBackdropBlur,
@@ -9168,6 +9230,8 @@ private fun OnyxSearchTabContent(
             SearchQuickFilterPill.entries.forEach { pill ->
                 val selected = activePill == pill
                 val pillFill = when {
+                    isM3ESearch && selected -> onyxTheme.m3SecondaryContainer
+                    isM3ESearch -> if (onyxTheme.isLightTheme) onyxTheme.m3SurfaceContainerLowest else onyxTheme.m3SurfaceContainerHigh
                     selected -> OnyxActivePill
                     onyxTheme.isPureGlassActive && !onyxTheme.enableBackdropBlur -> resolveSolidFallbackSurfaceColor(onyxTheme, isElevated = true)
                     else -> onyxTheme.glassSurfaceColor
@@ -9177,14 +9241,14 @@ private fun OnyxSearchTabContent(
                         .clip(CircleShape)
                         .background(pillFill)
                         .then(
-                            if (searchPillPureRimBrush != null && !selected) {
-                                Modifier.border(
+                            when {
+                                isM3ESearch -> Modifier
+                                searchPillPureRimBrush != null && !selected -> Modifier.border(
                                     width = 1.0.dp,
                                     brush = searchPillPureRimBrush,
                                     shape = CircleShape
                                 )
-                            } else {
-                                Modifier.border(
+                                else -> Modifier.border(
                                     width = if (onyxTheme.isPureGlassActive && !onyxTheme.enableBackdropBlur) 1.dp else onyxTheme.glassBorderWidth,
                                     color = if (selected) onyxTheme.accentColor
                                     else if (onyxTheme.isPureGlassActive && !onyxTheme.enableBackdropBlur) resolveSolidFallbackBorderColor(onyxTheme)
@@ -9202,7 +9266,12 @@ private fun OnyxSearchTabContent(
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                         fontSize = 12.sp,
-                        color = if (selected) TextPrimary else TextSecondary
+                        color = when {
+                            isM3ESearch && selected -> onyxTheme.m3OnSecondaryContainer
+                            isM3ESearch -> onyxTheme.m3OnSurfaceVariant
+                            selected -> TextPrimary
+                            else -> TextSecondary
+                        }
                     )
                 }
             }

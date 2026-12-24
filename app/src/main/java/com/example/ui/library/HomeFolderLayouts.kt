@@ -163,18 +163,18 @@ internal data class FolderDeckVisualSpec(
 
 internal fun resolveFolderDeckVisualSpec(onyxTheme: OnyxThemeState): FolderDeckVisualSpec {
     if (onyxTheme.isMaterialExpressive) {
-        val rim = onyxTheme.m3OutlineVariant.copy(alpha = 0.25f)
+        val rim = onyxTheme.m3OutlineVariant.copy(alpha = if (onyxTheme.isLightTheme) 0.24f else 0.28f)
         return FolderDeckVisualSpec(
             frontBorderColor = rim,
             frontBorderWidth = 0.75.dp,
             backMidBorderColor = rim,
             backFarBorderColor = rim,
-            ghostMidFillColor = onyxTheme.m3SurfaceContainerHigh,
-            ghostFarFillColor = onyxTheme.m3SurfaceContainerHighest,
+            ghostMidFillColor = if (onyxTheme.isLightTheme) onyxTheme.m3SurfaceContainer else onyxTheme.m3SurfaceContainerHigh,
+            ghostFarFillColor = if (onyxTheme.isLightTheme) onyxTheme.m3SurfaceContainerHigh else onyxTheme.m3SurfaceContainerHighest,
             ghostMidBorderColor = rim,
             ghostFarBorderColor = rim,
             ghostSpecularColor = Color.Transparent,
-            cardFallbackBg = onyxTheme.m3SurfaceContainer,
+            cardFallbackBg = if (onyxTheme.isLightTheme) onyxTheme.m3SurfaceContainerLowest else onyxTheme.m3SurfaceContainer,
             rimShadowElevation = 0.dp
         )
     }
@@ -415,7 +415,9 @@ fun FolderFilmDeckThumbnail(
                 .background(spec.cardFallbackBg)
                 .border(
                     width = if (isSelected) 1.6.dp else spec.frontBorderWidth,
-                    color = if (isSelected) onyxTheme.accentColor else spec.frontBorderColor,
+                    color = if (isSelected) {
+                        if (onyxTheme.isMaterialExpressive) onyxTheme.m3Primary else onyxTheme.accentColor
+                    } else spec.frontBorderColor,
                     shape = frontShape
                 )
         ) {
