@@ -138,6 +138,12 @@ fun PlayerFloatingSideTile(
     headerTrailingContent: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val onyxTheme = LocalOnyxThemeState.current
+    val isM3eDrawer = onyxTheme.isMaterialExpressive ||
+        onyxTheme.playerControlsTheme == com.example.model.PlayerControlsTheme.MATERIAL_EXPRESSIVE
+    val m3Tokens = remember(onyxTheme.cinemaSafeAccent, onyxTheme.m3Primary, isM3eDrawer) {
+        if (isM3eDrawer) resolveM3eCinemaTokens(onyxTheme.cinemaSafeAccent, onyxTheme.m3Primary) else null
+    }
     if (LocalIsPortraitPlayerBottomSheet.current) {
         Column(
             modifier = modifier
@@ -159,7 +165,7 @@ fun PlayerFloatingSideTile(
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 19.sp,
-                        color = Color.White,
+                        color = m3Tokens?.onSurface ?: Color.White,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
@@ -171,18 +177,38 @@ fun PlayerFloatingSideTile(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         headerTrailingContent?.invoke()
-                        IconButton(
-                            onClick = onClose,
-                            modifier = Modifier
-                                .size(28.dp)
-                                .testTag("close_right_drawer_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = "Close Overlay",
-                                tint = Color.White.copy(alpha = 0.78f),
-                                modifier = Modifier.size(18.dp)
-                            )
+                        if (m3Tokens != null) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(m3Tokens.closeButtonBg)
+                                    .clickable(onClick = onClose)
+                                    .testTag("close_right_drawer_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Close Overlay",
+                                    tint = m3Tokens.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        } else {
+                            IconButton(
+                                onClick = onClose,
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .testTag("close_right_drawer_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Close Overlay",
+                                    tint = Color.White.copy(alpha = 0.78f),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -191,13 +217,6 @@ fun PlayerFloatingSideTile(
             content()
         }
         return
-    }
-
-    val onyxTheme = LocalOnyxThemeState.current
-    val isM3eDrawer = onyxTheme.isMaterialExpressive ||
-        onyxTheme.playerControlsTheme == com.example.model.PlayerControlsTheme.MATERIAL_EXPRESSIVE
-    val m3Tokens = remember(onyxTheme.cinemaSafeAccent, isM3eDrawer) {
-        if (isM3eDrawer) resolveM3eCinemaTokens(onyxTheme.cinemaSafeAccent) else null
     }
     val configuration = LocalConfiguration.current
     val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
@@ -281,7 +300,7 @@ fun PlayerFloatingSideTile(
                             .clip(CircleShape)
                             .then(
                                 if (m3Tokens != null) {
-                                    Modifier.background(m3Tokens.surfaceContainerHigh)
+                                    Modifier.background(m3Tokens.closeButtonBg)
                                 } else Modifier
                             )
                             .clickable(onClick = onClose)

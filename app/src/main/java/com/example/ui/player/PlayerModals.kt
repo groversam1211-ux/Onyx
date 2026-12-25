@@ -147,18 +147,25 @@ internal fun OnyxCenterPopupCard(
     val modalTheme = LocalOnyxThemeState.current
     val isM3eModal = modalTheme.isMaterialExpressive ||
         modalTheme.playerControlsTheme == com.example.model.PlayerControlsTheme.MATERIAL_EXPRESSIVE
-    val m3Modal = remember(modalTheme.cinemaSafeAccent, isM3eModal) {
-        if (isM3eModal) resolveM3eCinemaTokens(modalTheme.cinemaSafeAccent) else null
+    val m3Modal = remember(modalTheme.cinemaSafeAccent, modalTheme.m3Primary, isM3eModal) {
+        if (isM3eModal) resolveM3eCinemaTokens(modalTheme.cinemaSafeAccent, modalTheme.m3Primary) else null
     }
     Box(
         propagateMinConstraints = true,
         modifier = modifier
             .then(sizeModifier)
             .clip(if (isM3eModal) RoundedCornerShape(if (isLandscape) 24.dp else 28.dp) else cardShape)
-            .background(m3Modal?.surfaceContainer ?: Color(0xFF0C0C0C).copy(alpha = 0.88f))
+            .background(m3Modal?.surfaceContainerLow ?: Color(0xFF0C0C0C).copy(alpha = 0.88f))
             .then(
-                if (isM3eModal) Modifier
-                else Modifier.border(1.dp, Color.White.copy(alpha = 0.15f), cardShape)
+                if (m3Modal != null) {
+                    Modifier.border(
+                        1.dp,
+                        m3Modal.hudHairline,
+                        RoundedCornerShape(if (isLandscape) 24.dp else 28.dp)
+                    )
+                } else {
+                    Modifier.border(1.dp, Color.White.copy(alpha = 0.15f), cardShape)
+                }
             )
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -1008,8 +1015,8 @@ private fun OnyxSleepTimerPill(
     val sleepTheme = LocalOnyxThemeState.current
     val isM3eSleep = sleepTheme.isMaterialExpressive ||
         sleepTheme.playerControlsTheme == com.example.model.PlayerControlsTheme.MATERIAL_EXPRESSIVE
-    val m3Sleep = remember(sleepTheme.cinemaSafeAccent, isM3eSleep) {
-        if (isM3eSleep) resolveM3eCinemaTokens(sleepTheme.cinemaSafeAccent) else null
+    val m3Sleep = remember(sleepTheme.cinemaSafeAccent, sleepTheme.m3Primary, isM3eSleep) {
+        if (isM3eSleep) resolveM3eCinemaTokens(sleepTheme.cinemaSafeAccent, sleepTheme.m3Primary) else null
     }
     Box(
         contentAlignment = Alignment.Center,
@@ -1018,7 +1025,7 @@ private fun OnyxSleepTimerPill(
             .clip(if (isM3eSleep) RoundedCornerShape(if (selected) 20.dp else 12.dp) else CircleShape)
             .background(
                 when {
-                    m3Sleep != null && selected -> m3Sleep.secondaryContainer
+                    m3Sleep != null && selected -> m3Sleep.primaryContainer
                     m3Sleep != null -> m3Sleep.surfaceContainerHigh
                     selected -> Color.White
                     else -> Color.White.copy(alpha = 0.08f)
@@ -1041,7 +1048,7 @@ private fun OnyxSleepTimerPill(
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             fontSize = 12.sp,
             color = when {
-                m3Sleep != null && selected -> m3Sleep.onSecondaryContainer
+                m3Sleep != null && selected -> m3Sleep.onPrimaryContainer
                 m3Sleep != null -> m3Sleep.onSurfaceVariant
                 selected -> Color.Black
                 else -> Color.White
@@ -1066,8 +1073,8 @@ fun CustomiseRibbonDialog(
     val ribbonTheme = LocalOnyxThemeState.current
     val isM3eRibbon = ribbonTheme.isMaterialExpressive ||
         ribbonTheme.playerControlsTheme == com.example.model.PlayerControlsTheme.MATERIAL_EXPRESSIVE
-    val m3Ribbon = remember(ribbonTheme.cinemaSafeAccent, isM3eRibbon) {
-        if (isM3eRibbon) resolveM3eCinemaTokens(ribbonTheme.cinemaSafeAccent) else null
+    val m3Ribbon = remember(ribbonTheme.cinemaSafeAccent, ribbonTheme.m3Primary, isM3eRibbon) {
+        if (isM3eRibbon) resolveM3eCinemaTokens(ribbonTheme.cinemaSafeAccent, ribbonTheme.m3Primary) else null
     }
     Dialog(onDismissRequest = onDismiss) {
         Column(
@@ -1075,10 +1082,13 @@ fun CustomiseRibbonDialog(
                 .fillMaxWidth()
                 .widthIn(max = 420.dp)
                 .clip(RoundedCornerShape(if (isM3eRibbon) 28.dp else 24.dp))
-                .background(m3Ribbon?.surfaceContainer ?: Color(0xF0141418))
+                .background(m3Ribbon?.surfaceContainerLow ?: Color(0xF0141418))
                 .then(
-                    if (isM3eRibbon) Modifier
-                    else Modifier.border(0.8.dp, Color(0xFF2E2E36), RoundedCornerShape(24.dp))
+                    if (m3Ribbon != null) {
+                        Modifier.border(1.dp, m3Ribbon.hudHairline, RoundedCornerShape(28.dp))
+                    } else {
+                        Modifier.border(0.8.dp, Color(0xFF2E2E36), RoundedCornerShape(24.dp))
+                    }
                 )
                 .padding(20.dp)
         ) {

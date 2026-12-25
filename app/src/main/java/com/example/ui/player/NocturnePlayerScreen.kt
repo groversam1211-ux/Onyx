@@ -144,6 +144,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -3630,10 +3631,10 @@ fun NocturnePlayerScreen(
                 }
 
                 PlayerControlsTheme.MATERIAL_EXPRESSIVE -> {
-                    // 9. Material Expressive: Solid dark tonal squircle lock medallion with tactile press spring
-                    val m3LockAccent = LocalOnyxThemeState.current.cinemaSafeAccent
-                    val m3 = remember(m3LockAccent) {
-                        resolveM3eCinemaTokens(m3LockAccent)
+                    // 9. Material Expressive: Cinema-charcoal circular lock medallion with 1dp hairline & tactile spring
+                    val m3LockTheme = LocalOnyxThemeState.current
+                    val m3 = remember(m3LockTheme.cinemaSafeAccent, m3LockTheme.m3Primary) {
+                        resolveM3eCinemaTokens(m3LockTheme.cinemaSafeAccent, m3LockTheme.m3Primary)
                     }
                     val unlockInteraction = remember { MutableInteractionSource() }
                     val unlockPressed by unlockInteraction.collectIsPressedAsState()
@@ -3650,11 +3651,12 @@ fun NocturnePlayerScreen(
                                 scaleX = medallionScale.value * unlockPressScale
                                 scaleY = medallionScale.value * unlockPressScale
                             }
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(m3.surfaceContainerHigh)
+                            .clip(CircleShape)
+                            .background(m3.surfaceContainer)
+                            .border(1.dp, m3.hudHairline, CircleShape)
                             .clickable(
                                 interactionSource = unlockInteraction,
-                                indication = null,
+                                indication = ripple(bounded = true, color = Color.White),
                                 onClick = handleUnlockClick
                             )
                             .testTag("unlock_padlock_button")
@@ -3895,10 +3897,12 @@ fun NocturnePlayerScreen(
                             icon = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Back",
                             accentColor = topBarAccent,
+                            m3PrimaryHint = onyxTheme.m3Primary,
                             interactionSource = backInteraction,
                             scale = backScale,
                             iconSize = 20.dp,
                             isLit = false,
+                            insideCapsule = false,
                             testTag = "player_back_button",
                             onClick = handleExitPlayer
                         )
@@ -3939,14 +3943,25 @@ fun NocturnePlayerScreen(
                         HudSlotPosition.TOP_SLOT_1,
                         HudSlotPosition.TOP_SLOT_2
                     )
-                    val topButtonSize = if (isPureGlassControls) 40.dp else 38.dp
+                    val topButtonSize = when {
+                        isPureGlassControls -> 40.dp
+                        isM3eControls -> 38.dp
+                        else -> 38.dp
+                    }
+                    val topM3Tokens = remember(topBarAccent, onyxTheme.m3Primary, isM3eControls) {
+                        if (isM3eControls) resolveM3eCinemaTokens(topBarAccent, onyxTheme.m3Primary) else null
+                    }
+                    val topClusterCapsuleModifier = Modifier.m3eHudCapsule(
+                        if (!isHudCustomizeMode) topM3Tokens else null
+                    )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = if (isPureGlassControls) {
-                            Arrangement.spacedBy(1.dp) // 4.dp + 1.dp + 4.dp = 9.dp exact rim-to-rim gap between 40.dp discs in 48.dp touch boxes
-                        } else {
-                            Arrangement.Start
-                        }
+                        horizontalArrangement = when {
+                            isPureGlassControls -> Arrangement.spacedBy(1.dp) // 4.dp + 1.dp + 4.dp = 9.dp exact rim-to-rim gap between 40.dp discs in 48.dp touch boxes
+                            isM3eControls -> Arrangement.spacedBy(2.dp)
+                            else -> Arrangement.Start
+                        },
+                        modifier = topClusterCapsuleModifier
                     ) {
                     topSlots.forEach { slotPos ->
                         val assignedItem = effectiveHudSlots[slotPos]
@@ -3956,6 +3971,7 @@ fun NocturnePlayerScreen(
                             isCustomizeMode = isHudCustomizeMode,
                             isSelectedTargetSlot = selectedEmptySlot == slotPos,
                             isHoveredByDrag = hoveredHudSlot == slotPos,
+                            insideM3eCapsule = isM3eControls,
                             activeDecoderBadge = activeDecoder.badge,
                             playbackSpeed = playbackSpeed,
                             loopMode = loopMode,
@@ -4073,10 +4089,12 @@ fun NocturnePlayerScreen(
                             icon = Icons.Default.MoreVert,
                             contentDescription = "More Controls",
                             accentColor = topBarAccent,
+                            m3PrimaryHint = onyxTheme.m3Primary,
                             interactionSource = moreInteraction,
                             scale = moreScale,
                             iconSize = 19.dp,
                             isLit = isMoreLit,
+                            insideCapsule = !isHudCustomizeMode,
                             testTag = "player_more_button",
                             onClick = {
                                 activeRightDrawer = if (isMoreLit) {
@@ -4192,22 +4210,37 @@ fun NocturnePlayerScreen(
                         val ribbonViewportWidthDp = maxWidth
                         val activeControlsTheme = globalSettings.playerControlsTheme
                         val isCinemaDockRibbon = activeControlsTheme == PlayerControlsTheme.CINEMA_DOCK
+                        val isM3eRibbon = activeControlsTheme == PlayerControlsTheme.MATERIAL_EXPRESSIVE
+                        val isCapsuleRibbon = isCinemaDockRibbon || isM3eRibbon
+                        val m3RibbonTokens = remember(onyxTheme.cinemaSafeAccent, onyxTheme.m3Primary, isM3eRibbon) {
+                            if (isM3eRibbon) resolveM3eCinemaTokens(onyxTheme.cinemaSafeAccent, onyxTheme.m3Primary) else null
+                        }
                         val expandBtnSpec = resolveRibbonButtonSpec(
                             controlsTheme = activeControlsTheme,
                             isLit = false,
                             isAbPendingA = false,
                             isAbLoopActiveItem = false,
-                            userAccentColor = onyxTheme.cinemaSafeAccent
+                            userAccentColor = onyxTheme.cinemaSafeAccent,
+                            m3PrimaryHint = onyxTheme.m3Primary
                         )
-                        val horizontalPadDp = if (isCinemaDockRibbon) 8.dp else 4.dp
-                        val verticalPadDp = if (isCinemaDockRibbon) 6.dp else 0.dp
-                        val itemSpacingDp = 8.dp
+                        val horizontalPadDp = when {
+                            isCinemaDockRibbon -> 8.dp
+                            isM3eRibbon -> 4.dp
+                            else -> 4.dp
+                        }
+                        val verticalPadDp = when {
+                            isCinemaDockRibbon -> 6.dp
+                            isM3eRibbon -> 4.dp
+                            else -> 0.dp
+                        }
+                        val itemSpacingDp = if (isM3eRibbon) 4.dp else 8.dp
+                        val ribbonItemStrideDp = 48.dp + itemSpacingDp
                         val totalToolCount = reverseIndexedRibbonTools.size
 
                         // Exact collapsed width: primary items + gaps + themed `>` button + symmetric horizontal padding
                         val collapsedClusterWidthDp = (
                             (primaryTools.size * 48).dp +
-                                (primaryTools.size * 8).dp +
+                                itemSpacingDp * primaryTools.size +
                                 expandBtnSpec.width +
                                 horizontalPadDp * 2
                             ).coerceAtMost(ribbonViewportWidthDp)
@@ -4219,7 +4252,7 @@ fun NocturnePlayerScreen(
                         // Exact expanded width hugging actual tools (no empty tail past last tool), bounded by safe viewport width
                         val expandedToolsContentWidthDp = if (totalToolCount > 0) {
                             (totalToolCount * 48).dp +
-                                ((totalToolCount - 1) * 8).dp +
+                                itemSpacingDp * (totalToolCount - 1) +
                                 horizontalPadDp * 2
                         } else {
                             collapsedClusterWidthDp
@@ -4229,7 +4262,7 @@ fun NocturnePlayerScreen(
                             .coerceAtMost(ribbonViewportWidthDp)
 
                         val expandedToolsContentWidthPx = with(density) { expandedToolsContentWidthDp.toPx() }
-                        val expectedScrollAnchorPx = with(density) { (secondaryTools.size * 56).dp.toPx() }
+                        val expectedScrollAnchorPx = with(density) { (ribbonItemStrideDp * secondaryTools.size).toPx() }
                         val arrowSlotWidthPx = with(density) { (itemSpacingDp + expandBtnSpec.width).toPx() }
 
                         // Restrict Row to collapsed width when collapsed, and strictly to maxExpandedVisibleWidthDp
@@ -4261,12 +4294,18 @@ fun NocturnePlayerScreen(
                                     val clipRight = (expandedToolsContentWidthPx - effectiveScrollPx + arrowTrailingPx)
                                         .coerceIn(0f, size.width)
 
-                                    if (isCinemaDockRibbon) {
-                                        val capsuleRadiusPx = 24.dp.toPx().coerceAtMost(size.height / 2f)
+                                    if (isCapsuleRibbon) {
+                                        val capsuleRadiusPx = if (isM3eRibbon) {
+                                            size.height / 2f
+                                        } else {
+                                            24.dp.toPx().coerceAtMost(size.height / 2f)
+                                        }
                                         val borderPx = 1.dp.toPx()
                                         val halfBorderPx = borderPx * 0.5f
+                                        val capsuleFill = m3RibbonTokens?.surfaceContainer ?: Color(0xD814161E)
+                                        val capsuleStroke = m3RibbonTokens?.hudHairline ?: cinemaDockAccent.copy(alpha = 0.42f)
                                         drawRoundRect(
-                                            color = Color(0xD814161E),
+                                            color = capsuleFill,
                                             topLeft = Offset.Zero,
                                             size = Size(clipRight, size.height),
                                             cornerRadius = CornerRadius(capsuleRadiusPx, capsuleRadiusPx)
@@ -4286,7 +4325,7 @@ fun NocturnePlayerScreen(
                                             this@drawWithContent.drawContent()
                                         }
                                         drawRoundRect(
-                                            color = cinemaDockAccent.copy(alpha = 0.42f),
+                                            color = capsuleStroke,
                                             topLeft = Offset(halfBorderPx, halfBorderPx),
                                             size = Size(
                                                 (clipRight - borderPx).coerceAtLeast(0f),
@@ -4621,7 +4660,7 @@ fun NocturnePlayerScreen(
                     playedTrackColor = when {
                         globalSettings.playerControlsTheme == PlayerControlsTheme.MATERIAL_EXPRESSIVE ||
                             globalSettings.playerSliderTheme == PlayerSliderTheme.MATERIAL_EXPRESSIVE ->
-                            resolveM3eCinemaTokens(onyxTheme.cinemaSafeAccent).primary
+                            resolveM3eCinemaTokens(onyxTheme.cinemaSafeAccent, onyxTheme.m3Primary).primary
                         globalSettings.playerControlsTheme == PlayerControlsTheme.DYNAMIC_ACCENT_GLOW ->
                             onyxTheme.cinemaSafeAccent
                         else -> Color.White.copy(alpha = 0.92f)
@@ -4779,10 +4818,15 @@ fun NocturnePlayerScreen(
                     }
 
                     // PORTRAIT MODE BOTTOM ROW: 4 SYMMETRICAL ICONS INCLUDING PiP MODE
+                    val isM3ePortraitBottom = globalSettings.playerControlsTheme == PlayerControlsTheme.MATERIAL_EXPRESSIVE
                     val portraitSlotButtonSize = when {
                         isPureGlassBottom -> 40.dp
+                        isM3ePortraitBottom -> 38.dp
                         containerW < 360.dp -> 38.dp
                         else -> 42.dp
+                    }
+                    val portraitM3BottomTokens = remember(onyxTheme.cinemaSafeAccent, onyxTheme.m3Primary, isM3ePortraitBottom) {
+                        if (isM3ePortraitBottom) resolveM3eCinemaTokens(onyxTheme.cinemaSafeAccent, onyxTheme.m3Primary) else null
                     }
                     Row(
                         modifier = Modifier
@@ -4791,7 +4835,7 @@ fun NocturnePlayerScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Slot 1 (Far Left): Screen Lock
+                        // Slot 1 (Far Left): Screen Lock (standalone circular 44.dp button in M3E)
                         if (globalSettings.showScreenLockButton || isHudCustomizeMode) {
                             val slot1Item = effectiveHudSlots[HudSlotPosition.BOTTOM_LEFT_SLOT] ?: QuickActionItem.SCREEN_LOCK
                             CustomizableHudSlotView(
@@ -4804,8 +4848,8 @@ fun NocturnePlayerScreen(
                                 playbackSpeed = playbackSpeed,
                                 loopMode = loopMode,
                                 isMuted = isMuted,
-                                isHighlighted = false,
-                                buttonSize = portraitSlotButtonSize,
+                                isHighlighted = isLocked,
+                                buttonSize = if (isM3ePortraitBottom) 44.dp else portraitSlotButtonSize,
                                 iconSize = 22.dp,
                                 onBoundsChanged = { rect ->
                                     hudSlotBounds[HudSlotPosition.BOTTOM_LEFT_SLOT] = rect
@@ -4847,156 +4891,41 @@ fun NocturnePlayerScreen(
                             Spacer(modifier = Modifier.size(portraitSlotButtonSize))
                         }
 
-                        // Slot 2 (Middle-Left): Popup Window / PiP Mode
-                        val slot2Item = effectiveHudSlots[HudSlotPosition.BOTTOM_RIGHT_SLOT_1] ?: QuickActionItem.PIP_MODE
-                        CustomizableHudSlotView(
-                            slotPosition = HudSlotPosition.BOTTOM_RIGHT_SLOT_1,
-                            assignedItem = slot2Item,
+                        PortraitRightUtilitySlots(
+                            isM3e = isM3ePortraitBottom,
+                            m3Tokens = portraitM3BottomTokens,
                             isCustomizeMode = isHudCustomizeMode,
-                            isSelectedTargetSlot = selectedEmptySlot == HudSlotPosition.BOTTOM_RIGHT_SLOT_1,
-                            isHoveredByDrag = hoveredHudSlot == HudSlotPosition.BOTTOM_RIGHT_SLOT_1,
+                            effectiveHudSlots = effectiveHudSlots,
+                            selectedEmptySlot = selectedEmptySlot,
+                            hoveredHudSlot = hoveredHudSlot,
                             activeDecoderBadge = activeDecoder.badge,
                             playbackSpeed = playbackSpeed,
                             loopMode = loopMode,
                             isMuted = isMuted,
-                            isHighlighted = false,
                             buttonSize = portraitSlotButtonSize,
-                            iconSize = 22.dp,
-                            onBoundsChanged = { rect ->
-                                hudSlotBounds[HudSlotPosition.BOTTOM_RIGHT_SLOT_1] = rect
-                            },
+                            onBoundsChanged = { slotPos, rect -> hudSlotBounds[slotPos] = rect },
                             onExecuteItem = { item -> executeQuickOrHudAction(item) },
-                            onRemoveToRibbon = {
-                                draftHudSlots = draftHudSlots.toMutableMap().apply {
-                                    put(HudSlotPosition.BOTTOM_RIGHT_SLOT_1, null)
-                                }
-                                selectedEmptySlot = HudSlotPosition.BOTTOM_RIGHT_SLOT_1
+                            onRemoveToRibbon = { slotPos ->
+                                draftHudSlots = draftHudSlots.toMutableMap().apply { put(slotPos, null) }
+                                selectedEmptySlot = slotPos
                             },
-                            onSelectEmptySlot = {
-                                selectedEmptySlot = HudSlotPosition.BOTTOM_RIGHT_SLOT_1
-                            },
+                            onSelectEmptySlot = { slotPos -> selectedEmptySlot = slotPos },
                             onDragStartInRoot = { item, rootPos ->
                                 activeDraggedHudItem = item
                                 activeDragFingerRootOffset = rootPos
                             },
-                            onDragMoveInRoot = { rootPos ->
-                                activeDragFingerRootOffset = rootPos
-                            },
-                            onDropAtRootPosition = { rootPoint ->
+                            onDragMoveInRoot = { rootPos -> activeDragFingerRootOffset = rootPos },
+                            onDropAtRootPosition = { slotPos, rootPoint ->
                                 activeDraggedHudItem = null
                                 val targetSlot = hudSlotBounds.entries.firstOrNull { (_, rect) ->
                                     rect.inflate(26f).contains(rootPoint)
                                 }?.key
-                                if (targetSlot != null && targetSlot != HudSlotPosition.BOTTOM_RIGHT_SLOT_1) {
+                                if (targetSlot != null && targetSlot != slotPos) {
                                     val mutable = draftHudSlots.toMutableMap()
-                                    val cur = mutable[HudSlotPosition.BOTTOM_RIGHT_SLOT_1]
+                                    val cur = mutable[slotPos]
                                     val dest = mutable[targetSlot]
                                     mutable[targetSlot] = cur
-                                    mutable[HudSlotPosition.BOTTOM_RIGHT_SLOT_1] = dest
-                                    draftHudSlots = mutable
-                                    selectedEmptySlot = null
-                                }
-                            }
-                        )
-
-                        // Slot 3 (Middle-Right): Screen Rotation
-                        val slot3Item = effectiveHudSlots[HudSlotPosition.BOTTOM_RIGHT_SLOT_2] ?: QuickActionItem.SCREEN_ROTATION
-                        CustomizableHudSlotView(
-                            slotPosition = HudSlotPosition.BOTTOM_RIGHT_SLOT_2,
-                            assignedItem = slot3Item,
-                            isCustomizeMode = isHudCustomizeMode,
-                            isSelectedTargetSlot = selectedEmptySlot == HudSlotPosition.BOTTOM_RIGHT_SLOT_2,
-                            isHoveredByDrag = hoveredHudSlot == HudSlotPosition.BOTTOM_RIGHT_SLOT_2,
-                            activeDecoderBadge = activeDecoder.badge,
-                            playbackSpeed = playbackSpeed,
-                            loopMode = loopMode,
-                            isMuted = isMuted,
-                            isHighlighted = false,
-                            buttonSize = portraitSlotButtonSize,
-                            iconSize = 22.dp,
-                            onBoundsChanged = { rect ->
-                                hudSlotBounds[HudSlotPosition.BOTTOM_RIGHT_SLOT_2] = rect
-                            },
-                            onExecuteItem = { item -> executeQuickOrHudAction(item) },
-                            onRemoveToRibbon = {
-                                draftHudSlots = draftHudSlots.toMutableMap().apply {
-                                    put(HudSlotPosition.BOTTOM_RIGHT_SLOT_2, null)
-                                }
-                                selectedEmptySlot = HudSlotPosition.BOTTOM_RIGHT_SLOT_2
-                            },
-                            onSelectEmptySlot = {
-                                selectedEmptySlot = HudSlotPosition.BOTTOM_RIGHT_SLOT_2
-                            },
-                            onDragStartInRoot = { item, rootPos ->
-                                activeDraggedHudItem = item
-                                activeDragFingerRootOffset = rootPos
-                            },
-                            onDragMoveInRoot = { rootPos ->
-                                activeDragFingerRootOffset = rootPos
-                            },
-                            onDropAtRootPosition = { rootPoint ->
-                                activeDraggedHudItem = null
-                                val targetSlot = hudSlotBounds.entries.firstOrNull { (_, rect) ->
-                                    rect.inflate(26f).contains(rootPoint)
-                                }?.key
-                                if (targetSlot != null && targetSlot != HudSlotPosition.BOTTOM_RIGHT_SLOT_2) {
-                                    val mutable = draftHudSlots.toMutableMap()
-                                    val cur = mutable[HudSlotPosition.BOTTOM_RIGHT_SLOT_2]
-                                    val dest = mutable[targetSlot]
-                                    mutable[targetSlot] = cur
-                                    mutable[HudSlotPosition.BOTTOM_RIGHT_SLOT_2] = dest
-                                    draftHudSlots = mutable
-                                    selectedEmptySlot = null
-                                }
-                            }
-                        )
-
-                        // Slot 4 (Far Right): Aspect Ratio / Zoom
-                        val slot4Item = effectiveHudSlots[HudSlotPosition.BOTTOM_RIGHT_SLOT_3] ?: QuickActionItem.ASPECT_RATIO
-                        CustomizableHudSlotView(
-                            slotPosition = HudSlotPosition.BOTTOM_RIGHT_SLOT_3,
-                            assignedItem = slot4Item,
-                            isCustomizeMode = isHudCustomizeMode,
-                            isSelectedTargetSlot = selectedEmptySlot == HudSlotPosition.BOTTOM_RIGHT_SLOT_3,
-                            isHoveredByDrag = hoveredHudSlot == HudSlotPosition.BOTTOM_RIGHT_SLOT_3,
-                            activeDecoderBadge = activeDecoder.badge,
-                            playbackSpeed = playbackSpeed,
-                            loopMode = loopMode,
-                            isMuted = isMuted,
-                            isHighlighted = false,
-                            buttonSize = portraitSlotButtonSize,
-                            iconSize = 22.dp,
-                            onBoundsChanged = { rect ->
-                                hudSlotBounds[HudSlotPosition.BOTTOM_RIGHT_SLOT_3] = rect
-                            },
-                            onExecuteItem = { item -> executeQuickOrHudAction(item) },
-                            onRemoveToRibbon = {
-                                draftHudSlots = draftHudSlots.toMutableMap().apply {
-                                    put(HudSlotPosition.BOTTOM_RIGHT_SLOT_3, null)
-                                }
-                                selectedEmptySlot = HudSlotPosition.BOTTOM_RIGHT_SLOT_3
-                            },
-                            onSelectEmptySlot = {
-                                selectedEmptySlot = HudSlotPosition.BOTTOM_RIGHT_SLOT_3
-                            },
-                            onDragStartInRoot = { item, rootPos ->
-                                activeDraggedHudItem = item
-                                activeDragFingerRootOffset = rootPos
-                            },
-                            onDragMoveInRoot = { rootPos ->
-                                activeDragFingerRootOffset = rootPos
-                            },
-                            onDropAtRootPosition = { rootPoint ->
-                                activeDraggedHudItem = null
-                                val targetSlot = hudSlotBounds.entries.firstOrNull { (_, rect) ->
-                                    rect.inflate(26f).contains(rootPoint)
-                                }?.key
-                                if (targetSlot != null && targetSlot != HudSlotPosition.BOTTOM_RIGHT_SLOT_3) {
-                                    val mutable = draftHudSlots.toMutableMap()
-                                    val cur = mutable[HudSlotPosition.BOTTOM_RIGHT_SLOT_3]
-                                    val dest = mutable[targetSlot]
-                                    mutable[targetSlot] = cur
-                                    mutable[HudSlotPosition.BOTTOM_RIGHT_SLOT_3] = dest
+                                    mutable[slotPos] = dest
                                     draftHudSlots = mutable
                                     selectedEmptySlot = null
                                 }
@@ -5006,20 +4935,26 @@ fun NocturnePlayerScreen(
                 } else {
                     // LANDSCAPE MODE (90° & 270° 180-Degree Symmetric Full-Bleed Container):
                     val isCompactLandscape = containerW < 560.dp
+                    val isM3eLandscapeBottom = globalSettings.playerControlsTheme == PlayerControlsTheme.MATERIAL_EXPRESSIVE
+                    val landscapeM3BottomTokens = remember(onyxTheme.cinemaSafeAccent, onyxTheme.m3Primary, isM3eLandscapeBottom) {
+                        if (isM3eLandscapeBottom) resolveM3eCinemaTokens(onyxTheme.cinemaSafeAccent, onyxTheme.m3Primary) else null
+                    }
                     val landscapeSlotButtonSize = when {
                         isPureGlassBottom -> 40.dp
+                        isM3eLandscapeBottom -> 38.dp
                         isCompactLandscape -> 38.dp
                         else -> 42.dp
                     }
                     val landscapeRightSlotSpacing = when {
                         isPureGlassBottom -> 2.dp // 4.dp + 2.dp + 4.dp = 10.dp exact rim-to-rim gap between 40.dp discs in 48.dp touch boxes
+                        isM3eLandscapeBottom -> 2.dp
                         isCompactLandscape -> 6.dp
                         else -> 14.dp
                     }
                     Box(
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        // Left Slot (Alignment.CenterStart): Screen Lock button
+                        // Left Slot (Alignment.CenterStart): Screen Lock button (standalone 44.dp circle in M3E)
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.align(Alignment.CenterStart)
@@ -5036,8 +4971,8 @@ fun NocturnePlayerScreen(
                                     playbackSpeed = playbackSpeed,
                                     loopMode = loopMode,
                                     isMuted = isMuted,
-                                    isHighlighted = false,
-                                    buttonSize = landscapeSlotButtonSize,
+                                    isHighlighted = isLocked,
+                                    buttonSize = if (isM3eLandscapeBottom) 44.dp else landscapeSlotButtonSize,
                                     iconSize = 22.dp,
                                     onBoundsChanged = { rect ->
                                         hudSlotBounds[HudSlotPosition.BOTTOM_LEFT_SLOT] = rect
@@ -5116,9 +5051,12 @@ fun NocturnePlayerScreen(
                             )
                         }
 
-                        // Spec 8: Right Slot (Alignment.CenterEnd): 3 Symmetrical Icons (PiP Mode, Screen Rotation, Aspect Ratio / Zoom)
+                        // Spec 8: Right Slot (Alignment.CenterEnd): 3 Symmetrical Icons (grouped inside sleek cinema-charcoal pill in M3E)
+                        val landscapeRightCapsuleMod = Modifier
+                            .align(Alignment.CenterEnd)
+                            .m3eHudCapsule(if (!isHudCustomizeMode) landscapeM3BottomTokens else null)
                         Row(
-                            modifier = Modifier.align(Alignment.CenterEnd),
+                            modifier = landscapeRightCapsuleMod,
                             horizontalArrangement = Arrangement.spacedBy(landscapeRightSlotSpacing),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -5129,19 +5067,23 @@ fun NocturnePlayerScreen(
                             )
                             bottomRightSlots.forEach { slotPos ->
                                 val assignedItem = effectiveHudSlots[slotPos]
+                                val isBottomUtilityLit = isM3eLandscapeBottom &&
+                                    assignedItem == QuickActionItem.SPEED &&
+                                    kotlin.math.abs(playbackSpeed - 1.0f) > 0.01f
                                 CustomizableHudSlotView(
                                     slotPosition = slotPos,
                                     assignedItem = assignedItem,
                                     isCustomizeMode = isHudCustomizeMode,
                                     isSelectedTargetSlot = selectedEmptySlot == slotPos,
                                     isHoveredByDrag = hoveredHudSlot == slotPos,
+                                    insideM3eCapsule = isM3eLandscapeBottom,
                                     activeDecoderBadge = activeDecoder.badge,
                                     playbackSpeed = playbackSpeed,
                                     loopMode = loopMode,
                                     isMuted = isMuted,
-                                    isHighlighted = false,
+                                    isHighlighted = isBottomUtilityLit,
                                     buttonSize = landscapeSlotButtonSize,
-                                    iconSize = 22.dp,
+                                    iconSize = if (isM3eLandscapeBottom) 20.dp else 22.dp,
                                     onBoundsChanged = { rect -> hudSlotBounds[slotPos] = rect },
                                     onExecuteItem = { item -> executeQuickOrHudAction(item) },
                                     onRemoveToRibbon = {
@@ -5320,6 +5262,12 @@ fun NocturnePlayerScreen(
                         chapterCount = chapters.size,
                         statsForNerdsEnabled = statsForNerdsEnabled,
                         isBackgroundPlay = isBackgroundPlay,
+                        isEqActive = eqEnabled,
+                        isSleepTimerActive = sleepTimerRemainingSec != null || sleepAtEndOfVideo,
+                        isAbRepeatActive = abLoopVisualState == 1 || abLoopVisualState == 2,
+                        isAudioBoostActive = virtualVolume > 1.001f || isBoostEnabled,
+                        isDisplayFilterActive = displaySettings.hasActiveColorGrading() ||
+                            displaySettings.hasActiveGeometry(),
                         onSelectDecoder = { playerEngine.switchDecoder(it) },
                         onCycleAspectRatio = {
                             val nextMode = playerEngine.cycleAspectRatio(isLandscape)
@@ -7083,12 +7031,29 @@ private fun ThemedTransportCluster(
         }
 
         PlayerControlsTheme.MATERIAL_EXPRESSIVE -> {
-            // 9. Material Expressive: Solid dark tonal Prev/Next squircles + signature shape-morphing hero Play/Pause
-            val m3 = remember(accentColor) { resolveM3eCinemaTokens(accentColor) }
+            // 9. Material Expressive: Android 16 Connected Button Group (Prev - Hero Play/Pause - Next)
+            val m3Hint = LocalOnyxThemeState.current.m3Primary
+            val m3 = remember(accentColor, m3Hint) { resolveM3eCinemaTokens(accentColor, m3Hint) }
+            val heroWidth = 68.dp
+            val heroHeight = 60.dp
+            val sideWidth = 52.dp
+            val sideHeight = 54.dp
             val heroCorner by animateDpAsState(
-                targetValue = if (isPlaying) 22.dp else centerSize / 2f,
+                targetValue = if (isPlaying) 18.dp else heroHeight / 2f,
                 animationSpec = spring(dampingRatio = 0.68f, stiffness = 480f),
                 label = "m3ePlayPauseCorner"
+            )
+            val prevShape = RoundedCornerShape(
+                topStart = 28.dp,
+                bottomStart = 28.dp,
+                topEnd = 10.dp,
+                bottomEnd = 10.dp
+            )
+            val nextShape = RoundedCornerShape(
+                topStart = 10.dp,
+                bottomStart = 10.dp,
+                topEnd = 28.dp,
+                bottomEnd = 28.dp
             )
             val prevInteraction = remember { MutableInteractionSource() }
             val playInteraction = remember { MutableInteractionSource() }
@@ -7113,22 +7078,24 @@ private fun ThemedTransportCluster(
             )
 
             Row(
-                horizontalArrangement = Arrangement.spacedBy(spacing),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(46.dp)
+                        .width(sideWidth)
+                        .height(sideHeight)
                         .graphicsLayer {
                             scaleX = prevScale
                             scaleY = prevScale
                         }
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(m3.surfaceContainerHigh)
+                        .clip(prevShape)
+                        .background(m3.surfaceContainer)
+                        .border(1.dp, m3.hudHairline, prevShape)
                         .clickable(
                             interactionSource = prevInteraction,
-                            indication = null,
+                            indication = ripple(bounded = true, color = Color.White),
                             onClick = onPrevious
                         )
                         .testTag("previous_video_button")
@@ -7137,14 +7104,15 @@ private fun ThemedTransportCluster(
                         imageVector = Icons.Default.SkipPrevious,
                         contentDescription = "Previous Video",
                         tint = m3.onSurface,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(24.dp)
                     )
                 }
 
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(centerSize)
+                        .width(heroWidth)
+                        .height(heroHeight)
                         .graphicsLayer {
                             scaleX = playScale
                             scaleY = playScale
@@ -7153,7 +7121,7 @@ private fun ThemedTransportCluster(
                         .background(m3.primary)
                         .clickable(
                             interactionSource = playInteraction,
-                            indication = null,
+                            indication = ripple(bounded = true, color = m3.onPrimary),
                             onClick = onPlayPause
                         )
                         .testTag("play_pause_button")
@@ -7169,16 +7137,18 @@ private fun ThemedTransportCluster(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(46.dp)
+                        .width(sideWidth)
+                        .height(sideHeight)
                         .graphicsLayer {
                             scaleX = nextScale
                             scaleY = nextScale
                         }
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(m3.surfaceContainerHigh)
+                        .clip(nextShape)
+                        .background(m3.surfaceContainer)
+                        .border(1.dp, m3.hudHairline, nextShape)
                         .clickable(
                             interactionSource = nextInteraction,
-                            indication = null,
+                            indication = ripple(bounded = true, color = Color.White),
                             onClick = onNext
                         )
                         .testTag("next_video_button")
@@ -7187,7 +7157,7 @@ private fun ThemedTransportCluster(
                         imageVector = Icons.Default.SkipNext,
                         contentDescription = "Next Video",
                         tint = m3.onSurface,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(24.dp)
                     )
                 }
             }
@@ -8159,21 +8129,21 @@ private fun resolveRibbonButtonSpec(
     isLit: Boolean,
     isAbPendingA: Boolean,
     isAbLoopActiveItem: Boolean,
-    userAccentColor: Color
+    userAccentColor: Color,
+    m3PrimaryHint: Color = Color.Unspecified
 ): RibbonButtonSpec {
     val isRoundedRect = controlsTheme == PlayerControlsTheme.FROSTED_SQUIRCLE ||
-        controlsTheme == PlayerControlsTheme.SEGMENTED_PILL ||
-        controlsTheme == PlayerControlsTheme.MATERIAL_EXPRESSIVE
+        controlsTheme == PlayerControlsTheme.SEGMENTED_PILL
     val cornerRadius = when (controlsTheme) {
         PlayerControlsTheme.FROSTED_SQUIRCLE -> 13.dp
         PlayerControlsTheme.SEGMENTED_PILL -> 17.dp
-        PlayerControlsTheme.MATERIAL_EXPRESSIVE -> 16.dp
+        PlayerControlsTheme.MATERIAL_EXPRESSIVE -> 20.dp
         else -> 20.dp
     }
     val width = if (controlsTheme == PlayerControlsTheme.SEGMENTED_PILL) 44.dp else 40.dp
     val height = if (controlsTheme == PlayerControlsTheme.SEGMENTED_PILL) 34.dp else 40.dp
     val m3Ribbon = if (controlsTheme == PlayerControlsTheme.MATERIAL_EXPRESSIVE) {
-        remember(userAccentColor) { resolveM3eCinemaTokens(userAccentColor) }
+        remember(userAccentColor, m3PrimaryHint) { resolveM3eCinemaTokens(userAccentColor, m3PrimaryHint) }
     } else {
         null
     }
@@ -8199,7 +8169,7 @@ private fun resolveRibbonButtonSpec(
         PlayerControlsTheme.PURE_GLASS ->
             Color.Transparent // Optical lens + illuminated frosted glass layers drawn directly inside drawPureGlassDisc
         PlayerControlsTheme.MATERIAL_EXPRESSIVE ->
-            if (isLit) m3Ribbon!!.secondaryContainer else m3Ribbon!!.surfaceContainerHigh
+            if (isLit) m3Ribbon!!.primaryContainer else Color.Transparent
     }
 
     val rimColor = when {
@@ -8237,7 +8207,7 @@ private fun resolveRibbonButtonSpec(
         PlayerControlsTheme.PURE_GLASS ->
             Color.White
         PlayerControlsTheme.MATERIAL_EXPRESSIVE ->
-            if (isLit) m3Ribbon!!.onSecondaryContainer else m3Ribbon!!.onSurface
+            if (isLit) m3Ribbon!!.onPrimaryContainer else m3Ribbon!!.onSurface
         else ->
             if (isLit) Color(0xFF0A0C10) else Color(0xFFF2F5FA)
     }
@@ -8610,12 +8580,15 @@ private fun ContinuousRibbonToolItem(
     val isAbLoopActiveItem = item == QuickActionItem.AB_REPEAT && abLoopState == 2
     val isLit = isActive || isAccentHighlighted || isAbPendingA || isAbLoopActiveItem
 
+    val isM3eRibbonItem = controlsTheme == PlayerControlsTheme.MATERIAL_EXPRESSIVE
+    val m3PrimaryHint = LocalOnyxThemeState.current.m3Primary
     val spec = resolveRibbonButtonSpec(
         controlsTheme = controlsTheme,
         isLit = isLit,
         isAbPendingA = isAbPendingA,
         isAbLoopActiveItem = isAbLoopActiveItem,
-        userAccentColor = userAccentColor
+        userAccentColor = userAccentColor,
+        m3PrimaryHint = m3PrimaryHint
     )
 
     val targetLabelColor = when {
@@ -8649,7 +8622,7 @@ private fun ContinuousRibbonToolItem(
     val itemInteraction = remember { MutableInteractionSource() }
     val itemPressed by itemInteraction.collectIsPressedAsState()
     val itemPressScale by animateFloatAsState(
-        targetValue = if (isPureGlass && itemPressed) 0.93f else 1f,
+        targetValue = if ((isPureGlass || isM3eRibbonItem) && itemPressed) 0.93f else 1f,
         animationSpec = spring(dampingRatio = 0.68f, stiffness = 560f),
         label = "pureGlassRibbonScale_${item.id}"
     )
@@ -8658,9 +8631,10 @@ private fun ContinuousRibbonToolItem(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
             .width(48.dp)
+            .clip(if (isM3eRibbonItem) RoundedCornerShape(50) else RoundedCornerShape(0.dp))
             .clickable(
                 interactionSource = itemInteraction,
-                indication = null,
+                indication = if (isM3eRibbonItem) ripple(bounded = true, color = Color.White) else null,
                 onClick = onClick
             )
             .testTag("ribbon_item_${item.id}")
@@ -8818,6 +8792,7 @@ private fun CustomizableHudSlotView(
     isCustomizeMode: Boolean,
     isSelectedTargetSlot: Boolean,
     isHoveredByDrag: Boolean = false,
+    insideM3eCapsule: Boolean = false,
     activeDecoderBadge: String,
     playbackSpeed: Float,
     loopMode: LoopMode,
@@ -8903,10 +8878,11 @@ private fun CustomizableHudSlotView(
     val activeControlsTheme = LocalOnyxThemeState.current.playerControlsTheme
     val activeBorderGlow = LocalOnyxThemeState.current.borderGlowIntensity.coerceIn(0f, 1f)
     val activeAccentColor = LocalOnyxThemeState.current.cinemaSafeAccent
+    val activeM3Primary = LocalOnyxThemeState.current.m3Primary
     val isPureGlassSlot = !isCustomizeMode && activeControlsTheme == PlayerControlsTheme.PURE_GLASS
     val isM3eSlot = !isCustomizeMode && activeControlsTheme == PlayerControlsTheme.MATERIAL_EXPRESSIVE
-    val m3SlotTokens = remember(activeAccentColor, isM3eSlot) {
-        if (isM3eSlot) resolveM3eCinemaTokens(activeAccentColor) else null
+    val m3SlotTokens = remember(activeAccentColor, activeM3Primary, isM3eSlot) {
+        if (isM3eSlot) resolveM3eCinemaTokens(activeAccentColor, activeM3Primary) else null
     }
     val slotIsLit = isHighlighted || (assignedItem == QuickActionItem.AB_REPEAT && (abLoopState == 1 || abLoopState == 2))
 
@@ -9043,15 +9019,23 @@ private fun CustomizableHudSlotView(
                             scaleX = slotPressScale
                             scaleY = slotPressScale
                         }
-                        .clip(RoundedCornerShape(if (isM3eSlot) 14.dp else 10.dp))
+                        .clip(if (isM3eSlot) RoundedCornerShape(50) else RoundedCornerShape(10.dp))
                         .then(
                             if (m3SlotTokens != null) {
-                                Modifier.background(if (slotIsLit) m3SlotTokens.secondaryContainer else m3SlotTokens.surfaceContainerHigh)
+                                val bg = when {
+                                    slotIsLit -> m3SlotTokens.primaryContainer
+                                    insideM3eCapsule -> Color.Transparent
+                                    else -> m3SlotTokens.surfaceContainer
+                                }
+                                val borderMod = if (!insideM3eCapsule && !slotIsLit) {
+                                    Modifier.border(1.dp, m3SlotTokens.hudHairline, RoundedCornerShape(50))
+                                } else Modifier
+                                Modifier.background(bg).then(borderMod)
                             } else Modifier
                         )
                         .clickable(
                             interactionSource = slotInteraction,
-                            indication = null
+                            indication = if (isM3eSlot) ripple(bounded = true, color = Color.White) else null
                         ) {
                             if (isCustomizeMode) onRemoveToRibbon() else onExecuteItem(assignedItem)
                         }
@@ -9063,7 +9047,7 @@ private fun CustomizableHudSlotView(
                         fontWeight = FontWeight.Bold,
                         fontSize = if (isM3eSlot) 11.5.sp else 14.sp,
                         color = if (m3SlotTokens != null) {
-                            if (slotIsLit) m3SlotTokens.onSecondaryContainer else m3SlotTokens.onSurface
+                            if (slotIsLit) m3SlotTokens.onPrimaryContainer else m3SlotTokens.onSurface
                         } else Color.White
                     )
                 }
@@ -9116,15 +9100,23 @@ private fun CustomizableHudSlotView(
                             scaleX = slotPressScale
                             scaleY = slotPressScale
                         }
-                        .clip(RoundedCornerShape(if (isM3eSlot) 14.dp else 10.dp))
+                        .clip(if (isM3eSlot) RoundedCornerShape(50) else RoundedCornerShape(10.dp))
                         .then(
                             if (m3SlotTokens != null) {
-                                Modifier.background(if (slotIsLit) m3SlotTokens.secondaryContainer else m3SlotTokens.surfaceContainerHigh)
+                                val bg = when {
+                                    slotIsLit -> m3SlotTokens.primaryContainer
+                                    insideM3eCapsule -> Color.Transparent
+                                    else -> m3SlotTokens.surfaceContainer
+                                }
+                                val borderMod = if (!insideM3eCapsule && !slotIsLit) {
+                                    Modifier.border(1.dp, m3SlotTokens.hudHairline, RoundedCornerShape(50))
+                                } else Modifier
+                                Modifier.background(bg).then(borderMod)
                             } else Modifier
                         )
                         .clickable(
                             interactionSource = slotInteraction,
-                            indication = null
+                            indication = if (isM3eSlot) ripple(bounded = true, color = Color.White) else null
                         ) {
                             if (isCustomizeMode) onRemoveToRibbon() else onExecuteItem(assignedItem)
                         }
@@ -9136,7 +9128,7 @@ private fun CustomizableHudSlotView(
                         fontWeight = FontWeight.Bold,
                         fontSize = if (isM3eSlot) 10.5.sp else 11.sp,
                         color = if (m3SlotTokens != null) {
-                            if (slotIsLit) m3SlotTokens.onSecondaryContainer else m3SlotTokens.onSurface
+                            if (slotIsLit) m3SlotTokens.onPrimaryContainer else m3SlotTokens.onSurface
                         } else TextPrimary
                     )
                 }
@@ -9182,20 +9174,32 @@ private fun CustomizableHudSlotView(
                     }
                 }
             } else if (m3SlotTokens != null) {
+                val m3SlotShape = if (insideM3eCapsule) RoundedCornerShape(50) else CircleShape
+                val m3SlotBg = when {
+                    slotIsLit -> m3SlotTokens.primaryContainer
+                    insideM3eCapsule -> Color.Transparent
+                    else -> m3SlotTokens.surfaceContainer
+                }
+                val m3SlotVisualSize = if (insideM3eCapsule) buttonSize else buttonSize.coerceAtLeast(44.dp)
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .size(buttonSize.coerceAtLeast(40.dp))
+                        .size(m3SlotVisualSize)
                         .graphicsLayer {
                             scaleX = slotPressScale
                             scaleY = slotPressScale
                         }
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(if (slotIsLit) m3SlotTokens.secondaryContainer else m3SlotTokens.surfaceContainerHigh)
+                        .clip(m3SlotShape)
+                        .background(m3SlotBg)
+                        .then(
+                            if (!insideM3eCapsule && !slotIsLit) {
+                                Modifier.border(1.dp, m3SlotTokens.hudHairline, m3SlotShape)
+                            } else Modifier
+                        )
                         .clickable(
                             interactionSource = slotInteraction,
-                            indication = null
+                            indication = ripple(bounded = true, color = Color.White)
                         ) {
                             onExecuteItem(assignedItem)
                         }
@@ -9206,7 +9210,7 @@ private fun CustomizableHudSlotView(
                         loopMode = loopMode,
                         isMuted = isMuted,
                         abLoopState = abLoopState,
-                        tint = if (slotIsLit) m3SlotTokens.onSecondaryContainer else m3SlotTokens.onSurface,
+                        tint = if (slotIsLit) m3SlotTokens.onPrimaryContainer else m3SlotTokens.onSurface,
                         modifier = Modifier.size(if (assignedItem == QuickActionItem.AB_REPEAT) 20.dp else (iconSize - 1.dp).coerceAtLeast(18.dp))
                     )
                 }
@@ -10715,11 +10719,13 @@ private fun ThemedPlayerHudPill(
         }
 
         PlayerControlsTheme.MATERIAL_EXPRESSIVE -> {
-            // 9. Material Expressive: Clean solid dark tonal capsule — zero blur, zero sheen, zero border
-            val m3 = remember(accentColor) { resolveM3eCinemaTokens(accentColor) }
+            // 9. Material Expressive: Cinema-charcoal pill capsule with whisper 1dp hairline (zero blur/sheen)
+            val m3Hint = LocalOnyxThemeState.current.m3Primary
+            val m3 = remember(accentColor, m3Hint) { resolveM3eCinemaTokens(accentColor, m3Hint) }
             Modifier
                 .clip(CircleShape)
-                .background(m3.surfaceContainerHigh)
+                .background(m3.surfaceContainer)
+                .border(1.dp, m3.hudHairline, CircleShape)
         }
     }
 
@@ -10737,48 +10743,148 @@ private fun ThemedPlayerHudPill(
     )
 }
 
+private fun Modifier.m3eHudCapsule(tokens: M3eCinemaTokens?): Modifier {
+    if (tokens == null) return this
+    return this
+        .clip(RoundedCornerShape(50))
+        .background(tokens.surfaceContainer)
+        .border(1.dp, tokens.hudHairline, RoundedCornerShape(50))
+        .padding(4.dp)
+}
+
+@Composable
+private fun RowScope.PortraitRightUtilitySlots(
+    isM3e: Boolean,
+    m3Tokens: M3eCinemaTokens?,
+    isCustomizeMode: Boolean,
+    effectiveHudSlots: Map<HudSlotPosition, QuickActionItem?>,
+    selectedEmptySlot: HudSlotPosition?,
+    hoveredHudSlot: HudSlotPosition?,
+    activeDecoderBadge: String,
+    playbackSpeed: Float,
+    loopMode: LoopMode,
+    isMuted: Boolean,
+    buttonSize: Dp,
+    onBoundsChanged: (HudSlotPosition, Rect) -> Unit,
+    onExecuteItem: (QuickActionItem) -> Unit,
+    onRemoveToRibbon: (HudSlotPosition) -> Unit,
+    onSelectEmptySlot: (HudSlotPosition) -> Unit,
+    onDragStartInRoot: (QuickActionItem, Offset) -> Unit,
+    onDragMoveInRoot: (Offset) -> Unit,
+    onDropAtRootPosition: (HudSlotPosition, Offset) -> Unit
+) {
+    val slotSpecs = listOf(
+        HudSlotPosition.BOTTOM_RIGHT_SLOT_1 to (effectiveHudSlots[HudSlotPosition.BOTTOM_RIGHT_SLOT_1] ?: QuickActionItem.PIP_MODE),
+        HudSlotPosition.BOTTOM_RIGHT_SLOT_2 to (effectiveHudSlots[HudSlotPosition.BOTTOM_RIGHT_SLOT_2] ?: QuickActionItem.SCREEN_ROTATION),
+        HudSlotPosition.BOTTOM_RIGHT_SLOT_3 to (effectiveHudSlots[HudSlotPosition.BOTTOM_RIGHT_SLOT_3] ?: QuickActionItem.ASPECT_RATIO)
+    )
+    if (isM3e && !isCustomizeMode) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier.m3eHudCapsule(m3Tokens)
+        ) {
+            slotSpecs.forEach { (slotPos, itemAssigned) ->
+                val isUtilityLit = itemAssigned == QuickActionItem.SPEED &&
+                    kotlin.math.abs(playbackSpeed - 1.0f) > 0.01f
+                CustomizableHudSlotView(
+                    slotPosition = slotPos,
+                    assignedItem = itemAssigned,
+                    isCustomizeMode = false,
+                    isSelectedTargetSlot = selectedEmptySlot == slotPos,
+                    isHoveredByDrag = hoveredHudSlot == slotPos,
+                    insideM3eCapsule = true,
+                    activeDecoderBadge = activeDecoderBadge,
+                    playbackSpeed = playbackSpeed,
+                    loopMode = loopMode,
+                    isMuted = isMuted,
+                    isHighlighted = isUtilityLit,
+                    buttonSize = buttonSize,
+                    iconSize = 20.dp,
+                    onBoundsChanged = { rect -> onBoundsChanged(slotPos, rect) },
+                    onExecuteItem = onExecuteItem,
+                    onRemoveToRibbon = { onRemoveToRibbon(slotPos) },
+                    onSelectEmptySlot = { onSelectEmptySlot(slotPos) }
+                )
+            }
+        }
+    } else {
+        slotSpecs.forEach { (slotPos, itemAssigned) ->
+            CustomizableHudSlotView(
+                slotPosition = slotPos,
+                assignedItem = itemAssigned,
+                isCustomizeMode = isCustomizeMode,
+                isSelectedTargetSlot = selectedEmptySlot == slotPos,
+                isHoveredByDrag = hoveredHudSlot == slotPos,
+                activeDecoderBadge = activeDecoderBadge,
+                playbackSpeed = playbackSpeed,
+                loopMode = loopMode,
+                isMuted = isMuted,
+                isHighlighted = false,
+                buttonSize = buttonSize,
+                iconSize = 22.dp,
+                onBoundsChanged = { rect -> onBoundsChanged(slotPos, rect) },
+                onExecuteItem = onExecuteItem,
+                onRemoveToRibbon = { onRemoveToRibbon(slotPos) },
+                onSelectEmptySlot = { onSelectEmptySlot(slotPos) },
+                onDragStartInRoot = onDragStartInRoot,
+                onDragMoveInRoot = onDragMoveInRoot,
+                onDropAtRootPosition = { rootPoint -> onDropAtRootPosition(slotPos, rootPoint) }
+            )
+        }
+    }
+}
+
 @Composable
 private fun M3eTopBarIconButton(
     icon: ImageVector,
     contentDescription: String,
     accentColor: Color,
+    m3PrimaryHint: Color = Color.Unspecified,
     interactionSource: MutableInteractionSource,
     scale: Float,
     iconSize: Dp,
     isLit: Boolean,
+    insideCapsule: Boolean = false,
     testTag: String,
     onClick: () -> Unit
 ) {
-    val m3 = remember(accentColor) { resolveM3eCinemaTokens(accentColor) }
+    val m3 = remember(accentColor, m3PrimaryHint) { resolveM3eCinemaTokens(accentColor, m3PrimaryHint) }
+    val visualSize = if (insideCapsule) 38.dp else 42.dp
+    val bgColor = when {
+        isLit -> m3.primaryContainer
+        insideCapsule -> Color.Transparent
+        else -> m3.surfaceContainer
+    }
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(48.dp)
+            .minimumInteractiveComponentSize()
+            .size(visualSize)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(CircleShape)
+            .background(bgColor)
+            .then(
+                if (!insideCapsule && !isLit) {
+                    Modifier.border(1.dp, m3.hudHairline, CircleShape)
+                } else Modifier
+            )
             .clickable(
                 interactionSource = interactionSource,
-                indication = null,
+                indication = ripple(bounded = true, color = Color.White),
                 onClick = onClick
             )
             .testTag(testTag)
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(40.dp)
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                }
-                .clip(RoundedCornerShape(16.dp))
-                .background(if (isLit) m3.primaryContainer else m3.surfaceContainerHigh)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                tint = if (isLit) m3.onPrimaryContainer else m3.onSurface,
-                modifier = Modifier.size(iconSize)
-            )
-        }
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = if (isLit) m3.onPrimaryContainer else m3.onSurface,
+            modifier = Modifier.size(iconSize)
+        )
     }
 }
 
@@ -10798,7 +10904,8 @@ private fun FloatingAbRepeatPill(
         val isPointASet = abPointAMs != null
         val isPointBSet = abPointBMs != null
         val isAbPortrait = !isLandscape
-        val m3Ab = remember(accentColor) { resolveM3eCinemaTokens(accentColor) }
+        val m3Hint = LocalOnyxThemeState.current.m3Primary
+        val m3Ab = remember(accentColor, m3Hint) { resolveM3eCinemaTokens(accentColor, m3Hint) }
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(if (isAbPortrait) 6.dp else 8.dp),
@@ -10807,21 +10914,15 @@ private fun FloatingAbRepeatPill(
                 .clip(CircleShape)
                 .background(
                     when {
-                        isM3e -> m3Ab.surfaceContainerHigh
+                        isM3e -> m3Ab.surfaceContainer
                         isAbPortrait -> Color(0xFF0E0E0E).copy(alpha = 0.88f)
                         else -> Color.Black.copy(alpha = 0.72f)
                     }
                 )
-                .then(
-                    if (isM3e) {
-                        Modifier
-                    } else {
-                        Modifier.border(
-                            1.dp,
-                            Color.White.copy(alpha = if (isAbPortrait) 0.14f else 0.16f),
-                            CircleShape
-                        )
-                    }
+                .border(
+                    width = 1.dp,
+                    color = if (isM3e) m3Ab.hudHairline else Color.White.copy(alpha = if (isAbPortrait) 0.14f else 0.16f),
+                    shape = CircleShape
                 )
                 .padding(
                     horizontal = if (isAbPortrait) 10.dp else 12.dp,

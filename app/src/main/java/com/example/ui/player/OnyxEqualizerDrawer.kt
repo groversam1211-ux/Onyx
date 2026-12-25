@@ -154,20 +154,20 @@ fun OnyxEqualizerDrawer(
             val eqTheme = LocalOnyxThemeState.current
             val isM3eEq = eqTheme.isMaterialExpressive ||
                 eqTheme.playerControlsTheme == com.example.model.PlayerControlsTheme.MATERIAL_EXPRESSIVE
-            val m3Eq = remember(eqTheme.cinemaSafeAccent, isM3eEq) {
-                if (isM3eEq) resolveM3eCinemaTokens(eqTheme.cinemaSafeAccent) else null
+            val m3Eq = remember(eqTheme.cinemaSafeAccent, eqTheme.m3Primary, isM3eEq) {
+                if (isM3eEq) resolveM3eCinemaTokens(eqTheme.cinemaSafeAccent, eqTheme.m3Primary) else null
             }
             visiblePresets.forEach { preset ->
                 val isSelected = activePreset == preset
                 val pillFill = when {
-                    m3Eq != null && isSelected -> m3Eq.secondaryContainer
+                    m3Eq != null && isSelected -> m3Eq.primaryContainer
                     m3Eq != null -> m3Eq.surfaceContainerHigh
                     isSelected -> Color.White
                     else -> Color.White.copy(alpha = 0.08f)
                 }
                 val pillBorder = if (isSelected) Color.White else Color.White.copy(alpha = 0.25f)
                 val pillTextColor = when {
-                    m3Eq != null && isSelected -> m3Eq.onSecondaryContainer
+                    m3Eq != null && isSelected -> m3Eq.onPrimaryContainer
                     m3Eq != null -> m3Eq.onSurfaceVariant
                     isSelected -> Color(0xFF0A0B0E)
                     else -> Color.White.copy(alpha = 0.90f)

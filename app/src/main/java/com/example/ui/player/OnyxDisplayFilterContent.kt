@@ -112,8 +112,8 @@ fun OnyxDisplayFilterContent(
                 val displayTheme = LocalOnyxThemeState.current
                 val isM3eDisplay = displayTheme.isMaterialExpressive ||
                     displayTheme.playerControlsTheme == com.example.model.PlayerControlsTheme.MATERIAL_EXPRESSIVE
-                val m3Display = remember(displayTheme.cinemaSafeAccent, isM3eDisplay) {
-                    if (isM3eDisplay) resolveM3eCinemaTokens(displayTheme.cinemaSafeAccent) else null
+                val m3Display = remember(displayTheme.cinemaSafeAccent, displayTheme.m3Primary, isM3eDisplay) {
+                    if (isM3eDisplay) resolveM3eCinemaTokens(displayTheme.cinemaSafeAccent, displayTheme.m3Primary) else null
                 }
                 // Press-and-hold "Compare" preview button (temporarily bypasses color grading to Original)
                 Box(
@@ -228,8 +228,8 @@ fun OnyxDisplayFilterContent(
                 val presetTheme = LocalOnyxThemeState.current
                 val isM3ePreset = presetTheme.isMaterialExpressive ||
                     presetTheme.playerControlsTheme == com.example.model.PlayerControlsTheme.MATERIAL_EXPRESSIVE
-                val m3Preset = remember(presetTheme.cinemaSafeAccent, isM3ePreset) {
-                    if (isM3ePreset) resolveM3eCinemaTokens(presetTheme.cinemaSafeAccent) else null
+                val m3Preset = remember(presetTheme.cinemaSafeAccent, presetTheme.m3Primary, isM3ePreset) {
+                    if (isM3ePreset) resolveM3eCinemaTokens(presetTheme.cinemaSafeAccent, presetTheme.m3Primary) else null
                 }
                 VideoPicturePreset.entries.forEach { preset ->
                     val isSelected = !isComparingOriginal && settings.picturePreset == preset
@@ -241,7 +241,7 @@ fun OnyxDisplayFilterContent(
                             .clip(if (isM3ePreset) RoundedCornerShape(if (activePill) 16.dp else 10.dp) else CircleShape)
                             .background(
                                 when {
-                                    m3Preset != null && activePill -> m3Preset.secondaryContainer
+                                    m3Preset != null && activePill -> m3Preset.primaryContainer
                                     m3Preset != null -> m3Preset.surfaceContainerHigh
                                     activePill -> Color.White
                                     else -> Color.White.copy(alpha = 0.08f)
@@ -268,7 +268,7 @@ fun OnyxDisplayFilterContent(
                             fontWeight = if (activePill) FontWeight.Bold else FontWeight.Medium,
                             fontSize = 11.5.sp,
                             color = when {
-                                m3Preset != null && activePill -> m3Preset.onSecondaryContainer
+                                m3Preset != null && activePill -> m3Preset.onPrimaryContainer
                                 m3Preset != null -> m3Preset.onSurfaceVariant
                                 activePill -> Color(0xFF0A0B0E)
                                 else -> Color.White.copy(alpha = 0.90f)

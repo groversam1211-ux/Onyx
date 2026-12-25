@@ -61,6 +61,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import com.example.model.PlayerControlsTheme
+import com.example.ui.theme.LocalOnyxThemeState
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -114,6 +116,12 @@ fun PortraitPlayerBottomSheet(
 ) {
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
+    val onyxTheme = LocalOnyxThemeState.current
+    val isM3eSheet = onyxTheme.isMaterialExpressive ||
+        onyxTheme.playerControlsTheme == PlayerControlsTheme.MATERIAL_EXPRESSIVE
+    val m3Sheet = remember(onyxTheme.cinemaSafeAccent, onyxTheme.m3Primary, isM3eSheet) {
+        if (isM3eSheet) resolveM3eCinemaTokens(onyxTheme.cinemaSafeAccent, onyxTheme.m3Primary) else null
+    }
     val onDismissState by rememberUpdatedState(onDismiss)
     val sensitivityState by rememberUpdatedState(menuDismissSensitivity.coerceIn(0.5f, 2.0f))
 
@@ -284,7 +292,7 @@ fun PortraitPlayerBottomSheet(
                     }
                     .nestedScroll(nestedScrollConnection)
                     .clip(PortraitSheetTopShape)
-                    .background(PortraitSheetBackgroundColor)
+                    .background(m3Sheet?.surfaceContainerLow ?: PortraitSheetBackgroundColor)
                     .drawWithContent {
                         drawContent()
                         // Crisp 1dp top curved border (top-left arc -> top edge -> top-right arc)
@@ -315,7 +323,7 @@ fun PortraitPlayerBottomSheet(
                         }
                         drawPath(
                             path = topBorderPath,
-                            color = PortraitSheetTopBorderColor,
+                            color = m3Sheet?.hudHairline ?: PortraitSheetTopBorderColor,
                             style = Stroke(width = strokePx)
                         )
                     }

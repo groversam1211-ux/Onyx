@@ -176,6 +176,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -1205,8 +1206,8 @@ private fun m3eSettingsCardSurface(onyxTheme: OnyxThemeState): Color = when {
 }
 
 private fun m3eSettingsUnselectedChipBg(onyxTheme: OnyxThemeState): Color = when {
-    onyxTheme.isLightTheme -> onyxTheme.m3SurfaceContainer
-    else -> onyxTheme.m3SurfaceContainerHigh
+    onyxTheme.isLightTheme -> onyxTheme.m3SurfaceContainerHigh
+    else -> onyxTheme.m3SurfaceContainerHighest
 }
 
 private fun resolveM3CategoryBadgeColors(
@@ -1542,7 +1543,7 @@ internal fun UiAndThemesSettingsSubScreen(
                                 .clip(modeChipShape)
                                 .background(
                                     when {
-                                        isM3e && selected -> onyxTheme.m3Primary
+                                        isM3e && selected -> onyxTheme.m3SecondaryContainer
                                         isM3e -> Color.Transparent
                                         selected -> OnyxActivePill
                                         else -> Color.Transparent
@@ -1583,12 +1584,7 @@ internal fun UiAndThemesSettingsSubScreen(
                                     fontFamily = SpaceGroteskFontFamily,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                     fontSize = 13.sp,
-                                    color = when {
-                                        isM3e && selected -> onyxTheme.m3OnPrimary
-                                        isM3e -> onyxTheme.m3OnSurfaceVariant
-                                        selected -> TextPrimary
-                                        else -> TextSecondary
-                                    },
+                                    color = if (selected) TextPrimary else TextSecondary,
                                     maxLines = 1,
                                     softWrap = false,
                                     overflow = TextOverflow.Ellipsis
@@ -1771,7 +1767,7 @@ internal fun UiAndThemesSettingsSubScreen(
                                 .clip(chipShape)
                                 .background(
                                     when {
-                                        isM3e && selected -> onyxTheme.m3Primary
+                                        isM3e && selected -> onyxTheme.m3SecondaryContainer
                                         isM3e -> m3eSettingsUnselectedChipBg(onyxTheme)
                                         selected -> OnyxActivePill
                                         else -> NocturneCardElevated
@@ -1800,7 +1796,7 @@ internal fun UiAndThemesSettingsSubScreen(
                                     fontSize = 12.sp,
                                     lineHeight = 15.sp,
                                     color = when {
-                                        isM3e && selected -> onyxTheme.m3OnPrimary
+                                        isM3e && selected -> onyxTheme.m3OnSecondaryContainer
                                         isM3e -> onyxTheme.m3OnSurfaceVariant
                                         selected -> TextPrimary
                                         else -> TextSecondary
@@ -1817,7 +1813,7 @@ internal fun UiAndThemesSettingsSubScreen(
                                     fontSize = 10.5.sp,
                                     lineHeight = 13.sp,
                                     color = when {
-                                        isM3e && selected -> onyxTheme.m3OnPrimary.copy(alpha = 0.85f)
+                                        isM3e && selected -> onyxTheme.m3OnSecondaryContainer.copy(alpha = 0.85f)
                                         isM3e -> onyxTheme.m3OnSurfaceVariant.copy(alpha = 0.78f)
                                         selected -> accentColor
                                         else -> TextSecondary.copy(alpha = 0.85f)
@@ -1858,7 +1854,7 @@ internal fun UiAndThemesSettingsSubScreen(
                                 .clip(chipShape)
                                 .background(
                                     when {
-                                        isM3e && selected -> onyxTheme.m3Primary
+                                        isM3e && selected -> onyxTheme.m3SecondaryContainer
                                         isM3e -> m3eSettingsUnselectedChipBg(onyxTheme)
                                         selected -> OnyxActivePill
                                         else -> NocturneCardElevated
@@ -1882,7 +1878,7 @@ internal fun UiAndThemesSettingsSubScreen(
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 12.sp,
                                 color = when {
-                                    isM3e && selected -> onyxTheme.m3OnPrimary
+                                    isM3e && selected -> onyxTheme.m3OnSecondaryContainer
                                     isM3e -> onyxTheme.m3OnSurfaceVariant
                                     selected -> TextPrimary
                                     else -> TextSecondary
@@ -2148,7 +2144,7 @@ internal fun PerformanceEffectsSettingsSubScreen(
                                 .clip(presetShape)
                                 .background(
                                     when {
-                                        isM3e && selected -> onyxTheme.m3Primary
+                                        isM3e && selected -> onyxTheme.m3SecondaryContainer
                                         isM3e -> Color.Transparent
                                         selected -> OnyxActivePill
                                         else -> Color.Transparent
@@ -2172,7 +2168,7 @@ internal fun PerformanceEffectsSettingsSubScreen(
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 13.sp,
                                 color = when {
-                                    isM3e && selected -> onyxTheme.m3OnPrimary
+                                    isM3e && selected -> onyxTheme.m3OnSecondaryContainer
                                     isM3e -> onyxTheme.m3OnSurfaceVariant
                                     selected -> TextPrimary
                                     else -> TextSecondary
@@ -2653,8 +2649,8 @@ private fun PlayerControlsThemePreviewCard(
                     shape = RoundedCornerShape(10.dp)
                 )
         ) {
-            val m3Preview = remember(previewAccent) {
-                com.example.ui.player.resolveM3eCinemaTokens(previewAccent)
+            val m3Preview = remember(previewAccent, onyxTheme.m3Primary) {
+                com.example.ui.player.resolveM3eCinemaTokens(previewAccent, onyxTheme.m3Primary)
             }
             Canvas(
                 modifier = Modifier
@@ -2886,33 +2882,61 @@ private fun PlayerControlsThemePreviewCard(
                             )
                         }
                         PlayerControlsTheme.MATERIAL_EXPRESSIVE -> {
-                            // Light preview: tonal squircle Prev/Next + bold rounded-squircle hero Play + tonal vertical meter
-                            drawRoundRect(
-                                color = Color(0xFFDEE2EC),
-                                topLeft = Offset(cx - 31.dp.toPx(), cy - 7.5.dp.toPx()),
-                                size = Size(15.dp.toPx(), 15.dp.toPx()),
-                                cornerRadius = CornerRadius(5.5.dp.toPx())
-                            )
-                            drawRoundRect(
-                                color = m3Preview.primary.copy(alpha = 0.24f),
-                                topLeft = Offset(cx - 11.5.dp.toPx(), cy - 11.5.dp.toPx()),
-                                size = Size(23.dp.toPx(), 23.dp.toPx()),
-                                cornerRadius = CornerRadius(8.dp.toPx())
-                            )
+                            // Connected cinema-charcoal M3E group preview + floating pill meter
+                            val outerR = CornerRadius(7.5.dp.toPx())
+                            val innerR = CornerRadius(2.8.dp.toPx())
+                            val sideW = 14.5.dp.toPx()
+                            val sideH = 15.dp.toPx()
+                            val heroW = 19.dp.toPx()
+                            val heroH = 19.dp.toPx()
+                            val gap = 2.dp.toPx()
+                            val prevPath = Path().apply {
+                                addRoundRect(
+                                    RoundRect(
+                                        left = cx - heroW / 2f - gap - sideW,
+                                        top = cy - sideH / 2f,
+                                        right = cx - heroW / 2f - gap,
+                                        bottom = cy + sideH / 2f,
+                                        topLeftCornerRadius = outerR,
+                                        bottomLeftCornerRadius = outerR,
+                                        topRightCornerRadius = innerR,
+                                        bottomRightCornerRadius = innerR
+                                    )
+                                )
+                            }
+                            val nextPath = Path().apply {
+                                addRoundRect(
+                                    RoundRect(
+                                        left = cx + heroW / 2f + gap,
+                                        top = cy - sideH / 2f,
+                                        right = cx + heroW / 2f + gap + sideW,
+                                        bottom = cy + sideH / 2f,
+                                        topLeftCornerRadius = innerR,
+                                        bottomLeftCornerRadius = innerR,
+                                        topRightCornerRadius = outerR,
+                                        bottomRightCornerRadius = outerR
+                                    )
+                                )
+                            }
+                            drawPath(prevPath, color = m3Preview.surfaceContainer)
+                            drawPath(prevPath, color = m3Preview.hudHairline, style = Stroke(width = 0.7.dp.toPx()))
                             drawRoundRect(
                                 color = m3Preview.primary,
-                                topLeft = Offset(cx - 3.5.dp.toPx(), cy - 3.5.dp.toPx()),
-                                size = Size(7.dp.toPx(), 7.dp.toPx()),
-                                cornerRadius = CornerRadius(2.5.dp.toPx())
-                            )
-                            drawRoundRect(
-                                color = Color(0xFFDEE2EC),
-                                topLeft = Offset(cx + 16.dp.toPx(), cy - 7.5.dp.toPx()),
-                                size = Size(15.dp.toPx(), 15.dp.toPx()),
+                                topLeft = Offset(cx - heroW / 2f, cy - heroH / 2f),
+                                size = Size(heroW, heroH),
                                 cornerRadius = CornerRadius(5.5.dp.toPx())
                             )
                             drawRoundRect(
-                                color = Color(0xFFDEE2EC),
+                                color = m3Preview.onPrimary,
+                                topLeft = Offset(cx - 2.8.dp.toPx(), cy - 2.8.dp.toPx()),
+                                size = Size(5.6.dp.toPx(), 5.6.dp.toPx()),
+                                cornerRadius = CornerRadius(1.5.dp.toPx())
+                            )
+                            drawPath(nextPath, color = m3Preview.surfaceContainer)
+                            drawPath(nextPath, color = m3Preview.hudHairline, style = Stroke(width = 0.7.dp.toPx()))
+                            // Vertical cinema-charcoal pill meter
+                            drawRoundRect(
+                                color = m3Preview.surfaceContainer,
                                 topLeft = Offset(meterX - 5.dp.toPx(), cy - 11.5.dp.toPx()),
                                 size = Size(10.dp.toPx(), 23.dp.toPx()),
                                 cornerRadius = CornerRadius(5.dp.toPx())
@@ -3143,36 +3167,70 @@ private fun PlayerControlsThemePreviewCard(
                             )
                         }
                         PlayerControlsTheme.MATERIAL_EXPRESSIVE -> {
-                            // Cinema dark preview: tonal squircle Prev/Next + bold rounded-squircle primaryContainer hero + tonal meter pill
+                            // Flagship cinema-charcoal connected M3E transport + hairline pill meter
+                            val outerR = CornerRadius(7.5.dp.toPx())
+                            val innerR = CornerRadius(2.8.dp.toPx())
+                            val sideW = 14.5.dp.toPx()
+                            val sideH = 15.dp.toPx()
+                            val heroW = 19.dp.toPx()
+                            val heroH = 19.dp.toPx()
+                            val gap = 2.dp.toPx()
+                            val prevPath = Path().apply {
+                                addRoundRect(
+                                    RoundRect(
+                                        left = cx - heroW / 2f - gap - sideW,
+                                        top = cy - sideH / 2f,
+                                        right = cx - heroW / 2f - gap,
+                                        bottom = cy + sideH / 2f,
+                                        topLeftCornerRadius = outerR,
+                                        bottomLeftCornerRadius = outerR,
+                                        topRightCornerRadius = innerR,
+                                        bottomRightCornerRadius = innerR
+                                    )
+                                )
+                            }
+                            val nextPath = Path().apply {
+                                addRoundRect(
+                                    RoundRect(
+                                        left = cx + heroW / 2f + gap,
+                                        top = cy - sideH / 2f,
+                                        right = cx + heroW / 2f + gap + sideW,
+                                        bottom = cy + sideH / 2f,
+                                        topLeftCornerRadius = innerR,
+                                        bottomLeftCornerRadius = innerR,
+                                        topRightCornerRadius = outerR,
+                                        bottomRightCornerRadius = outerR
+                                    )
+                                )
+                            }
+                            drawPath(prevPath, color = m3Preview.surfaceContainer)
+                            drawPath(prevPath, color = m3Preview.hudHairline, style = Stroke(width = 0.7.dp.toPx()))
                             drawRoundRect(
-                                color = m3Preview.surfaceContainerHigh,
-                                topLeft = Offset(cx - 31.dp.toPx(), cy - 7.5.dp.toPx()),
-                                size = Size(15.dp.toPx(), 15.dp.toPx()),
+                                color = m3Preview.primary,
+                                topLeft = Offset(cx - heroW / 2f, cy - heroH / 2f),
+                                size = Size(heroW, heroH),
                                 cornerRadius = CornerRadius(5.5.dp.toPx())
                             )
                             drawRoundRect(
-                                color = m3Preview.primaryContainer,
-                                topLeft = Offset(cx - 11.5.dp.toPx(), cy - 11.5.dp.toPx()),
-                                size = Size(23.dp.toPx(), 23.dp.toPx()),
-                                cornerRadius = CornerRadius(8.dp.toPx())
+                                color = m3Preview.onPrimary,
+                                topLeft = Offset(cx - 2.8.dp.toPx(), cy - 2.8.dp.toPx()),
+                                size = Size(5.6.dp.toPx(), 5.6.dp.toPx()),
+                                cornerRadius = CornerRadius(1.5.dp.toPx())
                             )
+                            drawPath(nextPath, color = m3Preview.surfaceContainer)
+                            drawPath(nextPath, color = m3Preview.hudHairline, style = Stroke(width = 0.7.dp.toPx()))
                             drawRoundRect(
-                                color = m3Preview.onPrimaryContainer,
-                                topLeft = Offset(cx - 3.5.dp.toPx(), cy - 3.5.dp.toPx()),
-                                size = Size(7.dp.toPx(), 7.dp.toPx()),
-                                cornerRadius = CornerRadius(2.5.dp.toPx())
-                            )
-                            drawRoundRect(
-                                color = m3Preview.surfaceContainerHigh,
-                                topLeft = Offset(cx + 16.dp.toPx(), cy - 7.5.dp.toPx()),
-                                size = Size(15.dp.toPx(), 15.dp.toPx()),
-                                cornerRadius = CornerRadius(5.5.dp.toPx())
-                            )
-                            drawRoundRect(
-                                color = m3Preview.surfaceContainerHigh,
+                                color = m3Preview.surfaceContainer,
                                 topLeft = Offset(meterX - 5.dp.toPx(), cy - 11.5.dp.toPx()),
                                 size = Size(10.dp.toPx(), 23.dp.toPx()),
                                 cornerRadius = CornerRadius(5.dp.toPx())
+                            )
+                            drawRoundRect(
+                                color = m3Preview.hudHairline,
+                                topLeft = Offset(meterX - 5.dp.toPx(), cy - 11.5.dp.toPx()),
+                                size = Size(10.dp.toPx(), 23.dp.toPx()),
+                                cornerRadius = CornerRadius(5.dp.toPx()),
+                                style = Stroke(width = 0.7.dp.toPx())
                             )
                             drawRoundRect(
                                 color = m3Preview.primary,
@@ -3271,8 +3329,8 @@ private fun PlayerSliderThemePreviewCard(
                 )
                 .padding(horizontal = 10.dp)
         ) {
-            val m3SliderPreview = remember(previewAccent) {
-                com.example.ui.player.resolveM3eCinemaTokens(previewAccent)
+            val m3SliderPreview = remember(previewAccent, onyxTheme.m3Primary) {
+                com.example.ui.player.resolveM3eCinemaTokens(previewAccent, onyxTheme.m3Primary)
             }
             val m3WavePreviewPath = remember { Path() }
             Canvas(
@@ -3791,7 +3849,7 @@ private fun ListSettingsSubScreen(
                                         .clip(chipShape)
                                         .background(
                                             when {
-                                                isM3e && selected -> onyxTheme.m3Primary
+                                                isM3e && selected -> onyxTheme.m3SecondaryContainer
                                                 isM3e -> m3eSettingsUnselectedChipBg(onyxTheme)
                                                 isLight -> if (selected) lightSelectedBg else Color(0xFFEBF0F7)
                                                 else -> if (selected) accentColor.copy(alpha = 0.25f) else NocturneCardElevated
@@ -3821,7 +3879,7 @@ private fun ListSettingsSubScreen(
                                         maxLines = 1,
                                         softWrap = false,
                                         color = when {
-                                            isM3e && selected -> onyxTheme.m3OnPrimary
+                                            isM3e && selected -> onyxTheme.m3OnSecondaryContainer
                                             isM3e -> onyxTheme.m3OnSurfaceVariant
                                             isLight -> if (selected) contrastContentColor(lightSelectedBg) else Color(0xFF14171F)
                                             else -> if (selected) accentColor else TextSecondary
@@ -4041,7 +4099,7 @@ private fun PlayerSettingsSubScreen(
                                 .clip(chipShape)
                                 .background(
                                     when {
-                                        isM3e && selected -> onyxTheme.m3Primary
+                                        isM3e && selected -> onyxTheme.m3SecondaryContainer
                                         isM3e -> m3eSettingsUnselectedChipBg(onyxTheme)
                                         isLight -> if (selected) lightSelectedBg else Color(0xFFEBF0F7)
                                         else -> if (selected) accentColor.copy(alpha = 0.25f) else NocturneCardElevated
@@ -4067,7 +4125,7 @@ private fun PlayerSettingsSubScreen(
                                 fontSize = 12.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 color = when {
-                                    isM3e && selected -> onyxTheme.m3OnPrimary
+                                    isM3e && selected -> onyxTheme.m3OnSecondaryContainer
                                     isM3e -> onyxTheme.m3OnSurfaceVariant
                                     isLight -> if (selected) contrastContentColor(lightSelectedBg) else Color(0xFF14171F)
                                     else -> if (selected) accentColor else TextSecondary
@@ -4187,7 +4245,7 @@ private fun PlayerSettingsSubScreen(
                                     .clip(RoundedCornerShape(if (isM3eBarSize) 16.dp else 9.dp))
                                     .background(
                                         when {
-                                            isM3eBarSize && selected -> barSizeOnyxTheme.m3Primary
+                                            isM3eBarSize && selected -> barSizeOnyxTheme.m3SecondaryContainer
                                             selected -> barSizeSelectedBg
                                             else -> Color.Transparent
                                         }
@@ -4203,7 +4261,7 @@ private fun PlayerSettingsSubScreen(
                                     fontSize = 12.sp,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                     color = when {
-                                        isM3eBarSize && selected -> barSizeOnyxTheme.m3OnPrimary
+                                        isM3eBarSize && selected -> barSizeOnyxTheme.m3OnSecondaryContainer
                                         isM3eBarSize -> barSizeOnyxTheme.m3OnSurfaceVariant
                                         selected -> barSizeSelectedFg
                                         else -> TextSecondary
@@ -5263,7 +5321,7 @@ private fun SubtitleSettingsSubScreen(
                                 .clip(CircleShape)
                                 .background(
                                     when {
-                                        isM3eSwatch && selected -> onyxTheme.m3Primary
+                                        isM3eSwatch && selected -> onyxTheme.m3SecondaryContainer
                                         isM3eSwatch -> m3eSettingsUnselectedChipBg(onyxTheme)
                                         selected -> OnyxActivePill
                                         else -> NocturneCardElevated
@@ -5294,7 +5352,7 @@ private fun SubtitleSettingsSubScreen(
                                 fontSize = 12.sp,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                                 color = when {
-                                    isM3eSwatch && selected -> onyxTheme.m3OnPrimary
+                                    isM3eSwatch && selected -> onyxTheme.m3OnSecondaryContainer
                                     isM3eSwatch -> onyxTheme.m3OnSurfaceVariant
                                     selected -> TextPrimary
                                     else -> TextSecondary
@@ -6361,7 +6419,7 @@ private fun VisualStylingSettingsSubScreen(
                                 .clip(CircleShape)
                                 .background(
                                     when {
-                                        isM3eAccent && selected -> onyxTheme.m3Primary
+                                        isM3eAccent && selected -> onyxTheme.m3SecondaryContainer
                                         isM3eAccent -> m3eSettingsUnselectedChipBg(onyxTheme)
                                         selected -> OnyxActivePill
                                         else -> NocturneCardElevated
@@ -6403,7 +6461,7 @@ private fun VisualStylingSettingsSubScreen(
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 12.sp,
                                 color = when {
-                                    isM3eAccent && selected -> onyxTheme.m3OnPrimary
+                                    isM3eAccent && selected -> onyxTheme.m3OnSecondaryContainer
                                     isM3eAccent -> onyxTheme.m3OnSurfaceVariant
                                     else -> TextPrimary
                                 }
@@ -6456,7 +6514,7 @@ private fun VisualStylingSettingsSubScreen(
                                 .clip(chipShape)
                                 .background(
                                     when {
-                                        isM3e && selected -> onyxTheme.m3Primary
+                                        isM3e && selected -> onyxTheme.m3SecondaryContainer
                                         isM3e -> m3eSettingsUnselectedChipBg(onyxTheme)
                                         selected -> OnyxActivePill
                                         else -> NocturneCardElevated
@@ -6483,7 +6541,7 @@ private fun VisualStylingSettingsSubScreen(
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 12.sp,
                                 color = when {
-                                    isM3e && selected -> onyxTheme.m3OnPrimary
+                                    isM3e && selected -> onyxTheme.m3OnSecondaryContainer
                                     isM3e -> onyxTheme.m3OnSurfaceVariant
                                     selected -> TextPrimary
                                     else -> TextSecondary
@@ -10890,7 +10948,7 @@ fun OnyxSettingsSearchOverlay(
                                 modifier = Modifier
                                     .clip(CircleShape)
                                     .background(
-                                        if (onyxTheme.isMaterialExpressive) onyxTheme.m3Primary
+                                        if (onyxTheme.isMaterialExpressive) onyxTheme.m3SecondaryContainer
                                         else accentColor.copy(alpha = 0.16f)
                                     )
                                     .then(
@@ -10905,7 +10963,7 @@ fun OnyxSettingsSearchOverlay(
                                     fontFamily = SpaceGroteskFontFamily,
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 12.5.sp,
-                                    color = if (onyxTheme.isMaterialExpressive) onyxTheme.m3OnPrimary else accentColor
+                                    color = if (onyxTheme.isMaterialExpressive) onyxTheme.m3OnSecondaryContainer else accentColor
                                 )
                             }
                         }

@@ -1525,14 +1525,16 @@ private fun ThemedCenterPlayPauseOverlay(
         }
 
         PlayerControlsTheme.MATERIAL_EXPRESSIVE -> {
-            // 9. Material Expressive: Solid cinema-safe dark tonal squircle with primaryContainer core
-            val m3 = remember(accentColor) { resolveM3eCinemaTokens(accentColor) }
+            // 9. Material Expressive: Cinema-charcoal squircle with hairline & Tone 30-34 primaryContainer core
+            val m3Hint = LocalOnyxThemeState.current.m3Primary
+            val m3 = remember(accentColor, m3Hint) { resolveM3eCinemaTokens(accentColor, m3Hint) }
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(82.dp)
                     .clip(RoundedCornerShape(26.dp))
-                    .background(m3.surfaceContainerHigh)
+                    .background(m3.surfaceContainer)
+                    .border(1.dp, m3.hudHairline, RoundedCornerShape(26.dp))
                     .testTag("center_play_pause_feedback_circle")
             ) {
                 Box(
@@ -1555,7 +1557,7 @@ private fun ThemedCenterPlayPauseOverlay(
 }
 
 internal data class M3eCinemaTokens(
-    val surfaceContainerLow: Color = Color(0xF512151C),
+    val surfaceContainerLow: Color = Color(0xF5141519),
     val surfaceContainer: Color,
     val surfaceContainerHigh: Color,
     val surfaceContainerHighest: Color,
@@ -1567,54 +1569,120 @@ internal data class M3eCinemaTokens(
     val onSecondaryContainer: Color,
     val onSurface: Color,
     val onSurfaceVariant: Color,
-    val outlineVariant: Color
+    val outlineVariant: Color,
+    val hudHairline: Color = Color.White.copy(alpha = 0.08f),
+    val closeButtonBg: Color = Color(0xFF23262E)
 )
 
-internal fun resolveM3eCinemaTokens(accentColor: Color): M3eCinemaTokens {
-    // Cinema-safe dark Material 3 Expressive tonal palette regardless of Light/Dark/AMOLED app mode.
-    val isNeutralAccent = kotlin.math.abs(accentColor.red - accentColor.green) +
-        kotlin.math.abs(accentColor.green - accentColor.blue) < 0.08f
-    val primary = if (isNeutralAccent) {
-        Color(0xFFA9C3FF)
-    } else {
-        androidx.compose.ui.graphics.lerp(accentColor, Color.White, 0.22f)
+private fun m3eCinemaNormalizeHue(hueDeg: Float): Float {
+    val m = hueDeg % 360f
+    return if (m < 0f) m + 360f else m
+}
+
+private fun m3eCinemaSaturation(color: Color): Float {
+    val r = color.red.coerceIn(0f, 1f)
+    val g = color.green.coerceIn(0f, 1f)
+    val b = color.blue.coerceIn(0f, 1f)
+    val maxC = maxOf(r, g, b)
+    val minC = minOf(r, g, b)
+    val delta = maxC - minC
+    if (delta < 0.0001f) return 0f
+    val l = (maxC + minC) * 0.5f
+    val denom = (1f - kotlin.math.abs(2f * l - 1f)).coerceAtLeast(0.0001f)
+    return (delta / denom).coerceIn(0f, 1f)
+}
+
+private fun m3eCinemaExtractHue(color: Color, fallbackHue: Float = 218f): Float {
+    val r = color.red.coerceIn(0f, 1f)
+    val g = color.green.coerceIn(0f, 1f)
+    val b = color.blue.coerceIn(0f, 1f)
+    val maxC = maxOf(r, g, b)
+    val minC = minOf(r, g, b)
+    val delta = maxC - minC
+    if (delta < 0.01f) return fallbackHue
+    val raw = when (maxC) {
+        r -> 60f * (((g - b) / delta) % 6f)
+        g -> 60f * (((b - r) / delta) + 2f)
+        else -> 60f * (((r - g) / delta) + 4f)
     }
-    val onPrimary = if (
-        (0.299f * primary.red + 0.587f * primary.green + 0.114f * primary.blue) > 0.55f
-    ) {
-        Color(0xFF0A1633)
-    } else {
-        Color.White
+    return m3eCinemaNormalizeHue(raw)
+}
+
+private fun m3eCinemaColorFromHsl(hueDeg: Float, saturation: Float, lightness: Float): Color {
+    val h = m3eCinemaNormalizeHue(hueDeg)
+    val s = saturation.coerceIn(0f, 1f)
+    val l = lightness.coerceIn(0f, 1f)
+    val c = (1f - kotlin.math.abs(2f * l - 1f)) * s
+    val x = c * (1f - kotlin.math.abs((h / 60f) % 2f - 1f))
+    val m = l - c / 2f
+    val (r1, g1, b1) = when {
+        h < 60f -> Triple(c, x, 0f)
+        h < 120f -> Triple(x, c, 0f)
+        h < 180f -> Triple(0f, c, x)
+        h < 240f -> Triple(0f, x, c)
+        h < 300f -> Triple(x, 0f, c)
+        else -> Triple(c, 0f, x)
     }
-    val primaryContainer = if (isNeutralAccent) {
-        Color(0xFF28489C)
-    } else {
-        androidx.compose.ui.graphics.lerp(accentColor, Color(0xFF0E121A), 0.42f)
+    return Color(
+        red = (r1 + m).coerceIn(0f, 1f),
+        green = (g1 + m).coerceIn(0f, 1f),
+        blue = (b1 + m).coerceIn(0f, 1f),
+        alpha = 1f
+    )
+}
+
+internal fun resolveM3eCinemaTokens(
+    accentColor: Color,
+    m3PrimaryHint: Color = Color.Unspecified
+): M3eCinemaTokens {
+    // Deep near-neutral Cinema-Charcoal M3E HUD Palette (zero muddy dark navy over video).
+    val accentIsChromatic = m3eCinemaSaturation(accentColor) >= 0.08f
+    val hintIsChromatic = m3PrimaryHint != Color.Unspecified && m3eCinemaSaturation(m3PrimaryHint) >= 0.08f
+    val seedHue = when {
+        accentIsChromatic -> m3eCinemaExtractHue(accentColor, fallbackHue = 218f)
+        hintIsChromatic -> m3eCinemaExtractHue(m3PrimaryHint, fallbackHue = 218f)
+        else -> 218f
     }
-    val onPrimaryContainer = if (isNeutralAccent) {
-        Color(0xFFDCE5FF)
-    } else {
-        androidx.compose.ui.graphics.lerp(accentColor, Color.White, 0.84f)
-    }
-    val secondaryContainer = if (isNeutralAccent) {
-        Color(0xFF2F3D5E)
-    } else {
-        androidx.compose.ui.graphics.lerp(accentColor, Color(0xFF1A202E), 0.62f)
-    }
+    val hueTintSource = m3eCinemaColorFromHsl(seedHue, 0.55f, 0.50f)
+
+    // Near-neutral obsidian charcoal bases blended with at most 3%-4% accent hue
+    val drawerSurface = androidx.compose.ui.graphics.lerp(Color(0xFF141519), hueTintSource, 0.03f)
+        .copy(alpha = 0.96f)
+    val hudSurface = androidx.compose.ui.graphics.lerp(Color(0xFF17181C), hueTintSource, 0.04f)
+        .copy(alpha = 0.92f)
+    val tileSurface = androidx.compose.ui.graphics.lerp(Color(0xFF202228), hueTintSource, 0.04f)
+        .copy(alpha = 0.96f)
+    val tileSurfaceElevated = androidx.compose.ui.graphics.lerp(Color(0xFF272A32), hueTintSource, 0.04f)
+        .copy(alpha = 0.98f)
+    val closeButtonSurface = androidx.compose.ui.graphics.lerp(Color(0xFF23262E), hueTintSource, 0.03f)
+        .copy(alpha = 1f)
+
+    // Vibrant Tone 80-84 hero accent + high-contrast Tone 12-16 icon ink
+    val primary = m3eCinemaColorFromHsl(seedHue, 0.62f, 0.81f)
+    val onPrimary = m3eCinemaColorFromHsl(seedHue, 0.62f, 0.14f)
+
+    // Distinct luminous Tone 30-34 active container + bright Tone 92 ink
+    val primaryContainer = m3eCinemaColorFromHsl(seedHue, 0.48f, 0.31f)
+    val onPrimaryContainer = m3eCinemaColorFromHsl(seedHue, 0.44f, 0.92f)
+    val secondaryContainer = m3eCinemaColorFromHsl(seedHue, 0.38f, 0.32f)
+    val onSecondaryContainer = m3eCinemaColorFromHsl(seedHue, 0.38f, 0.92f)
+
     return M3eCinemaTokens(
-        surfaceContainerLow = Color(0xF512151C),
-        surfaceContainer = Color(0xF2181C24),
-        surfaceContainerHigh = Color(0xF5222733),
-        surfaceContainerHighest = Color(0xF82C3240),
+        surfaceContainerLow = drawerSurface,
+        surfaceContainer = hudSurface,
+        surfaceContainerHigh = tileSurface,
+        surfaceContainerHighest = tileSurfaceElevated,
         primary = primary,
         onPrimary = onPrimary,
         primaryContainer = primaryContainer,
         onPrimaryContainer = onPrimaryContainer,
         secondaryContainer = secondaryContainer,
-        onSecondaryContainer = Color(0xFFE7ECFA),
-        onSurface = Color(0xFFEDF0F7),
-        onSurfaceVariant = Color(0xFFC2C8D8),
-        outlineVariant = Color(0xFF454B5A)
+        onSecondaryContainer = onSecondaryContainer,
+        onSurface = Color(0xFFECEEF2).copy(alpha = 0.92f),
+        onSurfaceVariant = Color(0xFFB8BCC6),
+        outlineVariant = Color(0xFF454A56),
+        hudHairline = Color.White.copy(alpha = 0.08f),
+        closeButtonBg = closeButtonSurface
     )
 }
 
@@ -2300,13 +2368,15 @@ private fun ThemedVerticalGestureMeter(
         }
 
         PlayerControlsTheme.MATERIAL_EXPRESSIVE -> {
-            // 9. Material Expressive: Solid dark tonal rounded capsule with bold filled track pill & icon badge
-            val m3 = remember(accentColor) { resolveM3eCinemaTokens(accentColor) }
+            // 9. Material Expressive: Cinema-charcoal rounded capsule with 1dp hairline & vibrant primary fill
+            val m3Hint = LocalOnyxThemeState.current.m3Primary
+            val m3 = remember(accentColor, m3Hint) { resolveM3eCinemaTokens(accentColor, m3Hint) }
             val meterWidth = 44.dp + widthExtraDp
             val cornerRadius = meterWidth / 2f
+            val meterShape = RoundedCornerShape(cornerRadius)
             val meterFill = when {
                 isOverdrive -> NocturneAmber
-                fillFraction <= 0.001f -> m3.onSurfaceVariant.copy(alpha = 0.55f)
+                fillFraction <= 0.001f -> m3.onSurfaceVariant.copy(alpha = 0.50f)
                 else -> m3.primary
             }
             Column(
@@ -2314,8 +2384,9 @@ private fun ThemedVerticalGestureMeter(
                 modifier = Modifier
                     .width(meterWidth)
                     .height(meterHeightDp)
-                    .clip(RoundedCornerShape(cornerRadius))
-                    .background(m3.surfaceContainerHigh)
+                    .clip(meterShape)
+                    .background(m3.surfaceContainer)
+                    .border(1.dp, m3.hudHairline, meterShape)
                     .padding(vertical = verticalPadDp, horizontal = 4.dp + hPadExtraDp)
             ) {
                 Text(
@@ -2334,7 +2405,7 @@ private fun ThemedVerticalGestureMeter(
                         .weight(1f)
                         .width(10.dp + trackExtraDp)
                         .clip(CircleShape)
-                        .background(m3.outlineVariant.copy(alpha = 0.42f)),
+                        .background(Color.White.copy(alpha = 0.16f)),
                     contentAlignment = Alignment.BottomCenter
                 ) {
                     Box(
@@ -2773,14 +2844,16 @@ private fun ThemedDoubleTapSkipBadge(
         }
 
         PlayerControlsTheme.MATERIAL_EXPRESSIVE -> {
-            // 9. Material Expressive: Solid dark tonal squircle with primaryContainer icon accent
-            val m3 = remember(accentColor) { resolveM3eCinemaTokens(accentColor) }
+            // 9. Material Expressive: Cinema-charcoal squircle with 1dp hairline & vibrant primary icon accent
+            val m3Hint = LocalOnyxThemeState.current.m3Primary
+            val m3 = remember(accentColor, m3Hint) { resolveM3eCinemaTokens(accentColor, m3Hint) }
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(82.dp)
                     .clip(RoundedCornerShape(26.dp))
-                    .background(m3.surfaceContainerHigh)
+                    .background(m3.surfaceContainer)
+                    .border(1.dp, m3.hudHairline, RoundedCornerShape(26.dp))
                     .testTag(badgeTestTag)
             ) {
                 DoubleTapSkipBadgeContent(

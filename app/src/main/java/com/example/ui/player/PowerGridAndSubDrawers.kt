@@ -113,6 +113,7 @@ private data class PowerGridItem(
     val label: String,
     val icon: ImageVector,
     val badgeText: String? = null,
+    val isActive: Boolean = false,
     val onClick: () -> Unit
 )
 
@@ -128,6 +129,11 @@ fun MorePowerGridRightDrawer(
     chapterCount: Int = 0,
     isBackgroundPlay: Boolean = false,
     statsForNerdsEnabled: Boolean = false,
+    isEqActive: Boolean = false,
+    isSleepTimerActive: Boolean = false,
+    isAbRepeatActive: Boolean = false,
+    isAudioBoostActive: Boolean = false,
+    isDisplayFilterActive: Boolean = false,
     onSelectDecoder: (DecoderMode) -> Unit = {},
     onCycleAspectRatio: () -> Unit,
     onOpenPlaybackSpeed: () -> Unit = {},
@@ -154,13 +160,22 @@ fun MorePowerGridRightDrawer(
     onToggleStatsForNerds: (Boolean) -> Unit = {},
     onClose: () -> Unit
 ) {
-    val gridTools = remember(aspectRatioMode, playbackSpeed) {
+    val gridTools = remember(
+        aspectRatioMode,
+        playbackSpeed,
+        isEqActive,
+        isSleepTimerActive,
+        isAbRepeatActive,
+        isAudioBoostActive,
+        isDisplayFilterActive
+    ) {
         listOf(
             PowerGridItem(
                 id = "aspect_ratio",
                 label = "Aspect Ratio",
                 icon = Icons.Default.AspectRatio,
                 badgeText = aspectRatioMode.badge,
+                isActive = aspectRatioMode != AspectRatioMode.FIT,
                 onClick = onCycleAspectRatio
             ),
             PowerGridItem(
@@ -168,12 +183,14 @@ fun MorePowerGridRightDrawer(
                 label = "Speed",
                 icon = Icons.Default.Speed,
                 badgeText = formatSpeedLabel(playbackSpeed),
+                isActive = kotlin.math.abs(playbackSpeed - 1.0f) > 0.01f,
                 onClick = onOpenPlaybackSpeed
             ),
             PowerGridItem(
                 id = "display_settings",
                 label = "Display",
                 icon = Icons.Default.Tune,
+                isActive = isDisplayFilterActive,
                 onClick = onOpenDisplaySettings
             ),
             PowerGridItem(
@@ -204,24 +221,28 @@ fun MorePowerGridRightDrawer(
                 id = "equalizer",
                 label = "Equalizer",
                 icon = Icons.Default.Equalizer,
+                isActive = isEqActive,
                 onClick = onOpenEqualizer
             ),
             PowerGridItem(
                 id = "sleep_timer",
                 label = "Sleep Timer",
                 icon = Icons.Default.Timer,
+                isActive = isSleepTimerActive,
                 onClick = onOpenSleepTimer
             ),
             PowerGridItem(
                 id = "ab_repeat",
                 label = "Loop / A-B",
                 icon = Icons.Default.Refresh,
+                isActive = isAbRepeatActive,
                 onClick = onToggleAbRepeat
             ),
             PowerGridItem(
                 id = "audio_boost",
                 label = "Audio Boost",
                 icon = AudioBoostIcon,
+                isActive = isAudioBoostActive,
                 onClick = onOpenAudioBoost
             ),
             PowerGridItem(
@@ -286,19 +307,19 @@ fun MorePowerGridRightDrawer(
         ) {
             item(key = "tools_top_grid") {
                 val isPortraitBottomSheet = LocalIsPortraitPlayerBottomSheet.current
-                if (isPortraitBottomSheet) {
-                    // Portrait bottom sheet: full-width 4-column equal-weight shortcut grid
+                val m3GridTheme = LocalOnyxThemeState.current
+                val isM3eGrid = m3GridTheme.isMaterialExpressive ||
+                    m3GridTheme.playerControlsTheme == com.example.model.PlayerControlsTheme.MATERIAL_EXPRESSIVE
+                val m3Grid = remember(m3GridTheme.cinemaSafeAccent, m3GridTheme.m3Primary, isM3eGrid) {
+                    if (isM3eGrid) resolveM3eCinemaTokens(m3GridTheme.cinemaSafeAccent, m3GridTheme.m3Primary) else null
+                }
+                if (isPortraitBottomSheet || isM3eGrid) {
+                    // Full-width 4-column equal-weight shortcut grid (prevents ellipsis on long tool names)
                     val rows = remember(gridTools) { gridTools.chunked(4) }
                     Column(
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (isPortraitBottomSheet) 10.dp else 12.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        val m3GridTheme = LocalOnyxThemeState.current
-                        val isM3eGrid = m3GridTheme.isMaterialExpressive ||
-                            m3GridTheme.playerControlsTheme == com.example.model.PlayerControlsTheme.MATERIAL_EXPRESSIVE
-                        val m3Grid = remember(m3GridTheme.cinemaSafeAccent, isM3eGrid) {
-                            if (isM3eGrid) resolveM3eCinemaTokens(m3GridTheme.cinemaSafeAccent) else null
-                        }
                         rows.forEach { rowTools ->
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -317,7 +338,7 @@ fun MorePowerGridRightDrawer(
                                     ) {
                                         Box(
                                             contentAlignment = Alignment.Center,
-                                            modifier = Modifier.size(48.dp)
+                                            modifier = Modifier.size(50.dp)
                                         ) {
                                             Box(
                                                 contentAlignment = Alignment.Center,
@@ -326,7 +347,10 @@ fun MorePowerGridRightDrawer(
                                                     .clip(if (isM3eGrid) RoundedCornerShape(18.dp) else CircleShape)
                                                     .then(
                                                         if (m3Grid != null) {
-                                                            Modifier.background(m3Grid.surfaceContainerHigh)
+                                                            Modifier.background(
+                                                                if (tool.isActive) m3Grid.primaryContainer
+                                                                else m3Grid.surfaceContainerHigh
+                                                            )
                                                         } else {
                                                             Modifier.border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
                                                         }
@@ -335,25 +359,40 @@ fun MorePowerGridRightDrawer(
                                                 Icon(
                                                     imageVector = tool.icon,
                                                     contentDescription = tool.label,
-                                                    tint = m3Grid?.onSurface ?: Color.White,
+                                                    tint = when {
+                                                        m3Grid != null && tool.isActive -> m3Grid.onPrimaryContainer
+                                                        m3Grid != null -> m3Grid.onSurface
+                                                        else -> Color.White
+                                                    },
                                                     modifier = Modifier.size(20.dp)
                                                 )
                                             }
 
                                             if (tool.badgeText != null) {
+                                                val badgeShape = if (isM3eGrid) RoundedCornerShape(50) else RoundedCornerShape(6.dp)
                                                 Box(
                                                     modifier = Modifier
                                                         .align(Alignment.TopEnd)
-                                                        .clip(RoundedCornerShape(6.dp))
-                                                        .background(m3Grid?.primaryContainer ?: Color.White)
-                                                        .padding(horizontal = 4.dp, vertical = 1.dp)
+                                                        .then(
+                                                            if (m3Grid != null) {
+                                                                Modifier.border(2.dp, m3Grid.surfaceContainerLow, badgeShape)
+                                                            } else Modifier
+                                                        )
+                                                        .clip(badgeShape)
+                                                        .background(m3Grid?.primary ?: Color.White)
+                                                        .padding(
+                                                            horizontal = if (isM3eGrid) 5.dp else 4.dp,
+                                                            vertical = if (isM3eGrid) 1.5.dp else 1.dp
+                                                        )
                                                 ) {
                                                     Text(
                                                         text = tool.badgeText,
                                                         fontFamily = JetBrainsMonoFontFamily,
                                                         fontWeight = FontWeight.Bold,
-                                                        fontSize = 7.sp,
-                                                        color = m3Grid?.onPrimaryContainer ?: Color.Black
+                                                        fontSize = if (isM3eGrid) 7.5.sp else 7.sp,
+                                                        color = m3Grid?.onPrimary ?: Color.Black,
+                                                        maxLines = 1,
+                                                        softWrap = false
                                                     )
                                                 }
                                             }
@@ -362,13 +401,14 @@ fun MorePowerGridRightDrawer(
                                         Spacer(modifier = Modifier.height(5.dp))
                                         Text(
                                             text = tool.label,
-                                            fontSize = 11.sp,
-                                            lineHeight = 13.sp,
+                                            fontSize = if (isM3eGrid) 11.5.sp else 11.sp,
+                                            lineHeight = if (isM3eGrid) 14.sp else 13.sp,
                                             fontWeight = FontWeight.Medium,
                                             color = m3Grid?.onSurface ?: Color.White,
                                             textAlign = TextAlign.Center,
                                             maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis
+                                            softWrap = true,
+                                            overflow = if (isM3eGrid) TextOverflow.Visible else TextOverflow.Ellipsis
                                         )
                                     }
                                 }
@@ -379,13 +419,7 @@ fun MorePowerGridRightDrawer(
                         }
                     }
                 } else {
-                    val m3GridTheme = LocalOnyxThemeState.current
-                    val isM3eGrid = m3GridTheme.isMaterialExpressive ||
-                        m3GridTheme.playerControlsTheme == com.example.model.PlayerControlsTheme.MATERIAL_EXPRESSIVE
-                    val m3Grid = remember(m3GridTheme.cinemaSafeAccent, isM3eGrid) {
-                        if (isM3eGrid) resolveM3eCinemaTokens(m3GridTheme.cinemaSafeAccent) else null
-                    }
-                    // 1. 4-COLUMN GRID OF CIRCULAR OUTLINE BUTTONS (or solid dark tonal squircles in M3E)
+                    // 1. 4-COLUMN GRID OF CIRCULAR OUTLINE BUTTONS (non-M3E landscape unchanged)
                     FlowRow(
                         maxItemsInEachRow = 4,
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -410,19 +444,13 @@ fun MorePowerGridRightDrawer(
                                         contentAlignment = Alignment.Center,
                                         modifier = Modifier
                                             .size(46.dp)
-                                            .clip(if (isM3eGrid) RoundedCornerShape(18.dp) else CircleShape)
-                                            .then(
-                                                if (m3Grid != null) {
-                                                    Modifier.background(m3Grid.surfaceContainerHigh)
-                                                } else {
-                                                    Modifier.border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
-                                                }
-                                            )
+                                            .clip(CircleShape)
+                                            .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
                                     ) {
                                         Icon(
                                             imageVector = tool.icon,
                                             contentDescription = tool.label,
-                                            tint = m3Grid?.onSurface ?: Color.White,
+                                            tint = Color.White,
                                             modifier = Modifier.size(20.dp)
                                         )
                                     }
@@ -432,7 +460,7 @@ fun MorePowerGridRightDrawer(
                                             modifier = Modifier
                                                 .align(Alignment.TopEnd)
                                                 .clip(RoundedCornerShape(6.dp))
-                                                .background(m3Grid?.primaryContainer ?: Color.White)
+                                                .background(Color.White)
                                                 .padding(horizontal = 4.dp, vertical = 1.dp)
                                         ) {
                                             Text(
@@ -440,7 +468,7 @@ fun MorePowerGridRightDrawer(
                                                 fontFamily = JetBrainsMonoFontFamily,
                                                 fontWeight = FontWeight.Bold,
                                                 fontSize = 7.sp,
-                                                color = m3Grid?.onPrimaryContainer ?: Color.Black
+                                                color = Color.Black
                                             )
                                         }
                                     }
@@ -451,7 +479,7 @@ fun MorePowerGridRightDrawer(
                                     text = tool.label,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = m3Grid?.onSurface ?: Color.White,
+                                    color = Color.White,
                                     textAlign = TextAlign.Center,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -462,12 +490,8 @@ fun MorePowerGridRightDrawer(
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))
-                val divTheme = LocalOnyxThemeState.current
-                val isM3eDiv = divTheme.isMaterialExpressive ||
-                    divTheme.playerControlsTheme == com.example.model.PlayerControlsTheme.MATERIAL_EXPRESSIVE
                 HorizontalDivider(
-                    color = if (isM3eDiv) resolveM3eCinemaTokens(divTheme.cinemaSafeAccent).outlineVariant.copy(alpha = 0.35f)
-                    else Color.White.copy(alpha = 0.14f),
+                    color = if (m3Grid != null) m3Grid.hudHairline else Color.White.copy(alpha = 0.14f),
                     thickness = 0.6.dp
                 )
             }

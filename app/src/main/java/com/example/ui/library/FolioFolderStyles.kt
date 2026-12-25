@@ -1536,11 +1536,6 @@ internal fun OnyxFolioFolderCard(
             )
         } else null
     }
-    val folioTitleColor = when {
-        onyxTheme.isMaterialExpressive && isSelected -> onyxTheme.m3OnSecondaryContainer
-        m3ePastels != null -> m3ePastels.titleColor
-        else -> themeSpec.titleColor
-    }
     val folioSubtitleColor = when {
         onyxTheme.isMaterialExpressive && isSelected -> onyxTheme.m3OnSecondaryContainer.copy(alpha = 0.82f)
         m3ePastels != null -> m3ePastels.subtitleColor
@@ -1924,7 +1919,7 @@ internal fun OnyxFolioFolderCard(
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = titleFontSize,
-                        color = folioTitleColor,
+                        color = themeSpec.titleColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
@@ -2231,7 +2226,6 @@ internal fun OnyxGlassPocketUnboundCard(
     }
     val titleColor = when {
         onyxTheme.isMaterialExpressive && isSelected -> onyxTheme.m3OnSecondaryContainer
-        m3ePastels != null -> m3ePastels.titleColor
         onyxTheme.isMaterialExpressive -> onyxTheme.m3OnSurface
         isLight -> onyxTheme.primaryTextColor
         else -> Color(0xFFF6F7FB)
@@ -2797,11 +2791,6 @@ private fun OnyxFolioUnboundCard(
             )
         } else null
     }
-    val folioUnboundTitleColor = when {
-        onyxTheme.isMaterialExpressive && isSelected -> onyxTheme.m3OnSecondaryContainer
-        m3ePastels != null -> m3ePastels.titleColor
-        else -> themeSpec.titleColor
-    }
     val folioUnboundSubtitleColor = when {
         onyxTheme.isMaterialExpressive && isSelected -> onyxTheme.m3OnSecondaryContainer.copy(alpha = 0.82f)
         m3ePastels != null -> m3ePastels.subtitleColor
@@ -3138,7 +3127,7 @@ private fun OnyxFolioUnboundCard(
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = if (isCompactFolder) 12.8.sp else 13.5.sp,
-                        color = folioUnboundTitleColor,
+                        color = themeSpec.titleColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)

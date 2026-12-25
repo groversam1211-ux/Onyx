@@ -853,7 +853,7 @@ fun OnyxSortAndViewBottomSheet(
                             containerColor = if (isM3E) onyxTheme.m3SurfaceContainer else onyxTheme.glassElevatedColor,
                             borderWidth = if (isM3E) 0.dp else onyxTheme.glassBorderWidth,
                             borderColor = if (isM3E) Color.Transparent else onyxTheme.glassBorderColor,
-                            pillColor = if (isM3E) onyxTheme.m3Primary else OnyxActivePill,
+                            pillColor = if (isM3E) onyxTheme.m3SecondaryContainer else OnyxActivePill,
                             outerShape = if (isM3E) M3eSegmentedTrackOuterShape else SegmentedTrackOuterShape,
                             pillCornerRadius = if (isM3E) 16.dp else 10.dp
                         ) {
@@ -862,7 +862,7 @@ fun OnyxSortAndViewBottomSheet(
                                     (selectedViewMode != ViewMode.FILES && mode == ViewMode.ALL_FOLDERS)
                                 val contentColor by animateColorAsState(
                                     targetValue = if (isM3E) {
-                                        if (active) onyxTheme.m3OnPrimary else onyxTheme.m3OnSurfaceVariant
+                                        if (active) onyxTheme.m3OnSecondaryContainer else onyxTheme.m3OnSurfaceVariant
                                     } else {
                                         if (active) TextPrimary else TextSecondary
                                     },
@@ -999,15 +999,15 @@ fun OnyxSortAndViewBottomSheet(
                                 val active = selectedFolderViewMode == mode
                                 val chipScale = rememberChipSelectScale(active = active, reducedMotion = reducedMotion)
                                 val m3eChipCorner by animateDpAsState(
-                                    targetValue = if (active) 20.dp else 14.dp,
+                                    targetValue = if (active) 20.dp else 12.dp,
                                     animationSpec = if (reducedMotion) snap() else M3eChipCornerSpring,
                                     label = "m3eFolderLayoutCorner"
                                 )
                                 val chipShape = if (isM3E) RoundedCornerShape(m3eChipCorner) else SortChipShape
                                 val chipBgColor by animateColorAsState(
                                     targetValue = if (isM3E) {
-                                        if (active) onyxTheme.m3Primary
-                                        else if (onyxTheme.isLightTheme) onyxTheme.m3SurfaceContainer
+                                        if (active) onyxTheme.m3SecondaryContainer
+                                        else if (onyxTheme.isLightTheme) onyxTheme.m3SurfaceContainerHigh
                                         else onyxTheme.m3SurfaceContainerHighest
                                     } else {
                                         if (active) OnyxActivePill else onyxTheme.glassElevatedColor
@@ -1026,7 +1026,7 @@ fun OnyxSortAndViewBottomSheet(
                                 )
                                 val chipIconTint by animateColorAsState(
                                     targetValue = if (isM3E) {
-                                        if (active) onyxTheme.m3OnPrimary else onyxTheme.m3OnSurfaceVariant
+                                        if (active) onyxTheme.m3OnSecondaryContainer else onyxTheme.m3OnSurfaceVariant
                                     } else {
                                         if (active) onyxTheme.accentColor else TextSecondary
                                     },
@@ -1035,7 +1035,7 @@ fun OnyxSortAndViewBottomSheet(
                                 )
                                 val chipTextColor by animateColorAsState(
                                     targetValue = if (isM3E) {
-                                        if (active) onyxTheme.m3OnPrimary else onyxTheme.m3OnSurfaceVariant
+                                        if (active) onyxTheme.m3OnSecondaryContainer else onyxTheme.m3OnSurfaceVariant
                                     } else {
                                         if (active) TextPrimary else TextSecondary
                                     },
@@ -1151,7 +1151,7 @@ fun OnyxSortAndViewBottomSheet(
                     containerColor = if (isM3E) onyxTheme.m3SurfaceContainer else onyxTheme.glassElevatedColor,
                     borderWidth = if (isM3E) 0.dp else onyxTheme.glassBorderWidth,
                     borderColor = if (isM3E) Color.Transparent else onyxTheme.glassBorderColor,
-                    pillColor = if (isM3E) onyxTheme.m3TertiaryContainer else OnyxActivePill,
+                    pillColor = if (isM3E) onyxTheme.m3SecondaryContainer else OnyxActivePill,
                     outerShape = if (isM3E) M3eSegmentedTrackOuterShape else SegmentedTrackOuterShape,
                     pillCornerRadius = if (isM3E) 16.dp else 10.dp,
                     modifier = Modifier.testTag("folder_layout_style_bar")
@@ -1159,7 +1159,7 @@ fun OnyxSortAndViewBottomSheet(
                     styleSegments.forEachIndexed { idx, (label, active, onSelect) ->
                         val labelColor by animateColorAsState(
                             targetValue = if (isM3E) {
-                                if (active) onyxTheme.m3OnTertiaryContainer else onyxTheme.m3OnSurfaceVariant
+                                if (active) onyxTheme.m3OnSecondaryContainer else onyxTheme.m3OnSurfaceVariant
                             } else {
                                 if (active) TextPrimary else TextSecondary
                             },
@@ -1226,15 +1226,15 @@ fun OnyxSortAndViewBottomSheet(
                         }
                         val chipScale = rememberChipSelectScale(active = active, reducedMotion = reducedMotion)
                         val m3eChipCorner by animateDpAsState(
-                            targetValue = if (active) 20.dp else 14.dp,
+                            targetValue = if (active) 20.dp else 12.dp,
                             animationSpec = if (reducedMotion) snap() else M3eChipCornerSpring,
                             label = "m3eLayoutModeCorner"
                         )
                         val chipShape = if (isM3E) RoundedCornerShape(m3eChipCorner) else SortChipShape
                         val chipBgColor by animateColorAsState(
                             targetValue = if (isM3E) {
-                                if (active) onyxTheme.m3Primary
-                                else if (onyxTheme.isLightTheme) onyxTheme.m3SurfaceContainer
+                                if (active) onyxTheme.m3SecondaryContainer
+                                else if (onyxTheme.isLightTheme) onyxTheme.m3SurfaceContainerHigh
                                 else onyxTheme.m3SurfaceContainerHighest
                             } else {
                                 if (active) OnyxActivePill else onyxTheme.glassElevatedColor
@@ -1253,7 +1253,7 @@ fun OnyxSortAndViewBottomSheet(
                         )
                         val chipContentColor by animateColorAsState(
                             targetValue = if (isM3E) {
-                                if (active) onyxTheme.m3OnPrimary else onyxTheme.m3OnSurfaceVariant
+                                if (active) onyxTheme.m3OnSecondaryContainer else onyxTheme.m3OnSurfaceVariant
                             } else {
                                 if (active) TextPrimary else TextSecondary
                             },
@@ -1345,15 +1345,15 @@ fun OnyxSortAndViewBottomSheet(
                     val active = selectedSortField == field
                     val chipScale = rememberChipSelectScale(active = active, reducedMotion = reducedMotion)
                     val m3eChipCorner by animateDpAsState(
-                        targetValue = if (active) 20.dp else 14.dp,
+                        targetValue = if (active) 20.dp else 12.dp,
                         animationSpec = if (reducedMotion) snap() else M3eChipCornerSpring,
                         label = "m3eSortFieldCorner"
                     )
                     val chipShape = if (isM3E) RoundedCornerShape(m3eChipCorner) else SortChipShape
                     val chipBgColor by animateColorAsState(
                         targetValue = if (isM3E) {
-                            if (active) onyxTheme.m3TertiaryContainer
-                            else if (onyxTheme.isLightTheme) onyxTheme.m3SurfaceContainer
+                            if (active) onyxTheme.m3SecondaryContainer
+                            else if (onyxTheme.isLightTheme) onyxTheme.m3SurfaceContainerHigh
                             else onyxTheme.m3SurfaceContainerHighest
                         } else {
                             if (active) OnyxActivePill else onyxTheme.glassElevatedColor
@@ -1372,7 +1372,7 @@ fun OnyxSortAndViewBottomSheet(
                     )
                     val chipContentColor by animateColorAsState(
                         targetValue = if (isM3E) {
-                            if (active) onyxTheme.m3OnTertiaryContainer else onyxTheme.m3OnSurfaceVariant
+                            if (active) onyxTheme.m3OnSecondaryContainer else onyxTheme.m3OnSurfaceVariant
                         } else {
                             if (active) TextPrimary else TextSecondary
                         },
