@@ -1086,6 +1086,15 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
 
     // ── PRIVATE VAULT ────────────────────────────────────────────────────────
     SettingsSearchItem(
+        id = "gen_vault_fingerprint",
+        title = "Vault Fingerprint Unlock",
+        subtitle = "Use Class 3 biometrics to unlock your Private Vault (PIN remains fallback)",
+        breadcrumb = "Settings › General & Data › Private Vault",
+        category = SettingsCategory.GENERAL,
+        keywords = listOf("fingerprint", "biometric", "vault", "unlock", "security", "pin"),
+        isToggle = false
+    ),
+    SettingsSearchItem(
         id = "vault_private",
         title = "Private Vault (PIN & Hidden Videos)",
         subtitle = "Open the PIN-protected Private Vault to lock, unlock, or manage hidden videos",

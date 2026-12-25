@@ -106,6 +106,7 @@ import androidx.compose.material.icons.filled.ViewList
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.FontDownload
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.Search
@@ -140,10 +141,20 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.biometric.AuthenticationResult
+import androidx.biometric.BiometricPrompt
+import androidx.biometric.compose.rememberAuthenticationLauncher
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.security.OnyxVaultBiometricHelper
+import com.example.security.VaultBiometricStatus
+import com.example.security.VaultCryptoPrepResult
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -168,6 +179,8 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -295,6 +308,92 @@ fun NocturneSettingsScreen(
     val allDiscoveredFolders by viewModel.allDiscoveredFolders.collectAsState()
     val swAudioPreferred by viewModel.playerEngine.swAudioPreferred.collectAsState()
     val volumeBoostEnabled by viewModel.playerEngine.isVolumeBoostEnabled.collectAsState()
+    val isVaultPinConfigured by viewModel.isVaultPinConfigured.collectAsState()
+    val isVaultUnlocked by viewModel.isVaultUnlocked.collectAsState()
+    val isVaultBiometricEnabled by viewModel.isVaultBiometricEnabled.collectAsState()
+
+    val settingsContext = LocalContext.current
+    val settingsLifecycleOwner = LocalLifecycleOwner.current
+    var vaultBiometricStatus by remember {
+        mutableStateOf(OnyxVaultBiometricHelper.checkBiometricStatus(settingsContext))
+    }
+    var showVerifyVaultPinForBiometric by remember { mutableStateOf(false) }
+    var verifyVaultPinInput by remember { mutableStateOf("") }
+    var verifyVaultPinError by remember { mutableStateOf<String?>(null) }
+
+    DisposableEffect(settingsLifecycleOwner, settingsContext) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                vaultBiometricStatus = OnyxVaultBiometricHelper.checkBiometricStatus(settingsContext)
+            }
+        }
+        settingsLifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            settingsLifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    val currentViewModel by rememberUpdatedState(viewModel)
+    val settingsBiometricLauncher = rememberAuthenticationLauncher(
+        resultCallback = { result ->
+            when (result) {
+                is AuthenticationResult.Success -> {
+                    currentViewModel.clearVaultBiometricNotice()
+                    currentViewModel.setVaultBiometricEnabled(true)
+                }
+                is AuthenticationResult.CustomFallbackSelected -> Unit
+                is AuthenticationResult.Error -> {
+                    if (
+                        result.errorCode == BiometricPrompt.ERROR_LOCKOUT ||
+                        result.errorCode == BiometricPrompt.ERROR_LOCKOUT_PERMANENT
+                    ) {
+                        Toast.makeText(
+                            settingsContext,
+                            "Too many attempts — try again later.",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            }
+        }
+    )
+
+    val launchSettingsBiometricEnroll: () -> Unit = {
+        when (val prep = OnyxVaultBiometricHelper.prepareStrongCryptoObject()) {
+            is VaultCryptoPrepResult.Ready -> {
+                settingsBiometricLauncher.launch(
+                    OnyxVaultBiometricHelper.buildVaultBiometricRequest(
+                        title = "Enable Fingerprint Unlock",
+                        subtitle = "Confirm your fingerprint for Private Vault",
+                        fallbackText = "Cancel",
+                        cryptoObject = prep.cryptoObject
+                    )
+                )
+            }
+            VaultCryptoPrepResult.EnrollmentChanged -> {
+                val retry = OnyxVaultBiometricHelper.prepareStrongCryptoObject()
+                val crypto = (retry as? VaultCryptoPrepResult.Ready)?.cryptoObject
+                settingsBiometricLauncher.launch(
+                    OnyxVaultBiometricHelper.buildVaultBiometricRequest(
+                        title = "Enable Fingerprint Unlock",
+                        subtitle = "Confirm your fingerprint for Private Vault",
+                        fallbackText = "Cancel",
+                        cryptoObject = crypto
+                    )
+                )
+            }
+            VaultCryptoPrepResult.FallbackWithoutCrypto -> {
+                settingsBiometricLauncher.launch(
+                    OnyxVaultBiometricHelper.buildVaultBiometricRequest(
+                        title = "Enable Fingerprint Unlock",
+                        subtitle = "Confirm your fingerprint for Private Vault",
+                        fallbackText = "Cancel",
+                        cryptoObject = null
+                    )
+                )
+            }
+        }
+    }
 
     var showGesturesModal by remember { mutableStateOf(false) }
     var showListSwipeGesturesModal by remember { mutableStateOf(false) }
@@ -807,7 +906,24 @@ fun NocturneSettingsScreen(
                     isSyncEnabled = !isPreview && activeCategory == SettingsCategory.GENERAL,
                     highlightedSettingId = highlightedSettingId,
                     highlightScrollToken = highlightScrollToken,
+                    isVaultPinConfigured = isVaultPinConfigured,
+                    isVaultBiometricEnabled = isVaultBiometricEnabled,
+                    vaultBiometricStatus = vaultBiometricStatus,
                     onUpdate = { viewModel.updateGlobalSettings(it) },
+                    onOpenVault = onOpenVault,
+                    onToggleVaultBiometric = { enabled ->
+                        if (!enabled) {
+                            viewModel.setVaultBiometricEnabled(false)
+                        } else if (isVaultPinConfigured && vaultBiometricStatus == VaultBiometricStatus.READY) {
+                            if (isVaultUnlocked) {
+                                launchSettingsBiometricEnroll()
+                            } else {
+                                verifyVaultPinInput = ""
+                                verifyVaultPinError = null
+                                showVerifyVaultPinForBiometric = true
+                            }
+                        }
+                    },
                     onOpenNetworkStream = onOpenNetworkStream,
                     onOpenExternalFilePicker = onOpenExternalFilePicker,
                     onRequestExportBackup = {
@@ -1081,6 +1197,109 @@ fun NocturneSettingsScreen(
                 color = TextSecondary
             )
             Spacer(modifier = Modifier.height(6.dp))
+        }
+    }
+
+    if (showVerifyVaultPinForBiometric) {
+        OnyxSettingsModalDialog(
+            title = "Verify Vault PIN",
+            subtitle = "Confirm your 4-digit Vault PIN before enabling Fingerprint Unlock",
+            icon = Icons.Default.Lock,
+            iconTint = accentColor,
+            onDismiss = {
+                showVerifyVaultPinForBiometric = false
+                verifyVaultPinInput = ""
+                verifyVaultPinError = null
+            },
+            dialogTestTag = "verify_vault_pin_biometric_dialog",
+            footerContent = {
+                TextButton(
+                    onClick = {
+                        showVerifyVaultPinForBiometric = false
+                        verifyVaultPinInput = ""
+                        verifyVaultPinError = null
+                    }
+                ) {
+                    Text(
+                        text = "Cancel",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp,
+                        color = TextSecondary
+                    )
+                }
+                TextButton(
+                    onClick = {
+                        if (viewModel.prefs.verifyVaultPin(verifyVaultPinInput)) {
+                            showVerifyVaultPinForBiometric = false
+                            verifyVaultPinInput = ""
+                            verifyVaultPinError = null
+                            launchSettingsBiometricEnroll()
+                        } else {
+                            verifyVaultPinError = "Incorrect 4-digit Vault PIN"
+                        }
+                    },
+                    enabled = verifyVaultPinInput.length == 4
+                ) {
+                    Text(
+                        text = "Continue",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        color = if (verifyVaultPinInput.length == 4) accentColor else TextMuted
+                    )
+                }
+            }
+        ) {
+            OutlinedTextField(
+                value = verifyVaultPinInput,
+                onValueChange = { raw ->
+                    val filtered = raw.filter { it.isDigit() }.take(4)
+                    verifyVaultPinInput = filtered
+                    verifyVaultPinError = null
+                },
+                label = { Text("4-digit Vault PIN") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.NumberPassword,
+                    imeAction = ImeAction.Done
+                ),
+                keyboardActions = KeyboardActions(
+                    onDone = {
+                        if (verifyVaultPinInput.length == 4) {
+                            if (viewModel.prefs.verifyVaultPin(verifyVaultPinInput)) {
+                                showVerifyVaultPinForBiometric = false
+                                verifyVaultPinInput = ""
+                                verifyVaultPinError = null
+                                launchSettingsBiometricEnroll()
+                            } else {
+                                verifyVaultPinError = "Incorrect 4-digit Vault PIN"
+                            }
+                        }
+                    }
+                ),
+                isError = verifyVaultPinError != null,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = accentColor,
+                    unfocusedBorderColor = NocturneBorder,
+                    focusedTextColor = TextPrimary,
+                    unfocusedTextColor = TextPrimary,
+                    cursorColor = accentColor
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("verify_vault_pin_biometric_input")
+            )
+            if (verifyVaultPinError != null) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = verifyVaultPinError!!,
+                    fontFamily = InterFontFamily,
+                    fontSize = 12.sp,
+                    color = NocturneCoral
+                )
+            }
         }
     }
 
@@ -5989,7 +6208,12 @@ private fun GeneralSettingsSubScreen(
     isSyncEnabled: Boolean = true,
     highlightedSettingId: String? = null,
     highlightScrollToken: Int = 0,
+    isVaultPinConfigured: Boolean = false,
+    isVaultBiometricEnabled: Boolean = false,
+    vaultBiometricStatus: VaultBiometricStatus = VaultBiometricStatus.UNAVAILABLE,
     onUpdate: ((NocturneGlobalSettings) -> NocturneGlobalSettings) -> Unit,
+    onOpenVault: () -> Unit = {},
+    onToggleVaultBiometric: (Boolean) -> Unit = {},
     onOpenNetworkStream: () -> Unit = {},
     onOpenExternalFilePicker: () -> Unit = {},
     onRequestExportBackup: () -> Unit,
@@ -6002,9 +6226,10 @@ private fun GeneralSettingsSubScreen(
     LaunchedEffect(highlightedSettingId, highlightScrollToken) {
         val targetIndex = when (highlightedSettingId) {
             "gen_startup_animation" -> 0
-            "gen_network_stream", "gen_external_picker" -> 1
-            "gen_telemetry_hud" -> 2
-            "gen_export_backup", "gen_import_backup", "gen_clear_history", "gen_factory_reset" -> 3
+            "gen_vault_fingerprint" -> 1
+            "gen_network_stream", "gen_external_picker" -> 2
+            "gen_telemetry_hud" -> 3
+            "gen_export_backup", "gen_import_backup", "gen_clear_history", "gen_factory_reset" -> 4
             else -> null
         }
         if (targetIndex != null) {
@@ -6035,6 +6260,127 @@ private fun GeneralSettingsSubScreen(
                     },
                     testTag = "setting_startup_animation_toggle"
                 )
+            }
+        }
+
+        item {
+            SettingsSectionCard(
+                title = "PRIVATE VAULT",
+                isHighlighted = highlightedSettingId == "gen_vault_fingerprint"
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(NocturneCardElevated)
+                        .clickable { onOpenVault() }
+                        .padding(14.dp)
+                        .testTag("setting_open_private_vault_row")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Lock,
+                            contentDescription = null,
+                            tint = accentColor
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "Open Private Vault",
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = if (isVaultPinConfigured) {
+                                    "Manage hidden videos, PIN, and Vault security"
+                                } else {
+                                    "Set up a 4-digit PIN to hide private videos"
+                                },
+                                fontFamily = InterFontFamily,
+                                fontSize = 11.5.sp,
+                                color = TextSecondary
+                            )
+                        }
+                    }
+                    Icon(
+                        imageVector = Icons.Default.ChevronRight,
+                        contentDescription = null,
+                        tint = TextSecondary
+                    )
+                }
+
+                if (vaultBiometricStatus != VaultBiometricStatus.UNAVAILABLE) {
+                    val canToggle = isVaultBiometricEnabled || (
+                        isVaultPinConfigured && vaultBiometricStatus == VaultBiometricStatus.READY
+                    )
+                    val subtitleText = when {
+                        !isVaultPinConfigured -> "Set up a Vault PIN first to enable Fingerprint Unlock"
+                        vaultBiometricStatus == VaultBiometricStatus.NONE_ENROLLED && !isVaultBiometricEnabled ->
+                            "Enroll a fingerprint in Android Settings first"
+                        else -> "Use Class 3 biometrics to unlock your Vault (PIN remains fallback)"
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(NocturneCardElevated)
+                            .settingsHighlightPulse(
+                                isHighlighted = highlightedSettingId == "gen_vault_fingerprint",
+                                accentColor = accentColor,
+                                shape = RoundedCornerShape(14.dp)
+                            )
+                            .clickable(enabled = canToggle) {
+                                onToggleVaultBiometric(!isVaultBiometricEnabled)
+                            }
+                            .padding(14.dp)
+                            .testTag("setting_vault_fingerprint_toggle")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Fingerprint,
+                                contentDescription = null,
+                                tint = if (canToggle && isVaultBiometricEnabled) accentColor else TextSecondary
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column {
+                                Text(
+                                    text = "Fingerprint Unlock",
+                                    fontFamily = SpaceGroteskFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp,
+                                    color = if (canToggle) TextPrimary else TextMuted
+                                )
+                                Text(
+                                    text = subtitleText,
+                                    fontFamily = InterFontFamily,
+                                    fontSize = 11.5.sp,
+                                    color = TextSecondary
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        OnyxSwitch(
+                            checked = isVaultBiometricEnabled,
+                            enabled = canToggle,
+                            onCheckedChange = onToggleVaultBiometric
+                        )
+                    }
+                }
             }
         }
 

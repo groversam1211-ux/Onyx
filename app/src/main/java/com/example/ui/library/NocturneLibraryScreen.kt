@@ -532,6 +532,9 @@ fun NocturneLibraryScreen(
     val watchLaterVideoUris by viewModel.watchLaterVideoUris.collectAsState()
     val isVaultPinConfigured by viewModel.isVaultPinConfigured.collectAsState()
     val isVaultUnlocked by viewModel.isVaultUnlocked.collectAsState()
+    val isVaultBiometricEnabled by viewModel.isVaultBiometricEnabled.collectAsState()
+    val isVaultBiometricPromptDismissed by viewModel.isVaultBiometricPromptDismissed.collectAsState()
+    val vaultBiometricNotice by viewModel.vaultBiometricNotice.collectAsState()
     val vaultVideos by viewModel.vaultVideos.collectAsState()
     val vaultLayoutMode by viewModel.vaultLayoutMode.collectAsState()
     val customStreamEntries by viewModel.customStreamEntries.collectAsState()
@@ -1513,7 +1516,16 @@ fun NocturneLibraryScreen(
                                     layoutMode = vaultLayoutMode,
                                     onCycleLayoutMode = { viewModel.cycleVaultLayoutMode() },
                                     thumbnailContent = { v, mod -> VideoAsyncThumbnail(v, mod, isVault = true) },
-                                    isScrollSyncEnabled = isDisplayTabActive
+                                    isScrollSyncEnabled = isDisplayTabActive,
+                                    isBiometricEnabled = isVaultBiometricEnabled,
+                                    isBiometricPromptDismissed = isVaultBiometricPromptDismissed,
+                                    biometricNotice = vaultBiometricNotice,
+                                    onUnlockWithBiometrics = { viewModel.unlockVaultWithBiometrics() },
+                                    onSetBiometricEnabled = { enabled -> viewModel.setVaultBiometricEnabled(enabled) },
+                                    onDismissBiometricPrompt = { viewModel.dismissVaultBiometricOnboardingPrompt() },
+                                    onBiometricKeyInvalidated = { viewModel.handleVaultBiometricKeyInvalidated() },
+                                    onPostBiometricNotice = { msg -> viewModel.postVaultBiometricNotice(msg) },
+                                    onClearBiometricNotice = { viewModel.clearVaultBiometricNotice() }
                                 )
                             }
 
@@ -1795,7 +1807,16 @@ fun NocturneLibraryScreen(
                                     layoutMode = vaultLayoutMode,
                                     onCycleLayoutMode = { viewModel.cycleVaultLayoutMode() },
                                     thumbnailContent = { v, mod -> VideoAsyncThumbnail(v, mod, isVault = true) },
-                                    isScrollSyncEnabled = targetSubScreen == LibrarySubScreen.PRIVATE_VAULT
+                                    isScrollSyncEnabled = targetSubScreen == LibrarySubScreen.PRIVATE_VAULT,
+                                    isBiometricEnabled = isVaultBiometricEnabled,
+                                    isBiometricPromptDismissed = isVaultBiometricPromptDismissed,
+                                    biometricNotice = vaultBiometricNotice,
+                                    onUnlockWithBiometrics = { viewModel.unlockVaultWithBiometrics() },
+                                    onSetBiometricEnabled = { enabled -> viewModel.setVaultBiometricEnabled(enabled) },
+                                    onDismissBiometricPrompt = { viewModel.dismissVaultBiometricOnboardingPrompt() },
+                                    onBiometricKeyInvalidated = { viewModel.handleVaultBiometricKeyInvalidated() },
+                                    onPostBiometricNotice = { msg -> viewModel.postVaultBiometricNotice(msg) },
+                                    onClearBiometricNotice = { viewModel.clearVaultBiometricNotice() }
                                 )
                             }
 

@@ -1282,6 +1282,26 @@ class NocturnePrefs(context: Context) {
     val hasVaultRecoveryPhrase: Boolean
         get() = !prefs.getString("stage3_vault_recovery_sha256", null).isNullOrBlank()
 
+    var vaultBiometricEnabled: Boolean
+        get() = prefs.getBoolean(KEY_VAULT_BIOMETRIC_ENABLED, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_VAULT_BIOMETRIC_ENABLED, value).apply()
+        }
+
+    var vaultBiometricPromptDismissed: Boolean
+        get() = prefs.getBoolean(KEY_VAULT_BIOMETRIC_PROMPT_DISMISSED, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_VAULT_BIOMETRIC_PROMPT_DISMISSED, value).apply()
+        }
+
+    fun clearVaultPin() {
+        prefs.edit()
+            .remove("stage3_vault_pin_sha256")
+            .remove("stage3_vault_recovery_sha256")
+            .putBoolean(KEY_VAULT_BIOMETRIC_ENABLED, false)
+            .apply()
+    }
+
     var lockedVaultUris: Set<String>
         get() = prefs.getStringSet("stage3_vault_locked_uris", emptySet())?.toSet() ?: emptySet()
         set(value) {
@@ -2889,6 +2909,8 @@ class NocturnePrefs(context: Context) {
         private const val KEY_RECENT_SETTINGS_SEARCHES = "onyx_recent_settings_searches_v1"
         private const val KEY_VAULT_LAYOUT_MODE = "onyx_vault_layout_mode_v1"
         private const val KEY_VAULT_LAYOUT_MODE_V2 = "onyx_vault_layout_mode_v2"
+        internal const val KEY_VAULT_BIOMETRIC_ENABLED = "stage3_vault_biometric_enabled"
+        internal const val KEY_VAULT_BIOMETRIC_PROMPT_DISMISSED = "stage3_vault_biometric_prompt_dismissed"
         internal const val MAX_EXTERNAL_FALLBACK_POSITIONS = 50
         internal const val MAX_MANUAL_ZOOM_VIDEO_ENTRIES = 150
         internal const val KEY_REM_MANUAL_ZOOM_ALL_VIDEOS = "onyx_rem_manual_zoom_all_videos"

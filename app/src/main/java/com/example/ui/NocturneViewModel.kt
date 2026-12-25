@@ -1050,6 +1050,15 @@ class NocturneViewModel @JvmOverloads constructor(
     private val _isVaultUnlocked = MutableStateFlow(false)
     val isVaultUnlocked: StateFlow<Boolean> = _isVaultUnlocked.asStateFlow()
 
+    private val _isVaultBiometricEnabled = MutableStateFlow(prefs.vaultBiometricEnabled)
+    val isVaultBiometricEnabled: StateFlow<Boolean> = _isVaultBiometricEnabled.asStateFlow()
+
+    private val _isVaultBiometricPromptDismissed = MutableStateFlow(prefs.vaultBiometricPromptDismissed)
+    val isVaultBiometricPromptDismissed: StateFlow<Boolean> = _isVaultBiometricPromptDismissed.asStateFlow()
+
+    private val _vaultBiometricNotice = MutableStateFlow<String?>(null)
+    val vaultBiometricNotice: StateFlow<String?> = _vaultBiometricNotice.asStateFlow()
+
     private val _isPlayingFromVault = MutableStateFlow(false)
     val isPlayingFromVault: StateFlow<Boolean> = _isPlayingFromVault.asStateFlow()
 
@@ -5467,12 +5476,25 @@ class NocturneViewModel @JvmOverloads constructor(
         prefs.setVaultPin(newPin, recoveryPhrase)
         _isVaultPinConfigured.value = true
         _isVaultUnlocked.value = true
+        _vaultBiometricNotice.value = null
         refreshVaultVideosList(_rawScannedVideos.value)
+    }
+
+    fun clearVaultPinAndResetSecurity() {
+        prefs.clearVaultPin()
+        com.example.security.OnyxVaultBiometricHelper.clearKeystoreGuard()
+        _isVaultPinConfigured.value = false
+        _isVaultBiometricEnabled.value = false
+        _isVaultUnlocked.value = false
+        _isPlayingFromVault.value = false
+        _vaultBiometricNotice.value = null
     }
 
     fun attemptUnlockVaultWithPin(pin: String): Boolean {
         val matched = prefs.verifyVaultPin(pin)
         if (matched) {
+            vaultBackgroundedAtMs = 0L
+            _vaultBiometricNotice.value = null
             _isVaultUnlocked.value = true
             refreshVaultVideosList(_rawScannedVideos.value)
         }
@@ -5482,10 +5504,54 @@ class NocturneViewModel @JvmOverloads constructor(
     fun attemptUnlockVaultWithRecovery(phrase: String): Boolean {
         val matched = prefs.verifyVaultRecoveryPhrase(phrase)
         if (matched) {
+            vaultBackgroundedAtMs = 0L
+            _vaultBiometricNotice.value = null
             _isVaultUnlocked.value = true
             refreshVaultVideosList(_rawScannedVideos.value)
         }
         return matched
+    }
+
+    fun unlockVaultWithBiometrics(): Boolean {
+        if (!_isVaultPinConfigured.value || !_isVaultBiometricEnabled.value) return false
+        vaultBackgroundedAtMs = 0L
+        _vaultBiometricNotice.value = null
+        _isVaultUnlocked.value = true
+        refreshVaultVideosList(_rawScannedVideos.value)
+        return true
+    }
+
+    fun setVaultBiometricEnabled(enabled: Boolean) {
+        if (enabled && !_isVaultPinConfigured.value) return
+        prefs.vaultBiometricEnabled = enabled
+        _isVaultBiometricEnabled.value = enabled
+        _vaultBiometricNotice.value = null
+        if (enabled) {
+            prefs.vaultBiometricPromptDismissed = true
+            _isVaultBiometricPromptDismissed.value = true
+        } else {
+            com.example.security.OnyxVaultBiometricHelper.clearKeystoreGuard()
+        }
+    }
+
+    fun dismissVaultBiometricOnboardingPrompt() {
+        prefs.vaultBiometricPromptDismissed = true
+        _isVaultBiometricPromptDismissed.value = true
+    }
+
+    fun handleVaultBiometricKeyInvalidated() {
+        prefs.vaultBiometricEnabled = false
+        _isVaultBiometricEnabled.value = false
+        com.example.security.OnyxVaultBiometricHelper.clearKeystoreGuard()
+        _vaultBiometricNotice.value = "New biometric detected — enter your Vault PIN"
+    }
+
+    fun postVaultBiometricNotice(message: String) {
+        _vaultBiometricNotice.value = message
+    }
+
+    fun clearVaultBiometricNotice() {
+        _vaultBiometricNotice.value = null
     }
 
     fun lockVaultImmediately() {

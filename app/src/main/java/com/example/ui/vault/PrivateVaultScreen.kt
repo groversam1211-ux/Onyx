@@ -61,9 +61,11 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.ViewHeadline
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -79,13 +81,25 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.biometric.AuthenticationResult
+import androidx.biometric.BiometricPrompt
+import androidx.biometric.compose.rememberAuthenticationLauncher
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.security.OnyxVaultBiometricHelper
+import com.example.security.VaultBiometricStatus
+import com.example.security.VaultCryptoPrepResult
+import com.example.ui.components.OnyxSwitch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -175,16 +189,141 @@ fun PrivateVaultScreen(
     layoutMode: LayoutMode = if (isGridView) LayoutMode.GRID else LayoutMode.LIST,
     onCycleLayoutMode: () -> Unit = onToggleGridView,
     thumbnailContent: @Composable (VideoItem, Modifier) -> Unit,
-    isScrollSyncEnabled: Boolean = true
+    isScrollSyncEnabled: Boolean = true,
+    isBiometricEnabled: Boolean = false,
+    isBiometricPromptDismissed: Boolean = false,
+    biometricNotice: String? = null,
+    onUnlockWithBiometrics: () -> Unit = {},
+    onSetBiometricEnabled: (Boolean) -> Unit = {},
+    onDismissBiometricPrompt: () -> Unit = {},
+    onBiometricKeyInvalidated: () -> Unit = {},
+    onPostBiometricNotice: (String) -> Unit = {},
+    onClearBiometricNotice: () -> Unit = {}
 ) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val onyxTheme = LocalOnyxThemeState.current
     val accent = onyxTheme.accentColor
     val haptic = LocalHapticFeedback.current
     var showChangePinFlow by remember { mutableStateOf(false) }
+    var showVaultSecurityDialog by remember { mutableStateOf(false) }
+    var showBiometricOnboardingDialog by remember { mutableStateOf(false) }
+    var securityDialogFeedback by remember { mutableStateOf<String?>(null) }
+    var onboardingFeedback by remember { mutableStateOf<String?>(null) }
+    var pendingBiometricOnboarding by rememberSaveable { mutableStateOf(false) }
+    var wasUnlockedPreviously by rememberSaveable { mutableStateOf(isVaultUnlocked) }
+    var biometricStatus by remember { mutableStateOf(OnyxVaultBiometricHelper.checkBiometricStatus(context)) }
     var showAddVideosDialog by remember { mutableStateOf(false) }
     var selectedVaultUris by remember { mutableStateOf<Set<String>>(emptySet()) }
     var vaultVideosToDelete by remember { mutableStateOf<List<VideoItem>>(emptyList()) }
     var optimisticallyRemovedKeys by remember { mutableStateOf(emptySet<String>()) }
+
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                biometricStatus = OnyxVaultBiometricHelper.checkBiometricStatus(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    val currentIsBiometricEnabled by rememberUpdatedState(isBiometricEnabled)
+    val currentIsBiometricPromptDismissed by rememberUpdatedState(isBiometricPromptDismissed)
+    val currentOnSetBiometricEnabled by rememberUpdatedState(onSetBiometricEnabled)
+    val currentOnClearBiometricNotice by rememberUpdatedState(onClearBiometricNotice)
+
+    // Single Compose biometric launcher for enabling fingerprint from onboarding or Vault Security sheet.
+    val enableBiometricLauncher = rememberAuthenticationLauncher(
+        resultCallback = { result ->
+            when (result) {
+                is AuthenticationResult.Success -> {
+                    securityDialogFeedback = null
+                    onboardingFeedback = null
+                    showBiometricOnboardingDialog = false
+                    pendingBiometricOnboarding = false
+                    currentOnClearBiometricNotice()
+                    currentOnSetBiometricEnabled(true)
+                }
+                is AuthenticationResult.CustomFallbackSelected -> {
+                    // Stay disabled on explicit fallback/cancel.
+                }
+                is AuthenticationResult.Error -> {
+                    if (
+                        result.errorCode == BiometricPrompt.ERROR_LOCKOUT ||
+                        result.errorCode == BiometricPrompt.ERROR_LOCKOUT_PERMANENT
+                    ) {
+                        val msg = "Too many attempts — try again later."
+                        if (showVaultSecurityDialog) {
+                            securityDialogFeedback = msg
+                        } else if (showBiometricOnboardingDialog) {
+                            onboardingFeedback = msg
+                        }
+                    }
+                }
+            }
+        }
+    )
+
+    val launchEnableBiometricScan: () -> Unit = {
+        securityDialogFeedback = null
+        onboardingFeedback = null
+        when (val prep = OnyxVaultBiometricHelper.prepareStrongCryptoObject()) {
+            is VaultCryptoPrepResult.Ready -> {
+                enableBiometricLauncher.launch(
+                    OnyxVaultBiometricHelper.buildVaultBiometricRequest(
+                        title = "Enable Fingerprint Unlock",
+                        subtitle = "Confirm your fingerprint for Private Vault",
+                        fallbackText = "Cancel",
+                        cryptoObject = prep.cryptoObject
+                    )
+                )
+            }
+            VaultCryptoPrepResult.EnrollmentChanged -> {
+                // Retry fresh key after invalidation so first-time enrollment proceeds seamlessly.
+                val retry = OnyxVaultBiometricHelper.prepareStrongCryptoObject()
+                val crypto = (retry as? VaultCryptoPrepResult.Ready)?.cryptoObject
+                enableBiometricLauncher.launch(
+                    OnyxVaultBiometricHelper.buildVaultBiometricRequest(
+                        title = "Enable Fingerprint Unlock",
+                        subtitle = "Confirm your fingerprint for Private Vault",
+                        fallbackText = "Cancel",
+                        cryptoObject = crypto
+                    )
+                )
+            }
+            VaultCryptoPrepResult.FallbackWithoutCrypto -> {
+                enableBiometricLauncher.launch(
+                    OnyxVaultBiometricHelper.buildVaultBiometricRequest(
+                        title = "Enable Fingerprint Unlock",
+                        subtitle = "Confirm your fingerprint for Private Vault",
+                        fallbackText = "Cancel",
+                        cryptoObject = null
+                    )
+                )
+            }
+        }
+    }
+
+    LaunchedEffect(isVaultUnlocked, showChangePinFlow, isBiometricEnabled, isBiometricPromptDismissed, biometricStatus) {
+        val justUnlocked = !wasUnlockedPreviously && isVaultUnlocked
+        wasUnlockedPreviously = isVaultUnlocked
+        if (justUnlocked && !currentIsBiometricEnabled && !currentIsBiometricPromptDismissed && biometricStatus == VaultBiometricStatus.READY) {
+            pendingBiometricOnboarding = true
+        }
+        if (
+            pendingBiometricOnboarding &&
+            isVaultUnlocked &&
+            !showChangePinFlow &&
+            !isBiometricEnabled &&
+            !isBiometricPromptDismissed &&
+            biometricStatus == VaultBiometricStatus.READY
+        ) {
+            showBiometricOnboardingDialog = true
+        }
+    }
 
     val isVaultSelectionActive = selectedVaultUris.isNotEmpty() && isVaultUnlocked && !showChangePinFlow
 
@@ -339,12 +478,16 @@ fun PrivateVaultScreen(
                             .clip(CircleShape)
                             .background(onyxTheme.glassSurfaceColor)
                             .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, CircleShape)
-                            .clickable { showChangePinFlow = true }
+                            .clickable {
+                                securityDialogFeedback = null
+                                biometricStatus = OnyxVaultBiometricHelper.checkBiometricStatus(context)
+                                showVaultSecurityDialog = true
+                            }
                             .testTag("vault_change_pin_button")
                     ) {
                         Icon(
                             imageVector = Icons.Default.Key,
-                            contentDescription = "Change PIN",
+                            contentDescription = "Vault Security",
                             tint = TextPrimary,
                             modifier = Modifier.size(18.dp)
                         )
@@ -355,11 +498,15 @@ fun PrivateVaultScreen(
 
         Box(modifier = Modifier.fillMaxSize()) {
             if (!isPinConfigured || showChangePinFlow) {
+                val isInitialSetup = !isPinConfigured
                 VaultPinSetupView(
                     isChangingExisting = showChangePinFlow,
                     onSavePin = { pin, recovery ->
                         onSetupOrChangePin(pin, recovery)
                         showChangePinFlow = false
+                        if (isInitialSetup && !isBiometricEnabled && !isBiometricPromptDismissed && biometricStatus == VaultBiometricStatus.READY) {
+                            pendingBiometricOnboarding = true
+                        }
                     },
                     onCancel = if (showChangePinFlow) {
                         { showChangePinFlow = false }
@@ -373,7 +520,13 @@ fun PrivateVaultScreen(
                     onVerifyPin = onVerifyPin,
                     onVerifyRecoveryPhrase = onVerifyRecoveryPhrase,
                     onBackClick = onBackClick,
-                    enableInternalBackHandler = false
+                    enableInternalBackHandler = false,
+                    isBiometricEnabled = isBiometricEnabled,
+                    biometricNotice = biometricNotice,
+                    onUnlockWithBiometrics = onUnlockWithBiometrics,
+                    onBiometricKeyInvalidated = onBiometricKeyInvalidated,
+                    onPostBiometricNotice = onPostBiometricNotice,
+                    onClearBiometricNotice = onClearBiometricNotice
                 )
             } else {
                 // Unlocked Private Vault Content: ONLY clean centered empty state OR clean borderless list
@@ -1163,6 +1316,51 @@ fun PrivateVaultScreen(
             onDismiss = { showAddVideosDialog = false }
         )
     }
+
+    if (showVaultSecurityDialog && isPinConfigured && isVaultUnlocked) {
+        VaultSecurityDialog(
+            biometricStatus = biometricStatus,
+            isBiometricEnabled = isBiometricEnabled,
+            feedbackText = securityDialogFeedback,
+            onToggleBiometric = { enabled ->
+                if (enabled) {
+                    launchEnableBiometricScan()
+                } else {
+                    securityDialogFeedback = null
+                    onSetBiometricEnabled(false)
+                }
+            },
+            onChangePin = {
+                showVaultSecurityDialog = false
+                showChangePinFlow = true
+            },
+            onDismiss = {
+                securityDialogFeedback = null
+                showVaultSecurityDialog = false
+            }
+        )
+    }
+
+    if (
+        showBiometricOnboardingDialog &&
+        isPinConfigured &&
+        isVaultUnlocked &&
+        !showChangePinFlow &&
+        !isBiometricEnabled &&
+        !isBiometricPromptDismissed &&
+        biometricStatus == VaultBiometricStatus.READY
+    ) {
+        VaultBiometricOnboardingDialog(
+            feedbackText = onboardingFeedback,
+            onEnable = launchEnableBiometricScan,
+            onNotNow = {
+                onboardingFeedback = null
+                pendingBiometricOnboarding = false
+                showBiometricOnboardingDialog = false
+                onDismissBiometricPrompt()
+            }
+        )
+    }
 }
 
 @Composable
@@ -1389,6 +1587,274 @@ private fun DeleteVaultVideosConfirmDialog(
 }
 
 @Composable
+private fun VaultSecurityDialog(
+    biometricStatus: VaultBiometricStatus,
+    isBiometricEnabled: Boolean,
+    feedbackText: String?,
+    onToggleBiometric: (Boolean) -> Unit,
+    onChangePin: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val onyxTheme = LocalOnyxThemeState.current
+    val accent = onyxTheme.accentColor
+    val canToggleBiometric = biometricStatus == VaultBiometricStatus.READY || isBiometricEnabled
+
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 400.dp)
+                .onyxGlassSurface(
+                    shape = RoundedCornerShape(24.dp),
+                    theme = onyxTheme,
+                    useLiveBackdropBlur = false,
+                    isModal = true
+                )
+                .padding(22.dp)
+                .testTag("vault_security_dialog")
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Default.Security,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(22.dp)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = "Vault Security",
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 19.sp,
+                    color = TextPrimary
+                )
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            if (biometricStatus != VaultBiometricStatus.UNAVAILABLE) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(onyxTheme.glassSurfaceColor)
+                        .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(16.dp))
+                        .clickable(enabled = canToggleBiometric) {
+                            onToggleBiometric(!isBiometricEnabled)
+                        }
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                        .testTag("vault_security_biometric_row")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Fingerprint,
+                            contentDescription = null,
+                            tint = if (canToggleBiometric && isBiometricEnabled) accent else TextSecondary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "Fingerprint Unlock",
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 14.sp,
+                                color = if (canToggleBiometric) TextPrimary else TextMuted
+                            )
+                            Text(
+                                text = if (biometricStatus == VaultBiometricStatus.NONE_ENROLLED && !isBiometricEnabled) {
+                                    "Enroll a fingerprint in Android Settings first"
+                                } else {
+                                    "Use Class 3 biometrics to unlock your Vault"
+                                },
+                                fontSize = 11.5.sp,
+                                color = TextSecondary
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    OnyxSwitch(
+                        checked = isBiometricEnabled,
+                        enabled = canToggleBiometric,
+                        onCheckedChange = onToggleBiometric
+                    )
+                }
+
+                if (feedbackText != null) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = feedbackText,
+                        fontSize = 12.sp,
+                        color = accent,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(onyxTheme.glassSurfaceColor)
+                    .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(16.dp))
+                    .clickable(onClick = onChangePin)
+                    .padding(horizontal = 14.dp, vertical = 14.dp)
+                    .testTag("vault_security_change_pin_row")
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Key,
+                        contentDescription = null,
+                        tint = TextPrimary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            text = "Change Vault PIN",
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp,
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = "Update your 4-digit Private Vault passcode",
+                            fontSize = 11.5.sp,
+                            color = TextSecondary
+                        )
+                    }
+                }
+                Icon(
+                    imageVector = Icons.Default.ChevronRight,
+                    contentDescription = null,
+                    tint = TextSecondary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Row(
+                horizontalArrangement = Arrangement.End,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                TextButton(onClick = onDismiss) {
+                    Text("Done", color = accent, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VaultBiometricOnboardingDialog(
+    feedbackText: String?,
+    onEnable: () -> Unit,
+    onNotNow: () -> Unit
+) {
+    val onyxTheme = LocalOnyxThemeState.current
+    val accent = onyxTheme.accentColor
+
+    Dialog(onDismissRequest = onNotNow) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 380.dp)
+                .onyxGlassSurface(
+                    shape = RoundedCornerShape(24.dp),
+                    theme = onyxTheme,
+                    useLiveBackdropBlur = false,
+                    isModal = true
+                )
+                .padding(24.dp)
+                .testTag("vault_biometric_onboarding_dialog")
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(60.dp)
+                    .clip(CircleShape)
+                    .background(accent.copy(alpha = 0.14f))
+                    .border(1.dp, accent.copy(alpha = 0.35f), CircleShape)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Fingerprint,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(30.dp)
+                )
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+            Text(
+                text = "Enable Fingerprint Unlock?",
+                fontFamily = SpaceGroteskFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 19.sp,
+                color = TextPrimary,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "Unlock your Private Vault instantly with your fingerprint. Your 4-digit Vault PIN remains the only fallback.",
+                fontSize = 13.5.sp,
+                color = TextSecondary,
+                textAlign = TextAlign.Center
+            )
+            if (feedbackText != null) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = feedbackText,
+                    fontSize = 12.sp,
+                    color = accent,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center
+                )
+            }
+            Spacer(modifier = Modifier.height(20.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                TextButton(
+                    onClick = onNotNow,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("vault_biometric_onboarding_not_now")
+                ) {
+                    Text("Not now", color = TextSecondary, fontWeight = FontWeight.Medium)
+                }
+                Button(
+                    onClick = onEnable,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = accent,
+                        contentColor = contrastContentColor(accent)
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("vault_biometric_onboarding_enable")
+                ) {
+                    Text("Enable", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun VaultPinSetupView(
     isChangingExisting: Boolean,
     onSavePin: (String, String) -> Unit,
@@ -1570,13 +2036,21 @@ fun VaultPinPadLockView(
     onVerifyRecoveryPhrase: (String) -> Boolean,
     onBackClick: () -> Unit = {},
     showTopBackArrow: Boolean = false,
-    enableInternalBackHandler: Boolean = true
+    enableInternalBackHandler: Boolean = true,
+    isBiometricEnabled: Boolean = false,
+    biometricNotice: String? = null,
+    onUnlockWithBiometrics: () -> Unit = {},
+    onBiometricKeyInvalidated: () -> Unit = {},
+    onPostBiometricNotice: (String) -> Unit = {},
+    onClearBiometricNotice: () -> Unit = {}
 ) {
     // Point 3: High-priority BackHandler when hosted standalone; when hosted in PrivateVaultScreen,
     // outer OnyxPredictiveBackContainer handles 1:1 finger-tracked Predictive Back to Home.
     BackHandler(enabled = enableInternalBackHandler) {
         onBackClick()
     }
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val onyxTheme = LocalOnyxThemeState.current
     val haptic = LocalHapticFeedback.current
     val accent = onyxTheme.accentColor
@@ -1593,6 +2067,94 @@ fun VaultPinPadLockView(
     var errorText by remember { mutableStateOf<String?>(null) }
     var showRecoveryDialog by remember { mutableStateOf(false) }
     var recoveryInput by remember { mutableStateOf("") }
+    var biometricStatus by remember { mutableStateOf(OnyxVaultBiometricHelper.checkBiometricStatus(context)) }
+    var isResumed by remember { mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
+    var hasAutoPromptedThisLock by rememberSaveable { mutableStateOf(false) }
+
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    biometricStatus = OnyxVaultBiometricHelper.checkBiometricStatus(context)
+                    isResumed = true
+                }
+                Lifecycle.Event.ON_PAUSE,
+                Lifecycle.Event.ON_STOP -> {
+                    isResumed = false
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    val currentOnUnlockWithBiometrics by rememberUpdatedState(onUnlockWithBiometrics)
+    val currentOnPostBiometricNotice by rememberUpdatedState(onPostBiometricNotice)
+    val currentOnClearBiometricNotice by rememberUpdatedState(onClearBiometricNotice)
+    val currentOnBiometricKeyInvalidated by rememberUpdatedState(onBiometricKeyInvalidated)
+
+    val unlockBiometricLauncher = rememberAuthenticationLauncher(
+        resultCallback = { result ->
+            when (result) {
+                is AuthenticationResult.Success -> {
+                    currentOnClearBiometricNotice()
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    currentOnUnlockWithBiometrics()
+                }
+                is AuthenticationResult.CustomFallbackSelected -> {
+                    // User tapped "Use Vault PIN" — stay quietly on keypad.
+                }
+                is AuthenticationResult.Error -> {
+                    when (result.errorCode) {
+                        BiometricPrompt.ERROR_LOCKOUT,
+                        BiometricPrompt.ERROR_LOCKOUT_PERMANENT -> {
+                            currentOnPostBiometricNotice("Too many attempts — enter your Vault PIN")
+                        }
+                        BiometricPrompt.ERROR_USER_CANCELED,
+                        BiometricPrompt.ERROR_NEGATIVE_BUTTON,
+                        BiometricPrompt.ERROR_CANCELED -> {
+                            // Silently remain on PIN keypad.
+                        }
+                        else -> Unit
+                    }
+                }
+            }
+        }
+    )
+
+    val launchBiometricUnlock: () -> Unit = {
+        when (val prep = OnyxVaultBiometricHelper.prepareStrongCryptoObject()) {
+            is VaultCryptoPrepResult.Ready -> {
+                unlockBiometricLauncher.launch(
+                    OnyxVaultBiometricHelper.buildVaultBiometricRequest(
+                        cryptoObject = prep.cryptoObject
+                    )
+                )
+            }
+            VaultCryptoPrepResult.EnrollmentChanged -> {
+                currentOnBiometricKeyInvalidated()
+            }
+            VaultCryptoPrepResult.FallbackWithoutCrypto -> {
+                unlockBiometricLauncher.launch(
+                    OnyxVaultBiometricHelper.buildVaultBiometricRequest(
+                        cryptoObject = null
+                    )
+                )
+            }
+        }
+    }
+
+    val showBiometricButton = isBiometricEnabled && biometricStatus == VaultBiometricStatus.READY
+
+    LaunchedEffect(isBiometricEnabled, biometricStatus, isResumed) {
+        if (isBiometricEnabled && biometricStatus == VaultBiometricStatus.READY && isResumed && !hasAutoPromptedThisLock) {
+            hasAutoPromptedThisLock = true
+            launchBiometricUnlock()
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -1712,6 +2274,34 @@ fun VaultPinPadLockView(
                     fontSize = 12.sp,
                     color = NocturneCoral
                 )
+            } else if (!biometricNotice.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(onyxTheme.glassSurfaceColor)
+                        .border(onyxTheme.glassBorderWidth, accent.copy(alpha = 0.4f), CircleShape)
+                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                        .testTag("vault_biometric_notice")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Fingerprint,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = biometricNotice,
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 12.sp,
+                        color = TextPrimary,
+                        textAlign = TextAlign.Center
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(24.dp))
@@ -1739,7 +2329,9 @@ fun VaultPinPadLockView(
                     if (enteredPin.isNotEmpty()) {
                         enteredPin = enteredPin.dropLast(1)
                     }
-                }
+                },
+                showBiometricButton = showBiometricButton,
+                onBiometricClick = launchBiometricUnlock
             )
 
             if (hasRecoveryPhrase) {
@@ -1874,9 +2466,12 @@ private fun PinDotsRow(enteredLength: Int, hasError: Boolean) {
 @Composable
 private fun GlassNumericPinPad(
     onDigitClick: (String) -> Unit,
-    onBackspace: () -> Unit
+    onBackspace: () -> Unit,
+    showBiometricButton: Boolean = false,
+    onBiometricClick: () -> Unit = {}
 ) {
     val onyxTheme = LocalOnyxThemeState.current
+    val accent = onyxTheme.accentColor
     val rows = listOf(
         listOf("1", "2", "3"),
         listOf("4", "5", "6"),
@@ -1896,7 +2491,30 @@ private fun GlassNumericPinPad(
                 row.forEach { key ->
                     when (key) {
                         "" -> {
-                            Spacer(modifier = Modifier.size(68.dp))
+                            if (showBiometricButton) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(68.dp)
+                                        .onyxGlassSurface(
+                                            shape = CircleShape,
+                                            theme = onyxTheme,
+                                            useLiveBackdropBlur = false,
+                                            isElevated = false
+                                        )
+                                        .clickable { onBiometricClick() }
+                                        .testTag("pin_pad_biometric")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Fingerprint,
+                                        contentDescription = "Unlock with Fingerprint",
+                                        tint = accent,
+                                        modifier = Modifier.size(28.dp)
+                                    )
+                                }
+                            } else {
+                                Spacer(modifier = Modifier.size(68.dp))
+                            }
                         }
                         "DEL" -> {
                             Box(

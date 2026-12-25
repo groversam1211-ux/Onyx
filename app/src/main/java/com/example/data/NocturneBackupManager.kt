@@ -54,6 +54,8 @@ object NocturneBackupManager {
         "stage3_vault_pin_sha256",
         "stage3_vault_recovery_sha256",
         "stage3_vault_locked_uris",
+        "stage3_vault_biometric_enabled",
+        "stage3_vault_biometric_prompt_dismissed",
         "vault_items_json",
         "locked_vault_uris",
         "os_api_key",

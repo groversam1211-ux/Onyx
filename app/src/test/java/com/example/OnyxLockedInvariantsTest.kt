@@ -187,4 +187,95 @@ class OnyxLockedInvariantsTest {
             edgeItem.subtitle
         )
     }
+
+    @Test
+    fun `vault biometric defaults are false and backup export and import strip both biometric keys`() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val prefs = com.example.data.NocturnePrefs(context)
+        prefs.getSharedPreferencesForBackup().edit().clear().commit()
+
+        assertFalse(prefs.vaultBiometricEnabled)
+        assertFalse(prefs.vaultBiometricPromptDismissed)
+
+        prefs.vaultBiometricEnabled = true
+        prefs.vaultBiometricPromptDismissed = true
+
+        val exported = com.example.data.NocturneBackupManager.exportBackup(prefs)
+        assertFalse(exported.json.contains(com.example.data.NocturnePrefs.KEY_VAULT_BIOMETRIC_ENABLED))
+        assertFalse(exported.json.contains(com.example.data.NocturnePrefs.KEY_VAULT_BIOMETRIC_PROMPT_DISMISSED))
+
+        // Importing a crafted backup attempting to inject biometric keys must ignore them.
+        val craftedJson = """
+            {
+              "app": "Onyx",
+              "schemaVersion": 1,
+              "exportedAtMs": 1700000000000,
+              "settings": {
+                "stage3_vault_biometric_enabled": true,
+                "stage3_vault_biometric_prompt_dismissed": true
+              },
+              "historyAndState": {}
+            }
+        """.trimIndent()
+        val parsed = com.example.data.NocturneBackupManager.parseAndValidateBackup(craftedJson).getOrThrow()
+
+        prefs.getSharedPreferencesForBackup().edit().clear().commit()
+        com.example.data.NocturneBackupManager.applyBackup(prefs, parsed, includeHistory = false)
+        assertFalse(prefs.vaultBiometricEnabled)
+        assertFalse(prefs.vaultBiometricPromptDismissed)
+    }
+
+    @Test
+    fun `vault biometric enable sets promptDismissed, clear PIN disables biometric, and invalidation posts notice`() {
+        val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>()
+        val prefs = com.example.data.NocturnePrefs(app)
+        prefs.getSharedPreferencesForBackup().edit().clear().commit()
+
+        val vm = com.example.ui.NocturneViewModel(app)
+        assertFalse(vm.isVaultBiometricEnabled.value)
+        assertFalse(vm.isVaultBiometricPromptDismissed.value)
+
+        // Enabling without a configured PIN must remain false.
+        vm.setVaultBiometricEnabled(true)
+        assertFalse(vm.isVaultBiometricEnabled.value)
+        assertFalse(vm.isVaultBiometricPromptDismissed.value)
+
+        // Configuring PIN then enabling biometrics marks onboarding prompt dismissed.
+        vm.setupOrUpdateVaultPin("1234", "")
+        vm.setVaultBiometricEnabled(true)
+        assertTrue(vm.isVaultBiometricEnabled.value)
+        assertTrue(vm.isVaultBiometricPromptDismissed.value)
+        assertTrue(prefs.vaultBiometricEnabled)
+        assertTrue(prefs.vaultBiometricPromptDismissed)
+
+        // Keystore enrollment change disables biometric unlock and posts calm notice.
+        vm.handleVaultBiometricKeyInvalidated()
+        assertFalse(vm.isVaultBiometricEnabled.value)
+        assertFalse(prefs.vaultBiometricEnabled)
+        assertEquals("New biometric detected — enter your Vault PIN", vm.vaultBiometricNotice.value)
+
+        // Clearing PIN resets biometric flag and notice.
+        vm.setVaultBiometricEnabled(true)
+        assertTrue(vm.isVaultBiometricEnabled.value)
+        vm.clearVaultPinAndResetSecurity()
+        assertFalse(vm.isVaultPinConfigured.value)
+        assertFalse(vm.isVaultBiometricEnabled.value)
+        assertFalse(prefs.vaultBiometricEnabled)
+        assertNull(vm.vaultBiometricNotice.value)
+    }
+
+    @Test
+    fun `settings search returns Vault Fingerprint Unlock as navigation-only entry`() {
+        val fpResults = com.example.ui.settings.searchSettingsRegistry("fingerprint")
+        val fpItem = fpResults.firstOrNull { it.id == "gen_vault_fingerprint" }
+        assertTrue(fpItem != null)
+        assertEquals("Vault Fingerprint Unlock", fpItem!!.title)
+        assertEquals(com.example.model.SettingsCategory.GENERAL, fpItem.category)
+        assertFalse(fpItem.isToggle)
+
+        val bioResults = com.example.ui.settings.searchSettingsRegistry("biometric")
+        val bioItem = bioResults.firstOrNull { it.id == "gen_vault_fingerprint" }
+        assertTrue(bioItem != null)
+        assertFalse(bioItem!!.isToggle)
+    }
 }
