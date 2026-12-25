@@ -754,6 +754,7 @@ fun NocturnePlayerScreen(
     var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
     val playerViewRefState by rememberUpdatedState(playerViewRef)
     var activeVideoSurfaceView by remember { mutableStateOf<SurfaceView?>(null) }
+    var isClosingPlayer by remember { mutableStateOf(false) }
     var isComparingOriginalColor by remember(playerSessionId) { mutableStateOf(false) }
     val effectiveDisplaySettings = if (isComparingOriginalColor) {
         displaySettings.withBypassedColorsForCompare()
@@ -1700,32 +1701,46 @@ fun NocturnePlayerScreen(
     }
 
     val handleExitPlayer: () -> Unit = {
-        // Point 2.2: Frame 0 instant exit — clear back-exit prompt, active player toasts, scrubbing state,
-        // restore system bars & silence audio (<1ms), then trigger navigation back cleanly.
-        clearBackExitPrompt()
-        playerEngine.dismissGlassToast()
-        if (isSeekBarScrubbing || isHorizontalSwipeSeeking) {
-            playerEngine.stopScrubbing(scrubPreviewPositionMsState.longValue, canceled = true)
-        } else {
-            playerEngine.disableScrubbingMode()
+        if (!isClosingPlayer) {
+            isClosingPlayer = true
+            clearBackExitPrompt()
+            playerEngine.dismissGlassToast()
+            if (isSeekBarScrubbing || isHorizontalSwipeSeeking) {
+                playerEngine.stopScrubbing(scrubPreviewPositionMsState.longValue, canceled = true)
+            } else {
+                playerEngine.disableScrubbingMode()
+            }
+            isSeekBarScrubbing = false
+            isHorizontalSwipeSeeking = false
+            isTouchingSeekbar = false
+            playerEngine.setScrubbingToleranceFraction(null)
+            if (!isBackgroundPlay && !isInAppPipActive) {
+                exoPlayer?.playWhenReady = false
+            }
+            // Synchronously detach & hide video surface before removing the player screen so
+            // WindowManager never snapshots a half-detached/cropped SurfaceView during rotation.
+            playerViewRef?.let { pv ->
+                val sv = pv.videoSurfaceView as? SurfaceView
+                val tv = pv.videoSurfaceView as? TextureView
+                com.example.player.OnyxAssSupport.removeAssOverlayFromPlayerView(pv)
+                if (sv != null) {
+                    runCatching { (pv.player as? ExoPlayer)?.clearVideoSurfaceView(sv) }
+                    sv.visibility = View.GONE
+                } else if (tv != null) {
+                    runCatching { (pv.player as? ExoPlayer)?.clearVideoTextureView(tv) }
+                    tv.visibility = View.GONE
+                }
+                pv.player = null
+                pv.visibility = View.GONE
+                pv.onPause()
+                if (sv != null && activeVideoSurfaceView === sv) {
+                    activeVideoSurfaceView = null
+                    playerEngine.registerBoundSurfaceView(null)
+                }
+            }
+            restoreSystemBrightness()
+            onBackToLibrary()
         }
-        isSeekBarScrubbing = false
-        isHorizontalSwipeSeeking = false
-        isTouchingSeekbar = false
-        playerEngine.setScrubbingToleranceFraction(null)
-        if (!isBackgroundPlay && !isInAppPipActive) {
-            exoPlayer?.playWhenReady = false
-        }
-        restoreSystemBrightness()
-        val activity = context as? Activity
-        val window = activity?.window
-        if (window != null && !view.isInEditMode) {
-            WindowCompat.getInsetsController(window, view).show(WindowInsetsCompat.Type.systemBars())
-        }
-        if (activity != null && !isInAppPipActive && !isSystemPipMode) {
-            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        }
-        onBackToLibrary()
     }
 
     // Initial one-shot System PiP state sync on mount (live transitions are driven directly by
@@ -2055,7 +2070,7 @@ fun NocturnePlayerScreen(
         videoHeight,
         videoUnappliedRotationDegrees
     ) {
-        if (hasManualOrientationOverride) return@LaunchedEffect
+        if (isClosingPlayer || hasManualOrientationOverride) return@LaunchedEffect
         val activity = context as? Activity ?: return@LaunchedEffect
         val targetOrientation = com.example.player.resolvePreferredPlayerOrientation(
             defaultOrientation = globalSettings.defaultOrientation,
@@ -2128,11 +2143,6 @@ fun NocturnePlayerScreen(
                 val restoreLightBars = (currentBaseThemeMode == AppBaseThemeMode.LIGHT)
                 insetsController.isAppearanceLightStatusBars = restoreLightBars
                 insetsController.isAppearanceLightNavigationBars = restoreLightBars
-                insetsController.show(WindowInsetsCompat.Type.systemBars())
-            }
-            // Defer orientation reset past Frame 0 so Back navigation renders Library instantaneously
-            view.post {
-                activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             }
         }
     }
@@ -2679,7 +2689,7 @@ fun NocturnePlayerScreen(
                 }
                 .zIndex(0f)
         ) {
-            if (exoPlayer != null && displaySettings.videoDisplayEnabled) {
+            if (exoPlayer != null && displaySettings.videoDisplayEnabled && !isClosingPlayer) {
                 // Parts 3 & 4: Media3 PlayerView exclusively owns surface binding & stays permanently locked to RESIZE_MODE_FIT.
                 // Never recreate PlayerView on clip switches (Next/Previous); only re-key on a fresh player session,
                 // explicit surfaceGeneration recovery, or latched SurfaceView <-> TextureView switch.
@@ -6011,8 +6021,16 @@ fun NocturnePlayerScreen(
         if (activePlaybackError != null && !isSystemPipMode) {
             OnyxPlaybackErrorDialog(
                 error = activePlaybackError,
-                onDismiss = { onBackToLibrary() },
+                onDismiss = { handleExitPlayer() },
                 modifier = Modifier.zIndex(95f)
+            )
+        }
+        if (isClosingPlayer) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(OledBlack)
+                    .zIndex(1000f)
             )
         }
     }
@@ -7231,6 +7249,129 @@ internal fun adaptiveTimelinePollIntervalMs(refreshRateHz: Float): Long {
 // SECTION 4: ZERO-JITTER SINGLE-AXIS CANVAS TIMELINE SCRUBBER (7 STYLES)
 // ============================================================================
 
+private fun findCubicTForX(
+    x0: Float,
+    x1: Float,
+    x2: Float,
+    x3: Float,
+    targetX: Float
+): Float {
+    if (targetX <= x0) return 0f
+    if (targetX >= x3) return 1f
+    var lo = 0f
+    var hi = 1f
+    for (i in 0 until 10) {
+        val mid = (lo + hi) * 0.5f
+        val inv = 1f - mid
+        val bx = inv * inv * inv * x0 +
+            3f * inv * inv * mid * x1 +
+            3f * inv * mid * mid * x2 +
+            mid * mid * mid * x3
+        if (bx < targetX) lo = mid else hi = mid
+    }
+    return (lo + hi) * 0.5f
+}
+
+private fun subdivideCubicBezier(
+    out: FloatArray,
+    x0: Float, y0: Float,
+    x1: Float, y1: Float,
+    x2: Float, y2: Float,
+    x3: Float, y3: Float,
+    t: Float,
+    keepRight: Boolean
+) {
+    val x01 = x0 + (x1 - x0) * t
+    val y01 = y0 + (y1 - y0) * t
+    val x12 = x1 + (x2 - x1) * t
+    val y12 = y1 + (y2 - y1) * t
+    val x23 = x2 + (x3 - x2) * t
+    val y23 = y2 + (y3 - y2) * t
+    val x012 = x01 + (x12 - x01) * t
+    val y012 = y01 + (y12 - y01) * t
+    val x123 = x12 + (x23 - x12) * t
+    val y123 = y12 + (y23 - y12) * t
+    val x0123 = x012 + (x123 - x012) * t
+    val y0123 = y012 + (y123 - y012) * t
+    if (keepRight) {
+        out[0] = x0123; out[1] = y0123
+        out[2] = x123; out[3] = y123
+        out[4] = x23; out[5] = y23
+        out[6] = x3; out[7] = y3
+    } else {
+        out[0] = x0; out[1] = y0
+        out[2] = x01; out[3] = y01
+        out[4] = x012; out[5] = y012
+        out[6] = x0123; out[7] = y0123
+    }
+}
+
+/**
+ * Builds an exact, allocation-free analytic cubic Bezier sine/cosine wave strictly spanning
+ * `[startX, endX]` using de Casteljau endpoint subdivision so rounded stroke caps render cleanly
+ * with zero flat-clipped stubs, zero polyline stair-stepping, and zero per-frame allocations.
+ */
+internal fun buildM3eCubicWavePath(
+    path: Path,
+    scratch: FloatArray,
+    startX: Float,
+    endX: Float,
+    centerY: Float,
+    wavelengthPx: Float,
+    amplitudePx: Float,
+    phaseCycles: Float
+): Boolean {
+    path.reset()
+    if (endX <= startX + 0.5f) return false
+    val safeWavelength = wavelengthPx.coerceAtLeast(4f)
+    val halfWave = safeWavelength * 0.5f
+    val ctrlOffset = 0.36338f * halfWave
+    val normalizedPhase = ((phaseCycles % 1f) + 1f) % 1f
+    var x = startX - normalizedPhase * safeWavelength
+    var atCrest = true
+    var started = false
+    while (x < endX) {
+        val nextX = x + halfWave
+        if (nextX <= startX) {
+            x = nextX
+            atCrest = !atCrest
+            continue
+        }
+        var sx0 = x
+        var sy0 = if (atCrest) centerY - amplitudePx else centerY + amplitudePx
+        var sx1 = x + ctrlOffset
+        var sy1 = sy0
+        var sx3 = nextX
+        var sy3 = if (atCrest) centerY + amplitudePx else centerY - amplitudePx
+        var sx2 = nextX - ctrlOffset
+        var sy2 = sy3
+        if (sx0 < startX) {
+            val tStart = findCubicTForX(sx0, sx1, sx2, sx3, startX)
+            subdivideCubicBezier(scratch, sx0, sy0, sx1, sy1, sx2, sy2, sx3, sy3, tStart, keepRight = true)
+            sx0 = scratch[0]; sy0 = scratch[1]
+            sx1 = scratch[2]; sy1 = scratch[3]
+            sx2 = scratch[4]; sy2 = scratch[5]
+            sx3 = scratch[6]; sy3 = scratch[7]
+        }
+        if (sx3 > endX) {
+            val tEnd = findCubicTForX(sx0, sx1, sx2, sx3, endX)
+            subdivideCubicBezier(scratch, sx0, sy0, sx1, sy1, sx2, sy2, sx3, sy3, tEnd, keepRight = false)
+            sx0 = scratch[0]; sy0 = scratch[1]
+            sx1 = scratch[2]; sy1 = scratch[3]
+            sx2 = scratch[4]; sy2 = scratch[5]
+            sx3 = scratch[6]; sy3 = scratch[7]
+        }
+        if (!started) {
+            path.moveTo(sx0, sy0)
+            started = true
+        }
+        path.cubicTo(sx1, sy1, sx2, sy2, sx3, sy3)
+        x = nextX
+        atCrest = !atCrest
+    }
+    return started
+}
+
 @Composable
 private fun OnyxCapsuleTimelineScrubber(
     currentPositionMs: Long,
@@ -7278,12 +7419,11 @@ private fun OnyxCapsuleTimelineScrubber(
     val dragFraction = (resolvedDragMs.toFloat() / safeDur.toFloat()).coerceIn(0f, 1f)
     val displayFraction = if (isDragging) dragFraction else liveFraction
 
-    // Smooth wave phase driven by withInfiniteAnimationFrameMillis ONLY when isPlaying && !isDragging
+    // Smooth wave phase driven by withInfiniteAnimationFrameMillis ONLY for legacy WAVY / SQUIGGLY
     var wavePhase by remember { mutableFloatStateOf(0f) }
     val animateWave = isPlaying && !isDragging && (
         sliderTheme == PlayerSliderTheme.WAVY ||
-            sliderTheme == PlayerSliderTheme.SQUIGGLY ||
-            sliderTheme == PlayerSliderTheme.MATERIAL_EXPRESSIVE
+            sliderTheme == PlayerSliderTheme.SQUIGGLY
         )
 
     LaunchedEffect(animateWave) {
@@ -7297,6 +7437,36 @@ private fun OnyxCapsuleTimelineScrubber(
                     }
                     prevMillis = frameMillis
                 }
+            }
+        }
+    }
+
+    // Material Expressive ONLY: deferred draw-phase 144Hz wave clock + smooth pause/scrub flatten
+    // (state objects are intentionally read strictly inside Canvas to guarantee 0 per-frame recompositions).
+    val m3eWavePhaseState = remember { mutableFloatStateOf(0f) }
+    val m3eAmplitudeTarget = if (
+        sliderTheme == PlayerSliderTheme.MATERIAL_EXPRESSIVE &&
+        isPlaying &&
+        !isDragging
+    ) 1f else 0f
+    val m3eWaveAmplitudeFactorState = animateFloatAsState(
+        targetValue = m3eAmplitudeTarget,
+        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+        label = "m3eWaveAmplitude"
+    )
+    LaunchedEffect(sliderTheme, isPlaying, isDragging) {
+        if (sliderTheme != PlayerSliderTheme.MATERIAL_EXPRESSIVE) return@LaunchedEffect
+        val shouldRun = (isPlaying && !isDragging) || m3eWaveAmplitudeFactorState.value > 0.005f
+        if (!shouldRun) return@LaunchedEffect
+        val cyclesPerSecond = 21f / 26f // Calm ~21 dp/s phase drift for a 26 dp wavelength
+        var prevNanos = -1L
+        while (isPlaying && !isDragging || m3eWaveAmplitudeFactorState.value > 0.005f) {
+            withFrameNanos { frameNanos ->
+                if (prevNanos >= 0L) {
+                    val dtSec = ((frameNanos - prevNanos).coerceIn(0L, 64_000_000L)) / 1_000_000_000f
+                    m3eWavePhaseState.floatValue = (m3eWavePhaseState.floatValue + dtSec * cyclesPerSecond) % 1f
+                }
+                prevNanos = frameNanos
             }
         }
     }
@@ -7321,6 +7491,7 @@ private fun OnyxCapsuleTimelineScrubber(
     val scrubberContainerHeight = if (sliderTheme == PlayerSliderTheme.LIQUID_CAPSULE) 36.dp else 32.dp
 
     val reusableWavePath = remember { Path() }
+    val reusableM3eBezierScratch = remember { FloatArray(8) }
 
     Box(
         contentAlignment = Alignment.CenterStart,
@@ -8083,33 +8254,34 @@ private fun OnyxCapsuleTimelineScrubber(
                         )
                     }
 
-                    // Played wavy track (straightens cleanly when paused or dragging)
+                    // Played wavy track: exact analytic cubic Bezier curves with deferred 144Hz draw-phase motion
+                    // and smooth 260ms flatten-to-line when paused or actively scrubbing.
                     val playedEnd = (clampedThumbX - gapPx).coerceAtLeast(0f)
                     if (playedEnd > 1f) {
-                        val amp = if (isPlaying && !isDragging) 3.dp.toPx() else 0f
-                        if (amp > 0.1f) {
+                        val amp = 3.2.dp.toPx() * m3eWaveAmplitudeFactorState.value
+                        if (amp > 0.08f) {
                             val wavelength = 26.dp.toPx()
-                            val freq = (2f * PI.toFloat()) / wavelength
-                            val step = 3.dp.toPx()
-                            reusableWavePath.reset()
-                            reusableWavePath.moveTo(0f, centerY + kotlin.math.sin(wavePhase) * amp)
-                            var x = step
-                            while (x < playedEnd) {
-                                reusableWavePath.lineTo(
-                                    x,
-                                    centerY + kotlin.math.sin(x * freq + wavePhase) * amp
-                                )
-                                x += step
-                            }
-                            reusableWavePath.lineTo(
-                                playedEnd,
-                                centerY + kotlin.math.sin(playedEnd * freq + wavePhase) * amp
-                            )
-                            drawPath(
+                            val hasSegment = buildM3eCubicWavePath(
                                 path = reusableWavePath,
-                                color = playedTrackColor,
-                                style = Stroke(width = trackH, cap = StrokeCap.Round)
+                                scratch = reusableM3eBezierScratch,
+                                startX = 0f,
+                                endX = playedEnd,
+                                centerY = centerY,
+                                wavelengthPx = wavelength,
+                                amplitudePx = amp,
+                                phaseCycles = m3eWavePhaseState.floatValue
                             )
+                            if (hasSegment) {
+                                drawPath(
+                                    path = reusableWavePath,
+                                    color = playedTrackColor,
+                                    style = Stroke(
+                                        width = trackH,
+                                        cap = StrokeCap.Round,
+                                        join = StrokeJoin.Round
+                                    )
+                                )
+                            }
                         } else {
                             drawLine(
                                 color = playedTrackColor,

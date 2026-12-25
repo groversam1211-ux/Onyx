@@ -4316,6 +4316,13 @@ class NocturneViewModel @JvmOverloads constructor(
             _isInAppPipActive.value = false
             _currentVideoBookmarks.value = prefs.getBookmarks(candidateUriStr)
             if (playerEngine.resumeFromWarmStandby(scopedQueue)) {
+                com.example.player.resolvePreferredPlayerOrientation(
+                    defaultOrientation = _globalSettings.value.defaultOrientation,
+                    width = refreshed.width,
+                    height = refreshed.height
+                )?.let { targetOrientation ->
+                    onRequestPreOrientation?.invoke(targetOrientation)
+                }
                 prefs.saveActivePlayerSession(
                     uriString = candidateUriStr,
                     title = refreshed.title,

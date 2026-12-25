@@ -180,6 +180,7 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.delay
@@ -3337,6 +3338,7 @@ private fun PlayerSliderThemePreviewCard(
                 com.example.ui.player.resolveM3eCinemaTokens(previewAccent, onyxTheme.m3Primary)
             }
             val m3WavePreviewPath = remember { Path() }
+            val m3WavePreviewScratch = remember { FloatArray(8) }
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -3640,20 +3642,27 @@ private fun PlayerSliderThemePreviewCard(
                         if (waveEnd > 1f) {
                             val amp = 2.6.dp.toPx()
                             val waveLen = 19.dp.toPx()
-                            val freq = (2f * PI.toFloat()) / waveLen
-                            m3WavePreviewPath.reset()
-                            m3WavePreviewPath.moveTo(0f, centerY)
-                            var x = 2f
-                            while (x < waveEnd) {
-                                m3WavePreviewPath.lineTo(x, centerY + amp * sin(x * freq))
-                                x += 2f
-                            }
-                            m3WavePreviewPath.lineTo(waveEnd, centerY + amp * sin(waveEnd * freq))
-                            drawPath(
+                            val hasSegment = com.example.ui.player.buildM3eCubicWavePath(
                                 path = m3WavePreviewPath,
-                                color = waveColor,
-                                style = Stroke(width = trackH, cap = StrokeCap.Round)
+                                scratch = m3WavePreviewScratch,
+                                startX = 0f,
+                                endX = waveEnd,
+                                centerY = centerY,
+                                wavelengthPx = waveLen,
+                                amplitudePx = amp,
+                                phaseCycles = 0.25f
                             )
+                            if (hasSegment) {
+                                drawPath(
+                                    path = m3WavePreviewPath,
+                                    color = waveColor,
+                                    style = Stroke(
+                                        width = trackH,
+                                        cap = StrokeCap.Round,
+                                        join = StrokeJoin.Round
+                                    )
+                                )
+                            }
                         }
                         val rightStart = (thumbX + gapPx).coerceAtMost(size.width)
                         if (rightStart < size.width) {

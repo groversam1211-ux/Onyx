@@ -44,6 +44,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -709,13 +710,25 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            // Release peak refresh-rate lock while VideoPlayerScreen is open; restore orientation & system bars on Homepage
+            // Release peak refresh-rate lock while VideoPlayerScreen is open; restore orientation & system bars
+            // ONLY after the player SurfaceView has completely exited composition so WindowManager's rotation
+            // snapshot captures the clean, fully opaque Library UI (zero cropped video stub or white flash).
+            var wasPlayerOpen by remember { mutableStateOf(isPlayerOpen) }
             LaunchedEffect(isPlayerOpen) {
                 applyAdaptivePeakRefreshRate(isPlayerOpen = isPlayerOpen)
-                if (!isPlayerOpen) {
-                    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                    WindowInsetsControllerCompat(window, window.decorView)
-                        .show(WindowInsetsCompat.Type.systemBars())
+                if (isPlayerOpen) {
+                    wasPlayerOpen = true
+                } else {
+                    if (wasPlayerOpen) {
+                        wasPlayerOpen = false
+                        withFrameNanos { }
+                        withFrameNanos { }
+                    }
+                    if (!viewModel.isPlayerFullScreenOpen.value && !isFinishing && !isDestroyed) {
+                        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                        WindowInsetsControllerCompat(window, window.decorView)
+                            .show(WindowInsetsCompat.Type.systemBars())
+                    }
                 }
             }
 
@@ -838,12 +851,9 @@ class MainActivity : ComponentActivity() {
                             targetState = isPlayerOpen,
                             transitionSpec = {
                                 if (!targetState) {
-                                    // Exiting player: 0ms Frame-0 SurfaceView detach (ExitTransition.None) + silky library glide-in
-                                    (fadeIn(tween(durationMillis = 150, easing = FastOutSlowInEasing)) +
-                                        scaleIn(
-                                            initialScale = 0.985f,
-                                            animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing)
-                                        )).togetherWith(ExitTransition.None)
+                                    // Exiting player: instant Frame-0 swap with zero competing fadeIn/scaleIn so the
+                                    // fully opaque Library UI replaces the detached SurfaceView before orientation rotates.
+                                    EnterTransition.None.togetherWith(ExitTransition.None)
                                 } else {
                                     // Entering player: instant Frame-0 cut to pure #000000 player root so no
                                     // light-theme library frame crossfades or flashes during portrait-to-landscape rotation.
