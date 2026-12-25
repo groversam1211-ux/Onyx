@@ -126,6 +126,7 @@ internal object PocketColorBleedCache {
     private const val BLUR_RADIUS = 3
     private val cache = LruCache<String, ImageBitmap>(64)
     private val avgColorCache = LruCache<String, Int>(128)
+    private val seedColorCache = LruCache<String, Int>(128)
     private val scratchBufA = ThreadLocal.withInitial { IntArray(BLEED_W * BLEED_H) }
     private val scratchBufB = ThreadLocal.withInitial { IntArray(BLEED_W * BLEED_H) }
 
@@ -137,12 +138,41 @@ internal object PocketColorBleedCache {
         synchronized(cache) { cache.put(bleedKey, bitmap) }
     }
 
+    fun getSeedColor(bleedKey: String): Color? {
+        val packed = synchronized(seedColorCache) { seedColorCache.get(bleedKey) } ?: return null
+        return Color(packed)
+    }
+
+    private fun findAnyCachedThumbInRam(video: VideoItem): ImageBitmap? {
+        val sizes = arrayOf(
+            320 to 180,
+            360 to 240,
+            320 to 240,
+            260 to 180,
+            240 to 160
+        )
+        for ((w, h) in sizes) {
+            val key = OnyxThumbnailLoader.thumbKeyFor(video, w, h)
+            val hit = OnyxThumbnailLoader.getFromRamCache(key, isVault = false)
+            if (hit != null) return hit
+        }
+        return null
+    }
+
     suspend fun warmForVideo(context: android.content.Context, video: VideoItem?) {
         if (video == null) return
         val thumbKey = OnyxThumbnailLoader.thumbKeyFor(video, 320, 180)
         val bleedKey = bleedKeyFor(thumbKey)
-        if (get(bleedKey) != null) return
-        val src = OnyxThumbnailLoader.getFromRamCache(thumbKey, isVault = false)
+        val existingBleed = get(bleedKey)
+        if (existingBleed != null) {
+            if (getSeedColor(bleedKey) == null) {
+                withContext(FrostedBlurCache.blurDispatcher) {
+                    computeAndCacheSeedColor(bleedKey, existingBleed)
+                }
+            }
+            return
+        }
+        val src = findAnyCachedThumbInRam(video)
             ?: OnyxThumbnailLoader.loadThumbnail(
                 context = context,
                 video = video,
@@ -151,12 +181,38 @@ internal object PocketColorBleedCache {
                 isVault = false
             ) ?: return
         val blurredBleed = withContext(FrostedBlurCache.blurDispatcher) {
-            get(bleedKey) ?: downsampleAndBlur(src)?.also {
+            get(bleedKey)?.also { cached ->
+                computeAndCacheSeedColor(bleedKey, cached)
+            } ?: downsampleAndBlur(src)?.also {
                 computeAndCacheAvgColor(bleedKey, it)
+                computeAndCacheSeedColor(bleedKey, it)
             }
         }
         if (blurredBleed != null) {
             put(bleedKey, blurredBleed)
+        }
+    }
+
+    /**
+     * Zero-disk-I/O seed extraction strictly from an already-cached RAM thumbnail or bleed bitmap.
+     */
+    suspend fun warmSeedColorFromRam(video: VideoItem?): Color? {
+        if (video == null) return null
+        val thumbKey = OnyxThumbnailLoader.thumbKeyFor(video, 320, 180)
+        val bleedKey = bleedKeyFor(thumbKey)
+        getSeedColor(bleedKey)?.let { return it }
+        get(bleedKey)?.let { cachedBleed ->
+            return withContext(FrostedBlurCache.blurDispatcher) {
+                computeAndCacheSeedColor(bleedKey, cachedBleed)
+            }
+        }
+        val ramThumb = findAnyCachedThumbInRam(video) ?: return null
+        return withContext(FrostedBlurCache.blurDispatcher) {
+            val blurred = get(bleedKey) ?: downsampleAndBlur(ramThumb)?.also {
+                put(bleedKey, it)
+                computeAndCacheAvgColor(bleedKey, it)
+            } ?: return@withContext null
+            computeAndCacheSeedColor(bleedKey, blurred)
         }
     }
 
@@ -294,19 +350,82 @@ internal object PocketColorBleedCache {
             Color(packed)
         }.getOrNull()
     }
+
+    /**
+     * Chroma-weighted seed color extraction so vivid thumbnail accents (e.g., red logos, sunsets)
+     * are not washed out to neutral grey by dark backgrounds, while pure B&W frames remain neutral.
+     */
+    fun computeAndCacheSeedColor(bleedKey: String, bleed: ImageBitmap): Color? {
+        getSeedColor(bleedKey)?.let { return it }
+        return runCatching {
+            val bmp = bleed.asAndroidBitmap()
+            if (bmp.isRecycled || bmp.width <= 0 || bmp.height <= 0) return null
+            var wR = 0.0
+            var wG = 0.0
+            var wB = 0.0
+            var totalW = 0.0
+            var flatR = 0L
+            var flatG = 0L
+            var flatB = 0L
+            var count = 0L
+            for (y in 0 until bmp.height step 2) {
+                for (x in 0 until bmp.width step 2) {
+                    val px = bmp.getPixel(x, y)
+                    val r = android.graphics.Color.red(px)
+                    val g = android.graphics.Color.green(px)
+                    val b = android.graphics.Color.blue(px)
+                    flatR += r
+                    flatG += g
+                    flatB += b
+                    count++
+                    val maxC = maxOf(r, g, b)
+                    val minC = minOf(r, g, b)
+                    val chroma = maxC - minC
+                    if (chroma >= 18) {
+                        val lum = (maxC + minC) * 0.5
+                        val midWeight = if (lum in 22.0..235.0) 1.0 else 0.45
+                        val w = (chroma / 255.0) * (chroma / 255.0) * midWeight
+                        wR += r * w
+                        wG += g * w
+                        wB += b * w
+                        totalW += w
+                    }
+                }
+            }
+            if (count == 0L) return null
+            val packed = if (totalW > 0.08) {
+                android.graphics.Color.rgb(
+                    (wR / totalW).toInt().coerceIn(0, 255),
+                    (wG / totalW).toInt().coerceIn(0, 255),
+                    (wB / totalW).toInt().coerceIn(0, 255)
+                )
+            } else {
+                android.graphics.Color.rgb(
+                    (flatR / count).toInt().coerceIn(0, 255),
+                    (flatG / count).toInt().coerceIn(0, 255),
+                    (flatB / count).toInt().coerceIn(0, 255)
+                )
+            }
+            synchronized(seedColorCache) { seedColorCache.put(bleedKey, packed) }
+            Color(packed)
+        }.getOrNull()
+    }
 }
 
 /**
- * Cache-only thumbnail seed color lookup for Material 3 Expressive adaptive pastel tinting.
- * Strictly reads existing [PocketColorBleedCache] entries without decoding new bitmaps on the
- * UI thread or during scroll. Returns `null` immediately when [enabled] is false or uncached.
+ * Reactive thumbnail seed color lookup for Material 3 Expressive adaptive pastel tinting.
+ * Immediately checks [PocketColorBleedCache] and already-loaded RAM thumbnails across all folder
+ * sizes with zero disk I/O during scroll. Only when [allowDiskWarmIfMissing] is true (used strictly
+ * for the single Resume FAB) will it trigger a one-time background thumbnail load if uncached.
  */
 @Composable
 internal fun rememberCachedThumbnailSeedColor(
     video: VideoItem?,
-    enabled: Boolean
+    enabled: Boolean,
+    allowDiskWarmIfMissing: Boolean = false
 ): Color? {
     if (!enabled || video == null) return null
+    val context = LocalContext.current
     val thumbKey = remember(
         video.uriString,
         video.path,
@@ -318,12 +437,39 @@ internal fun rememberCachedThumbnailSeedColor(
     val bleedKey = remember(thumbKey) {
         PocketColorBleedCache.bleedKeyFor(thumbKey)
     }
-    return remember(bleedKey) {
-        PocketColorBleedCache.getAvgColor(bleedKey)
-            ?: PocketColorBleedCache.get(bleedKey)?.let { cachedBleed ->
-                PocketColorBleedCache.computeAndCacheAvgColor(bleedKey, cachedBleed)
-            }
+    var seedColor by remember(bleedKey) {
+        mutableStateOf(
+            PocketColorBleedCache.getSeedColor(bleedKey)
+                ?: PocketColorBleedCache.get(bleedKey)?.let { cachedBleed ->
+                    PocketColorBleedCache.computeAndCacheSeedColor(bleedKey, cachedBleed)
+                }
+        )
     }
+    LaunchedEffect(bleedKey, enabled, allowDiskWarmIfMissing) {
+        if (seedColor != null) return@LaunchedEffect
+        PocketColorBleedCache.getSeedColor(bleedKey)?.let {
+            seedColor = it
+            return@LaunchedEffect
+        }
+        val fromRam = PocketColorBleedCache.warmSeedColorFromRam(video)
+        if (fromRam != null) {
+            seedColor = fromRam
+            return@LaunchedEffect
+        }
+        if (allowDiskWarmIfMissing) {
+            PocketColorBleedCache.warmForVideo(context, video)
+            seedColor = PocketColorBleedCache.getSeedColor(bleedKey)
+                ?: PocketColorBleedCache.get(bleedKey)?.let { cachedBleed ->
+                    PocketColorBleedCache.computeAndCacheSeedColor(bleedKey, cachedBleed)
+                }
+        } else {
+            // Wait briefly for the card's own thumbnail loader to populate RAM, then sample from RAM only.
+            kotlinx.coroutines.delay(240L)
+            seedColor = PocketColorBleedCache.getSeedColor(bleedKey)
+                ?: PocketColorBleedCache.warmSeedColorFromRam(video)
+        }
+    }
+    return seedColor
 }
 
 internal fun pureGlassBleedAlpha(onyxTheme: OnyxThemeState): Float {
@@ -1155,24 +1301,35 @@ internal fun FrostedPocketFolderCard(
     }
     val interactionSource = remember { MutableInteractionSource() }
     val accentColor = if (onyxTheme.isMaterialExpressive) onyxTheme.m3Primary else onyxTheme.accentColor
+    val m3eEnabled = onyxTheme.isMaterialExpressive && onyxTheme.enableFolderEffects
     val m3eSeedColor = rememberCachedThumbnailSeedColor(
         video = frontVideo,
-        enabled = onyxTheme.isMaterialExpressive && onyxTheme.enableFolderEffects
+        enabled = m3eEnabled
     )
-    val m3ePastels = remember(m3eSeedColor, onyxTheme) {
-        if (onyxTheme.isMaterialExpressive) {
-            resolveM3eFolderPastelPair(m3eSeedColor, onyxTheme)
+    val m3ePastels = remember(m3eSeedColor, onyxTheme, m3eEnabled, folder.bucketId, folder.name) {
+        if (m3eEnabled) {
+            resolveM3eFolderPastelPair(
+                seedColor = m3eSeedColor,
+                onyxTheme = onyxTheme,
+                fallbackKey = folder.bucketId.ifBlank { folder.name }
+            )
         } else null
     }
     val animatedM3eFront by androidx.compose.animation.animateColorAsState(
         targetValue = when {
             isSelected -> onyxTheme.m3SecondaryContainer
             m3ePastels != null -> m3ePastels.frontSurface
-            else -> onyxTheme.m3SurfaceContainerLowest
+            onyxTheme.isLightTheme -> onyxTheme.m3SurfaceContainerLowest
+            else -> onyxTheme.m3SurfaceContainerHigh
         },
         animationSpec = tween(260),
         label = "frostedPocketM3eFront"
     )
+    val frostedSubtitleColor = when {
+        onyxTheme.isMaterialExpressive && isSelected -> onyxTheme.m3OnSecondaryContainer.copy(alpha = 0.82f)
+        m3ePastels != null -> m3ePastels.subtitleColor
+        else -> frostSpec.subtitleColor
+    }
 
     Box(
         modifier = Modifier
@@ -1383,7 +1540,7 @@ internal fun FrostedPocketFolderCard(
                         Icon(
                             imageVector = OnyxPinTopIcon,
                             contentDescription = "Pinned",
-                            tint = frostSpec.subtitleColor.copy(alpha = 0.85f),
+                            tint = frostedSubtitleColor.copy(alpha = 0.85f),
                             modifier = Modifier.size(13.dp)
                         )
                     }
@@ -1393,7 +1550,7 @@ internal fun FrostedPocketFolderCard(
                     text = subtitleText.ifEmpty { "Folder" },
                     fontFamily = JetBrainsMonoFontFamily,
                     fontSize = 11.sp,
-                    color = frostSpec.subtitleColor,
+                    color = frostedSubtitleColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth()
@@ -2833,24 +2990,35 @@ private fun SleevePocketFolderCardContent(
     val sleeveShaderBrushHolder = remember { FolioShaderBrushHolder() }
 
     val accentColor = if (onyxTheme.isMaterialExpressive) onyxTheme.m3Primary else onyxTheme.accentColor
+    val m3eEnabled = onyxTheme.isMaterialExpressive && onyxTheme.enableFolderEffects
     val m3eSeedColor = rememberCachedThumbnailSeedColor(
         video = frontVideo,
-        enabled = onyxTheme.isMaterialExpressive && onyxTheme.enableFolderEffects
+        enabled = m3eEnabled
     )
-    val m3ePastels = remember(m3eSeedColor, onyxTheme) {
-        if (onyxTheme.isMaterialExpressive) {
-            resolveM3eFolderPastelPair(m3eSeedColor, onyxTheme)
+    val m3ePastels = remember(m3eSeedColor, onyxTheme, m3eEnabled, bucketId, name) {
+        if (m3eEnabled) {
+            resolveM3eFolderPastelPair(
+                seedColor = m3eSeedColor,
+                onyxTheme = onyxTheme,
+                fallbackKey = bucketId.ifBlank { name }
+            )
         } else null
     }
     val animatedM3eSleeveFill by androidx.compose.animation.animateColorAsState(
         targetValue = when {
             isSelected -> onyxTheme.m3SecondaryContainer
             m3ePastels != null -> m3ePastels.frontSurface
-            else -> onyxTheme.m3SurfaceContainerLowest
+            onyxTheme.isLightTheme -> onyxTheme.m3SurfaceContainerLowest
+            else -> onyxTheme.m3SurfaceContainerHigh
         },
         animationSpec = tween(260),
         label = "sleevePocketM3eFront"
     )
+    val sleeveSubtitleColor = when {
+        onyxTheme.isMaterialExpressive && isSelected -> onyxTheme.m3OnSecondaryContainer.copy(alpha = 0.82f)
+        m3ePastels != null -> m3ePastels.subtitleColor
+        else -> sleeveSpec.subtitleColor
+    }
     // Zero-recomposition GPU states read strictly inside graphicsLayer {} and onDrawBehind {}
     val selectionProgressState = rememberFolderSelectionProgress(isSelected)
     val dimAlphaState = rememberUnselectedDimAlpha(isMultiSelectMode, isSelected)
@@ -3215,29 +3383,38 @@ private fun SleevePocketFolderCardContent(
                     val outerStroke = Stroke(width = 0.8.dp.toPx())
                     val selectedStroke = Stroke(width = 1.8.dp.toPx())
                     onDrawBehind {
-                        val blurBrush = sleeveShaderBrushHolder.getOrCreate(glowBitmapState.value, size)
-                        drawPath(sleevePath, color = sleeveSpec.frostBaseColor)
-                        if (blurBrush != null) {
-                            drawPath(sleevePath, brush = blurBrush)
+                        if (onyxTheme.isMaterialExpressive) {
+                            drawPath(sleevePath, color = animatedM3eSleeveFill)
+                            drawPath(sleevePath, color = sleeveSpec.outerBorderColor, style = outerStroke)
+                            val p = selectionProgressState.value
+                            if (p > 0.001f) {
+                                drawPath(sleevePath, color = accentColor.copy(alpha = p), style = selectedStroke)
+                            }
                         } else {
-                            drawPath(sleevePath, brush = sleeveSpec.frostGlowFallback)
-                        }
-                        drawPath(sleevePath, brush = sleeveSpec.frostScrim)
-                        drawPath(sleevePath, brush = bottomDepthBrush)
-                        drawRect(
-                            brush = sleeveSpec.rightInnerGlowBrush,
-                            topLeft = Offset(size.width - innerGlowWidthPx, lipTopInsetPx),
-                            size = Size(innerGlowWidthPx, lipHeightPx)
-                        )
-                        drawRect(
-                            brush = sleeveSpec.rightLipSpecularBrush,
-                            topLeft = Offset(size.width - lipWidthPx, lipTopInsetPx),
-                            size = Size(lipWidthPx, lipHeightPx)
-                        )
-                        drawPath(sleevePath, color = sleeveSpec.outerBorderColor, style = outerStroke)
-                        val p = selectionProgressState.value
-                        if (p > 0.001f) {
-                            drawPath(sleevePath, color = accentColor.copy(alpha = p), style = selectedStroke)
+                            val blurBrush = sleeveShaderBrushHolder.getOrCreate(glowBitmapState.value, size)
+                            drawPath(sleevePath, color = sleeveSpec.frostBaseColor)
+                            if (blurBrush != null) {
+                                drawPath(sleevePath, brush = blurBrush)
+                            } else {
+                                drawPath(sleevePath, brush = sleeveSpec.frostGlowFallback)
+                            }
+                            drawPath(sleevePath, brush = sleeveSpec.frostScrim)
+                            drawPath(sleevePath, brush = bottomDepthBrush)
+                            drawRect(
+                                brush = sleeveSpec.rightInnerGlowBrush,
+                                topLeft = Offset(size.width - innerGlowWidthPx, lipTopInsetPx),
+                                size = Size(innerGlowWidthPx, lipHeightPx)
+                            )
+                            drawRect(
+                                brush = sleeveSpec.rightLipSpecularBrush,
+                                topLeft = Offset(size.width - lipWidthPx, lipTopInsetPx),
+                                size = Size(lipWidthPx, lipHeightPx)
+                            )
+                            drawPath(sleevePath, color = sleeveSpec.outerBorderColor, style = outerStroke)
+                            val p = selectionProgressState.value
+                            if (p > 0.001f) {
+                                drawPath(sleevePath, color = accentColor.copy(alpha = p), style = selectedStroke)
+                            }
                         }
                     }
                 }
@@ -3289,7 +3466,7 @@ private fun SleevePocketFolderCardContent(
                         Icon(
                             imageVector = OnyxPinTopIcon,
                             contentDescription = "Pinned",
-                            tint = sleeveSpec.subtitleColor.copy(alpha = 0.85f),
+                            tint = sleeveSubtitleColor.copy(alpha = 0.85f),
                             modifier = Modifier.size(12.dp)
                         )
                     }
@@ -3299,7 +3476,7 @@ private fun SleevePocketFolderCardContent(
                     text = subtitleText,
                     fontFamily = JetBrainsMonoFontFamily,
                     fontSize = 10.5.sp,
-                    color = sleeveSpec.subtitleColor,
+                    color = sleeveSubtitleColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth()

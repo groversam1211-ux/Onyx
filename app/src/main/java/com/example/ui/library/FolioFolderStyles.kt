@@ -1522,12 +1522,24 @@ internal fun OnyxFolioFolderCard(
     val baseOuterRimColor = themeSpec.backRimColor
     val baseOuterRimWidthDp = geo.outerRimWidthDp
     val accentColor = if (onyxTheme.isMaterialExpressive) onyxTheme.m3Primary else onyxTheme.accentColor
+    val m3eEnabled = onyxTheme.isMaterialExpressive && onyxTheme.enableFolderEffects
     val m3eSeedColor = rememberCachedThumbnailSeedColor(
         video = frontVideo,
-        enabled = onyxTheme.isMaterialExpressive && onyxTheme.enableFolderEffects
+        enabled = m3eEnabled
     )
-    val m3ePastels = remember(m3eSeedColor, onyxTheme) {
-        if (onyxTheme.isMaterialExpressive) resolveM3eFolderPastelPair(m3eSeedColor, onyxTheme) else null
+    val m3ePastels = remember(m3eSeedColor, onyxTheme, m3eEnabled, data.bucketId, data.name) {
+        if (m3eEnabled) {
+            resolveM3eFolderPastelPair(
+                seedColor = m3eSeedColor,
+                onyxTheme = onyxTheme,
+                fallbackKey = data.bucketId.ifBlank { data.name }
+            )
+        } else null
+    }
+    val folioSubtitleColor = when {
+        onyxTheme.isMaterialExpressive && isSelected -> onyxTheme.m3OnSecondaryContainer.copy(alpha = 0.82f)
+        m3ePastels != null -> m3ePastels.subtitleColor
+        else -> themeSpec.subtitleColor
     }
     val lipHighlightAccent = if (onyxTheme.isLightTheme) {
         themeSpec.indicatorAccentColor
@@ -1917,7 +1929,7 @@ internal fun OnyxFolioFolderCard(
                         Icon(
                             imageVector = OnyxPinTopIcon,
                             contentDescription = "Pinned",
-                            tint = themeSpec.subtitleColor.copy(alpha = 0.85f),
+                            tint = folioSubtitleColor.copy(alpha = 0.85f),
                             modifier = Modifier.size(pinSize)
                         )
                     }
@@ -1928,7 +1940,7 @@ internal fun OnyxFolioFolderCard(
                         text = data.subtitleText,
                         fontFamily = JetBrainsMonoFontFamily,
                         fontSize = subtitleFontSize,
-                        color = themeSpec.subtitleColor,
+                        color = folioSubtitleColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.fillMaxWidth()
@@ -2003,12 +2015,19 @@ internal fun OnyxGlassPocketUnboundCard(
     val isWireframe = onyxTheme.appThemePalette.isWireframe
     val isAmoled = onyxTheme.baseThemeMode == AppBaseThemeMode.AMOLED
     val accentColor = if (onyxTheme.isMaterialExpressive) onyxTheme.m3Primary else onyxTheme.accentColor
+    val m3eEnabled = onyxTheme.isMaterialExpressive && onyxTheme.enableFolderEffects
     val m3eSeedColor = rememberCachedThumbnailSeedColor(
         video = data.frontVideo,
-        enabled = onyxTheme.isMaterialExpressive && onyxTheme.enableFolderEffects
+        enabled = m3eEnabled
     )
-    val m3ePastels = remember(m3eSeedColor, onyxTheme) {
-        if (onyxTheme.isMaterialExpressive) resolveM3eFolderPastelPair(m3eSeedColor, onyxTheme) else null
+    val m3ePastels = remember(m3eSeedColor, onyxTheme, m3eEnabled, data.bucketId, data.name) {
+        if (m3eEnabled) {
+            resolveM3eFolderPastelPair(
+                seedColor = m3eSeedColor,
+                onyxTheme = onyxTheme,
+                fallbackKey = data.bucketId.ifBlank { data.name }
+            )
+        } else null
     }
     val palette = onyxTheme.appThemePalette
 
@@ -2205,8 +2224,19 @@ internal fun OnyxGlassPocketUnboundCard(
     } else {
         lerp(palette.surfaceElevated.copy(alpha = 1f), Color.White, 0.04f)
     }
-    val titleColor = if (isLight) onyxTheme.primaryTextColor else Color(0xFFF6F7FB)
-    val subtitleColor = if (isLight) onyxTheme.secondaryTextColor else Color(0xFFBFC5D2)
+    val titleColor = when {
+        onyxTheme.isMaterialExpressive && isSelected -> onyxTheme.m3OnSecondaryContainer
+        onyxTheme.isMaterialExpressive -> onyxTheme.m3OnSurface
+        isLight -> onyxTheme.primaryTextColor
+        else -> Color(0xFFF6F7FB)
+    }
+    val subtitleColor = when {
+        onyxTheme.isMaterialExpressive && isSelected -> onyxTheme.m3OnSecondaryContainer.copy(alpha = 0.82f)
+        m3ePastels != null -> m3ePastels.subtitleColor
+        onyxTheme.isMaterialExpressive -> onyxTheme.m3OnSurfaceVariant
+        isLight -> onyxTheme.secondaryTextColor
+        else -> Color(0xFFBFC5D2)
+    }
 
     Box(
         modifier = Modifier
@@ -2747,12 +2777,24 @@ private fun OnyxFolioUnboundCard(
     )
     val shaderBrushHolder = remember { FolioShaderBrushHolder() }
     val accentColor = if (onyxTheme.isMaterialExpressive) onyxTheme.m3Primary else onyxTheme.accentColor
+    val m3eEnabled = onyxTheme.isMaterialExpressive && onyxTheme.enableFolderEffects
     val m3eSeedColor = rememberCachedThumbnailSeedColor(
         video = data.frontVideo,
-        enabled = onyxTheme.isMaterialExpressive && onyxTheme.enableFolderEffects
+        enabled = m3eEnabled
     )
-    val m3ePastels = remember(m3eSeedColor, onyxTheme) {
-        if (onyxTheme.isMaterialExpressive) resolveM3eFolderPastelPair(m3eSeedColor, onyxTheme) else null
+    val m3ePastels = remember(m3eSeedColor, onyxTheme, m3eEnabled, data.bucketId, data.name) {
+        if (m3eEnabled) {
+            resolveM3eFolderPastelPair(
+                seedColor = m3eSeedColor,
+                onyxTheme = onyxTheme,
+                fallbackKey = data.bucketId.ifBlank { data.name }
+            )
+        } else null
+    }
+    val folioUnboundSubtitleColor = when {
+        onyxTheme.isMaterialExpressive && isSelected -> onyxTheme.m3OnSecondaryContainer.copy(alpha = 0.82f)
+        m3ePastels != null -> m3ePastels.subtitleColor
+        else -> themeSpec.subtitleColor
     }
     val lipHighlightAccent = if (onyxTheme.isLightTheme) {
         themeSpec.indicatorAccentColor
@@ -3095,7 +3137,7 @@ private fun OnyxFolioUnboundCard(
                         Icon(
                             imageVector = OnyxPinTopIcon,
                             contentDescription = "Pinned",
-                            tint = themeSpec.subtitleColor.copy(alpha = 0.85f),
+                            tint = folioUnboundSubtitleColor.copy(alpha = 0.85f),
                             modifier = Modifier.size(11.dp)
                         )
                     }
@@ -3106,7 +3148,7 @@ private fun OnyxFolioUnboundCard(
                         text = data.subtitleText,
                         fontFamily = JetBrainsMonoFontFamily,
                         fontSize = if (isCompactFolder) 9.8.sp else 10.2.sp,
-                        color = themeSpec.subtitleColor,
+                        color = folioUnboundSubtitleColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.fillMaxWidth()

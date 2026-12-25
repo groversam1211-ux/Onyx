@@ -760,12 +760,34 @@ fun OnyxGlassPocketFolderCard(
         else -> onyxTheme.glassBorderColor
     }
     val accentColor = if (onyxTheme.isMaterialExpressive) onyxTheme.m3Primary else onyxTheme.accentColor
+    val m3eEnabled = onyxTheme.isMaterialExpressive && onyxTheme.enableFolderEffects
     val m3eSeedColor = rememberCachedThumbnailSeedColor(
         video = frontVideo,
-        enabled = onyxTheme.isMaterialExpressive && onyxTheme.enableFolderEffects
+        enabled = m3eEnabled
     )
-    val m3ePastels = remember(m3eSeedColor, onyxTheme) {
-        if (onyxTheme.isMaterialExpressive) resolveM3eFolderPastelPair(m3eSeedColor, onyxTheme) else null
+    val m3ePastels = remember(m3eSeedColor, onyxTheme, m3eEnabled, folder.bucketId, folder.name) {
+        if (m3eEnabled) {
+            resolveM3eFolderPastelPair(
+                seedColor = m3eSeedColor,
+                onyxTheme = onyxTheme,
+                fallbackKey = folder.bucketId.ifBlank { folder.name }
+            )
+        } else null
+    }
+    val animatedM3ePocketBg by androidx.compose.animation.animateColorAsState(
+        targetValue = when {
+            isSelected -> onyxTheme.m3SecondaryContainer
+            m3ePastels != null -> m3ePastels.frontSurface
+            onyxTheme.isLightTheme -> onyxTheme.m3SurfaceContainerLowest
+            else -> onyxTheme.m3SurfaceContainerHigh
+        },
+        animationSpec = androidx.compose.animation.core.tween(260),
+        label = "fannedPocketM3eBg"
+    )
+    val m3eSubtitleColor = when {
+        onyxTheme.isMaterialExpressive && isSelected -> onyxTheme.m3OnSecondaryContainer.copy(alpha = 0.82f)
+        m3ePastels != null -> m3ePastels.subtitleColor
+        else -> onyxTheme.m3OnSurfaceVariant
     }
     // Zero-recomposition GPU states read strictly inside graphicsLayer {} and onDrawWithContent {}
     val selectionProgressState = rememberFolderSelectionProgress(isSelected)
@@ -932,14 +954,9 @@ fun OnyxGlassPocketFolderCard(
                 .fillMaxWidth()
                 .then(
                     if (onyxTheme.isMaterialExpressive) {
-                        val m3PocketBg = when {
-                            isSelected -> onyxTheme.m3SecondaryContainer
-                            m3ePastels != null -> m3ePastels.frontSurface
-                            else -> onyxTheme.m3SurfaceContainerHigh
-                        }
                         Modifier
                             .clip(pocketLipShape)
-                            .background(m3PocketBg)
+                            .background(animatedM3ePocketBg)
                             .border(
                                 width = 0.75.dp,
                                 color = if (isSelected) Color.Transparent else onyxTheme.m3OutlineVariant.copy(alpha = 0.20f),
@@ -1080,7 +1097,7 @@ fun OnyxGlassPocketFolderCard(
                             imageVector = OnyxPinTopIcon,
                             contentDescription = "Pinned",
                             tint = if (onyxTheme.isMaterialExpressive) {
-                                (if (isSelected) onyxTheme.m3OnSecondaryContainer else onyxTheme.m3OnSurfaceVariant).copy(alpha = 0.85f)
+                                m3eSubtitleColor.copy(alpha = 0.85f)
                             } else {
                                 TextSecondary.copy(alpha = 0.78f)
                             },
@@ -1096,11 +1113,7 @@ fun OnyxGlassPocketFolderCard(
                     text = subtitleText.ifEmpty { "Folder" },
                     fontFamily = JetBrainsMonoFontFamily,
                     fontSize = if (isThreeCol) 9.5.sp else 11.sp,
-                    color = when {
-                        onyxTheme.isMaterialExpressive && isSelected -> onyxTheme.m3OnSecondaryContainer.copy(alpha = 0.82f)
-                        onyxTheme.isMaterialExpressive -> onyxTheme.m3OnSurfaceVariant
-                        else -> TextSecondary
-                    },
+                    color = if (onyxTheme.isMaterialExpressive) m3eSubtitleColor else TextSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth()

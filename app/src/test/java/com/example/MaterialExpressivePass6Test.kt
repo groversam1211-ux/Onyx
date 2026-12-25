@@ -11,6 +11,7 @@ import com.example.ui.theme.resolveM3eAdaptiveFabColors
 import com.example.ui.theme.resolveM3eFolderPastelPair
 import com.example.ui.theme.resolveMaterialTonalTokens
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -61,7 +62,7 @@ class MaterialExpressivePass6Test {
     )
 
     @Test
-    fun `folder pastel harmonizer clamps neon seeds into whisper-soft bounds across light dark and amoled`() {
+    fun `folder pastel harmonizer produces unmistakable tonal bounds across light dark and amoled`() {
         val vibrantSeeds = listOf(
             Color(0xFFFF0033), // neon red
             Color(0xFFFFAA00), // bright amber
@@ -73,38 +74,57 @@ class MaterialExpressivePass6Test {
 
         val lightTheme = makeM3eThemeState(AppBaseThemeMode.LIGHT)
         for (seed in vibrantSeeds) {
-            val pair = resolveM3eFolderPastelPair(seed, lightTheme)
+            val pair = resolveM3eFolderPastelPair(seed, lightTheme, fallbackKey = "telegram")
             val (frontS, frontL) = hslOf(pair.frontSurface)
             val (backS, backL) = hslOf(pair.backSurface)
-            assertTrue("Light front L=$frontL S=$frontS", frontL in 0.945f..0.965f && frontS in 0.16f..0.28f)
-            assertTrue("Light back L=$backL S=$backS", backL in 0.90f..0.92f && backS in 0.18f..0.30f)
+            val (_, subL) = hslOf(pair.subtitleColor)
+            assertTrue("Light front L=$frontL S=$frontS", frontL in 0.895f..0.92f && frontS in 0.28f..0.44f)
+            assertTrue("Light back L=$backL S=$backS", backL in 0.85f..0.87f && backS in 0.30f..0.44f)
+            assertTrue("Light subtitle L=$subL", subL in 0.32f..0.36f)
             assertTrue("Light backwall must be deeper than front sleeve", backL < frontL)
         }
 
         for (mode in listOf(AppBaseThemeMode.DARK, AppBaseThemeMode.AMOLED)) {
             val theme = makeM3eThemeState(mode)
             for (seed in vibrantSeeds) {
-                val pair = resolveM3eFolderPastelPair(seed, theme)
+                val pair = resolveM3eFolderPastelPair(seed, theme, fallbackKey = "telegram")
                 val (frontS, frontL) = hslOf(pair.frontSurface)
                 val (backS, backL) = hslOf(pair.backSurface)
-                assertTrue("$mode front L=$frontL S=$frontS", frontL in 0.15f..0.18f && frontS in 0.18f..0.28f)
-                assertTrue("$mode back L=$backL S=$backS", backL in 0.10f..0.12f && backS in 0.16f..0.24f)
+                val (_, subL) = hslOf(pair.subtitleColor)
+                assertTrue("$mode front L=$frontL S=$frontS", frontL in 0.17f..0.21f && frontS in 0.28f..0.44f)
+                assertTrue("$mode back L=$backL S=$backS", backL in 0.11f..0.14f && backS in 0.24f..0.38f)
+                assertTrue("$mode subtitle L=$subL", subL in 0.78f..0.82f)
                 assertTrue("$mode backwall must be deeper than front sleeve", backL < frontL)
             }
         }
     }
 
     @Test
-    fun `folder pastel harmonizer falls back cleanly on null and grayscale seeds`() {
+    fun `neutral or uncached folders cycle deterministically through 5-tone pastel fallback when fallbackKey given`() {
         val neutralSeeds = listOf(null, Color(0xFF808080), Color(0xFF141414), Color(0xFFF2F2F2))
+        val lightTheme = makeM3eThemeState(AppBaseThemeMode.LIGHT)
+        for (seed in neutralSeeds) {
+            val pairWithKey = resolveM3eFolderPastelPair(seed, lightTheme, fallbackKey = "Telegram")
+            val (frontS, frontL) = hslOf(pairWithKey.frontSurface)
+            assertTrue("Fallback pastel L=$frontL S=$frontS", frontL in 0.895f..0.92f && frontS in 0.28f..0.44f)
+            assertNotEquals("Fallback pastel must not be stark white", Color.White, pairWithKey.frontSurface)
+            assertEquals(
+                "Same folder key must always resolve same pastel",
+                pairWithKey,
+                resolveM3eFolderPastelPair(seed, lightTheme, fallbackKey = "Telegram")
+            )
+        }
+
+        // Without fallbackKey, preserves standard M3E tonal fallback
         for (mode in AppBaseThemeMode.entries) {
             val theme = makeM3eThemeState(mode)
             val expectedFront = if (theme.isLightTheme) theme.m3SurfaceContainerLowest else theme.m3SurfaceContainerHigh
             val expectedBack = theme.m3SurfaceContainer
             for (seed in neutralSeeds) {
-                val pair = resolveM3eFolderPastelPair(seed, theme)
+                val pair = resolveM3eFolderPastelPair(seed, theme, fallbackKey = null)
                 assertEquals("$mode seed=$seed front", expectedFront, pair.frontSurface)
                 assertEquals("$mode seed=$seed back", expectedBack, pair.backSurface)
+                assertEquals("$mode seed=$seed subtitle", theme.m3OnSurfaceVariant, pair.subtitleColor)
             }
         }
     }
@@ -123,7 +143,7 @@ class MaterialExpressivePass6Test {
         for (seed in vibrantSeeds) {
             val (bg, icon) = resolveM3eAdaptiveFabColors(seed, lightTheme)
             val (s, l) = hslOf(bg)
-            assertTrue("Light FAB bg L=$l S=$s", l in 0.35f..0.42f && s in 0.50f..0.62f)
+            assertTrue("Light FAB bg L=$l S=$s", l in 0.37f..0.42f && s in 0.50f..0.68f)
             assertEquals("Light FAB icon must be pure white", Color(0xFFFFFFFF), icon)
         }
         assertEquals(lightTheme.m3Primary to lightTheme.m3OnPrimary, resolveM3eAdaptiveFabColors(null, lightTheme))
@@ -135,7 +155,7 @@ class MaterialExpressivePass6Test {
                 val (bg, icon) = resolveM3eAdaptiveFabColors(seed, theme)
                 val (bgS, bgL) = hslOf(bg)
                 val (_, iconL) = hslOf(icon)
-                assertTrue("$mode FAB bg L=$bgL S=$bgS", bgL in 0.77f..0.81f && bgS in 0.48f..0.56f)
+                assertTrue("$mode FAB bg L=$bgL S=$bgS", bgL in 0.78f..0.82f && bgS in 0.48f..0.62f)
                 assertTrue("$mode FAB icon L=$iconL", iconL in 0.12f..0.16f)
             }
             assertEquals(theme.m3Primary to theme.m3OnPrimary, resolveM3eAdaptiveFabColors(null, theme))

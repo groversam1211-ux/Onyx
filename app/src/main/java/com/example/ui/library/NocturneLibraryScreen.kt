@@ -3094,7 +3094,8 @@ private fun OnyxLiveResumeFabHost(
     val onyxTheme = LocalOnyxThemeState.current
     val resumeSeedColor = rememberCachedThumbnailSeedColor(
         video = resumeTarget,
-        enabled = onyxTheme.isMaterialExpressive && onyxTheme.enableFolderEffects
+        enabled = onyxTheme.isMaterialExpressive && onyxTheme.enableFolderEffects,
+        allowDiskWarmIfMissing = true
     )
 
     OnyxFloatingResumeFab(
@@ -4726,7 +4727,7 @@ internal fun OnyxHomeTabContent(
                                     val frontPrefetchH = 240
                                     val backPrefetchW = 240
                                     val backPrefetchH = 160
-                                    val warmPureGlassBleed = onyxTheme.isPureGlassActive && onyxTheme.enableFolderEffects
+                                    val warmPureGlassBleed = (onyxTheme.isPureGlassActive || onyxTheme.isMaterialExpressive) && onyxTheme.enableFolderEffects
                                     withContext(Dispatchers.IO) {
                                         upcoming.forEach { folder ->
                                             val previews = folder.previewVideos
@@ -5067,7 +5068,7 @@ internal fun OnyxHomeTabContent(
                                         val frontH = if (isMiniFolio) 180 else 240
                                         val backW = if (isMiniFolio) 180 else 240
                                         val backH = if (isMiniFolio) 120 else 160
-                                        val warmPureGlassBleed = onyxTheme.isPureGlassActive && onyxTheme.enableFolderEffects
+                                        val warmPureGlassBleed = (onyxTheme.isPureGlassActive || onyxTheme.isMaterialExpressive) && onyxTheme.enableFolderEffects
                                         withContext(Dispatchers.IO) {
                                             upcoming.forEach { folder ->
                                                 val previews = folder.previewVideos
@@ -5399,7 +5400,7 @@ internal fun OnyxHomeTabContent(
                                         val frontPrefetchH = 240
                                         val backPrefetchW = 240
                                         val backPrefetchH = 160
-                                        val warmPureGlassBleed = onyxTheme.isPureGlassActive && onyxTheme.enableFolderEffects
+                                        val warmPureGlassBleed = (onyxTheme.isPureGlassActive || onyxTheme.isMaterialExpressive) && onyxTheme.enableFolderEffects
                                         withContext(Dispatchers.IO) {
                                             upcoming.forEach { folder ->
                                                 val previews = folder.previewVideos
@@ -5564,7 +5565,7 @@ internal fun OnyxHomeTabContent(
                                     if (lastFolderIdx >= 0 && lastFolderIdx + 1 < currentFolders.size) {
                                         val endIdx = (lastFolderIdx + 4).coerceAtMost(currentFolders.lastIndex)
                                         val upcoming = currentFolders.subList(lastFolderIdx + 1, endIdx + 1).toList()
-                                        val warmPureGlassBleed = onyxTheme.isPureGlassActive && onyxTheme.enableFolderEffects
+                                        val warmPureGlassBleed = (onyxTheme.isPureGlassActive || onyxTheme.isMaterialExpressive) && onyxTheme.enableFolderEffects
                                         withContext(Dispatchers.IO) {
                                             upcoming.forEach { folder ->
                                                 folder.latestVideo?.let { front ->
@@ -6456,9 +6457,13 @@ private fun OnyxCinemaFolderGridCard(
         video = latestVideo,
         enabled = isM3E && onyxTheme.enableFolderEffects
     )
-    val m3ePastels = remember(m3eSeedColor, onyxTheme) {
+    val m3ePastels = remember(m3eSeedColor, onyxTheme, isM3E, folder.bucketId, folder.name) {
         if (isM3E && onyxTheme.enableFolderEffects) {
-            resolveM3eFolderPastelPair(m3eSeedColor, onyxTheme)
+            resolveM3eFolderPastelPair(
+                seedColor = m3eSeedColor,
+                onyxTheme = onyxTheme,
+                fallbackKey = folder.bucketId.ifBlank { folder.name }
+            )
         } else {
             null
         }
@@ -6648,7 +6653,12 @@ private fun OnyxCinemaFolderGridCard(
             Text(
                 text = metaParts.joinToString(" • "),
                 fontSize = 11.sp,
-                color = if (isM3E && isSelected) onyxTheme.m3OnSecondaryContainer.copy(alpha = 0.80f) else if (isM3E) onyxTheme.m3OnSurfaceVariant else TextSecondary,
+                color = when {
+                    isM3E && isSelected -> onyxTheme.m3OnSecondaryContainer.copy(alpha = 0.80f)
+                    m3ePastels != null -> m3ePastels.subtitleColor
+                    isM3E -> onyxTheme.m3OnSurfaceVariant
+                    else -> TextSecondary
+                },
                 maxLines = 1,
                 modifier = if (isM3E) Modifier.padding(horizontal = 4.dp, vertical = 1.dp) else Modifier
             )
