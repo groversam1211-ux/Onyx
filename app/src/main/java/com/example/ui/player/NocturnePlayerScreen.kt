@@ -225,10 +225,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -3265,7 +3267,7 @@ fun NocturnePlayerScreen(
             maxOf(leftPx, rightPx).toDp()
         }
         val isEdgeAlignedLandscape = isLandscape && globalSettings.edgeAlignedLandscapeHud
-        val edgeAlignedPads = rememberEdgeAlignedLandscapePadding()
+        val edgeAlignedPads = rememberEdgeAlignedLandscapePadding(enabled = isEdgeAlignedLandscape)
         val lockMedallionStartPadding = if (isEdgeAlignedLandscape) {
             edgeAlignedPads.first
         } else {
@@ -11035,8 +11037,45 @@ private fun AbPillActionChip(
 }
 
 /**
+ * Pure helper inspecting physical `DisplayCutout.boundingRects` against the two vertical bands
+ * where landscape HUD controls live (Top: 0..34%, Bottom: 66..100%). Any cutout sitting strictly
+ * inside the empty middle strip (e.g., center punch-hole or small teardrop) is ignored so both
+ * sides expand symmetrically to 10.dp.
+ */
+internal fun resolveObstructedCutoutWidthsPx(
+    boundingRects: List<android.graphics.Rect>,
+    screenWidthPx: Int,
+    screenHeightPx: Int
+): Pair<Int, Int> {
+    if (boundingRects.isEmpty() || screenWidthPx <= 0 || screenHeightPx <= 0) {
+        return 0 to 0
+    }
+    val topBandBottom = screenHeightPx * 0.34f
+    val bottomBandTop = screenHeightPx * 0.66f
+    val leftEdgeThreshold = screenWidthPx / 4
+    val rightEdgeThreshold = (screenWidthPx * 3) / 4
+    var leftObstructedPx = 0
+    var rightObstructedPx = 0
+    for (rect in boundingRects) {
+        if (rect.right <= rect.left || rect.bottom <= rect.top) {
+            continue
+        }
+        if (rect.top >= topBandBottom && rect.bottom <= bottomBandTop) {
+            continue
+        }
+        if (rect.left <= leftEdgeThreshold) {
+            leftObstructedPx = maxOf(leftObstructedPx, rect.right.coerceAtLeast(0))
+        }
+        if (rect.right >= rightEdgeThreshold) {
+            rightObstructedPx = maxOf(rightObstructedPx, (screenWidthPx - rect.left).coerceAtLeast(0))
+        }
+    }
+    return leftObstructedPx to rightObstructedPx
+}
+
+/**
  * Pure helper computing side horizontal padding for landscape HUD controls when
- * `edgeAlignedLandscapeHud` is enabled, clearing display cutouts, waterfall edges,
+ * `edgeAlignedLandscapeHud` is enabled, clearing obstructed display cutouts, waterfall edges,
  * and 3-button navigation bars on Android 7-16+.
  */
 internal fun resolveEdgeAlignedHorizontalPadding(
@@ -11047,22 +11086,67 @@ internal fun resolveEdgeAlignedHorizontalPadding(
     navBarStart: Dp,
     navBarEnd: Dp
 ): Pair<Dp, Dp> {
-    val startEdgePad = maxOf(cutoutStart + 4.dp, waterfallStart + 6.dp, navBarStart + 6.dp, 10.dp)
-    val endEdgePad = maxOf(cutoutEnd + 4.dp, waterfallEnd + 6.dp, navBarEnd + 6.dp, 10.dp)
+    val startEdgePad = maxOf(
+        if (cutoutStart > 0.dp) cutoutStart + 4.dp else 0.dp,
+        waterfallStart + 6.dp,
+        navBarStart + 6.dp,
+        10.dp
+    )
+    val endEdgePad = maxOf(
+        if (cutoutEnd > 0.dp) cutoutEnd + 4.dp else 0.dp,
+        waterfallEnd + 6.dp,
+        navBarEnd + 6.dp,
+        10.dp
+    )
     return startEdgePad to endEdgePad
 }
 
 @Composable
-private fun rememberEdgeAlignedLandscapePadding(): Pair<Dp, Dp> {
+private fun rememberEdgeAlignedLandscapePadding(enabled: Boolean): Pair<Dp, Dp> {
+    if (!enabled) return 0.dp to 0.dp
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
-    val cutout = WindowInsets.displayCutout
+    val view = LocalView.current
+    // Read Compose configuration, cutout, waterfall, and navBar insets so this recomposes
+    // immediately on orientation changes, window resizes, or inset updates.
+    val config = LocalConfiguration.current
+    val windowSize = LocalWindowInfo.current.containerSize
+    val cutoutInsets = WindowInsets.displayCutout
     val waterfall = WindowInsets.waterfall
     val navBars = WindowInsets.navigationBars
+    // Trigger Compose invalidation when cutout insets change (e.g., 90° <-> 270° rotation).
+    val cutoutInsetStamp = with(density) {
+        cutoutInsets.getLeft(this, layoutDirection) +
+            cutoutInsets.getRight(this, layoutDirection) +
+            cutoutInsets.getTop(this) +
+            cutoutInsets.getBottom(this)
+    }
+    val rootView = view.rootView
+    val screenWidthPx = rootView.width.takeIf { it > 0 }
+        ?: view.width.takeIf { it > 0 }
+        ?: windowSize.width.takeIf { it > 0 }
+        ?: with(density) { config.screenWidthDp.dp.roundToPx() }
+    val screenHeightPx = rootView.height.takeIf { it > 0 }
+        ?: view.height.takeIf { it > 0 }
+        ?: windowSize.height.takeIf { it > 0 }
+        ?: with(density) { config.screenHeightDp.dp.roundToPx() }
+    val boundingRects = remember(view, cutoutInsetStamp, config.orientation, screenWidthPx, screenHeightPx) {
+        ViewCompat.getRootWindowInsets(view)?.displayCutout?.boundingRects.orEmpty()
+    }
+    val (leftObstructedPx, rightObstructedPx) = resolveObstructedCutoutWidthsPx(
+        boundingRects = boundingRects,
+        screenWidthPx = screenWidthPx,
+        screenHeightPx = screenHeightPx
+    )
+    val (obstructedStartPx, obstructedEndPx) = if (layoutDirection == LayoutDirection.Ltr) {
+        leftObstructedPx to rightObstructedPx
+    } else {
+        rightObstructedPx to leftObstructedPx
+    }
     return with(density) {
         resolveEdgeAlignedHorizontalPadding(
-            cutoutStart = cutout.getLeft(this, layoutDirection).toDp(),
-            cutoutEnd = cutout.getRight(this, layoutDirection).toDp(),
+            cutoutStart = obstructedStartPx.toDp(),
+            cutoutEnd = obstructedEndPx.toDp(),
             waterfallStart = waterfall.getLeft(this, layoutDirection).toDp(),
             waterfallEnd = waterfall.getRight(this, layoutDirection).toDp(),
             navBarStart = navBars.getLeft(this, layoutDirection).toDp(),

@@ -1,12 +1,14 @@
 package com.example
 
 import android.content.Context
+import android.graphics.Rect
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.NocturneBackupManager
 import com.example.data.NocturnePrefs
 import com.example.model.NocturneGlobalSettings
 import com.example.ui.player.resolveEdgeAlignedHorizontalPadding
+import com.example.ui.player.resolveObstructedCutoutWidthsPx
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -95,6 +97,106 @@ class EdgeAlignedLandscapeHudTest {
                 waterfallEnd = 0.dp,
                 navBarStart = 0.dp,
                 navBarEnd = 48.dp
+            )
+        )
+    }
+
+    @Test
+    fun `resolveObstructedCutoutWidthsPx ignores center punch-hole and resolves symmetric 10dp padding`() {
+        val (leftPx, rightPx) = resolveObstructedCutoutWidthsPx(
+            boundingRects = listOf(Rect(0, 490, 95, 590)),
+            screenWidthPx = 2400,
+            screenHeightPx = 1080
+        )
+        assertEquals(0, leftPx)
+        assertEquals(0, rightPx)
+
+        val density = 3f
+        assertEquals(
+            10.dp to 10.dp,
+            resolveEdgeAlignedHorizontalPadding(
+                cutoutStart = (leftPx / density).dp,
+                cutoutEnd = (rightPx / density).dp,
+                waterfallStart = 0.dp,
+                waterfallEnd = 0.dp,
+                navBarStart = 0.dp,
+                navBarEnd = 0.dp
+            )
+        )
+    }
+
+    @Test
+    fun `resolveObstructedCutoutWidthsPx clears top-left corner punch-hole only on left`() {
+        val (leftPx, rightPx) = resolveObstructedCutoutWidthsPx(
+            boundingRects = listOf(Rect(0, 24, 110, 120)),
+            screenWidthPx = 2400,
+            screenHeightPx = 1080
+        )
+        assertEquals(110, leftPx)
+        assertEquals(0, rightPx)
+
+        val leftDp = (leftPx / 2.75f).dp
+        assertEquals(
+            (leftDp + 4.dp) to 10.dp,
+            resolveEdgeAlignedHorizontalPadding(
+                cutoutStart = leftDp,
+                cutoutEnd = 0.dp,
+                waterfallStart = 0.dp,
+                waterfallEnd = 0.dp,
+                navBarStart = 0.dp,
+                navBarEnd = 0.dp
+            )
+        )
+    }
+
+    @Test
+    fun `resolveObstructedCutoutWidthsPx clears tall wide left notch only on left`() {
+        val (leftPx, rightPx) = resolveObstructedCutoutWidthsPx(
+            boundingRects = listOf(Rect(0, 260, 115, 820)),
+            screenWidthPx = 2400,
+            screenHeightPx = 1080
+        )
+        assertEquals(115, leftPx)
+        assertEquals(0, rightPx)
+
+        val leftDp = (leftPx / 2.75f).dp
+        assertEquals(
+            (leftDp + 4.dp) to 10.dp,
+            resolveEdgeAlignedHorizontalPadding(
+                cutoutStart = leftDp,
+                cutoutEnd = 0.dp,
+                waterfallStart = 0.dp,
+                waterfallEnd = 0.dp,
+                navBarStart = 0.dp,
+                navBarEnd = 0.dp
+            )
+        )
+    }
+
+    @Test
+    fun `resolveObstructedCutoutWidthsPx clears double left and right corner cutouts`() {
+        val (leftPx, rightPx) = resolveObstructedCutoutWidthsPx(
+            boundingRects = listOf(
+                Rect(0, 20, 108, 116),
+                Rect(2284, 960, 2400, 1056)
+            ),
+            screenWidthPx = 2400,
+            screenHeightPx = 1080
+        )
+        assertEquals(108, leftPx)
+        assertEquals(116, rightPx)
+
+        val leftDp = (leftPx / 3f).dp
+        val rightDp = (rightPx / 3f).dp
+        assertEquals(
+            (leftDp + 4.dp) to (rightDp + 4.dp),
+            resolveEdgeAlignedHorizontalPadding(
+                cutoutStart = leftDp,
+                cutoutEnd = rightDp,
+                waterfallStart = 0.dp,
+                waterfallEnd = 0.dp,
+                navBarStart = 0.dp,
+                navBarEnd = 0.dp
             )
         )
     }
