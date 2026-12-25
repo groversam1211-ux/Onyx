@@ -138,8 +138,10 @@ internal object PocketColorBleedCache {
         synchronized(cache) { cache.put(bleedKey, bitmap) }
     }
 
+    private fun seedCacheKey(bleedKey: String): String = "hue_v2|$bleedKey"
+
     fun getSeedColor(bleedKey: String): Color? {
-        val packed = synchronized(seedColorCache) { seedColorCache.get(bleedKey) } ?: return null
+        val packed = synchronized(seedColorCache) { seedColorCache.get(seedCacheKey(bleedKey)) } ?: return null
         return Color(packed)
     }
 
@@ -166,8 +168,9 @@ internal object PocketColorBleedCache {
         val existingBleed = get(bleedKey)
         if (existingBleed != null) {
             if (getSeedColor(bleedKey) == null) {
+                val ramThumb = findAnyCachedThumbInRam(video)
                 withContext(FrostedBlurCache.blurDispatcher) {
-                    computeAndCacheSeedColor(bleedKey, existingBleed)
+                    computeAndCacheSeedColor(bleedKey, ramThumb ?: existingBleed)
                 }
             }
             return
@@ -181,11 +184,10 @@ internal object PocketColorBleedCache {
                 isVault = false
             ) ?: return
         val blurredBleed = withContext(FrostedBlurCache.blurDispatcher) {
-            get(bleedKey)?.also { cached ->
-                computeAndCacheSeedColor(bleedKey, cached)
-            } ?: downsampleAndBlur(src)?.also {
+            // Sample dominant hue directly from the unblurred primary thumbnail BEFORE box-blur averaging
+            computeAndCacheSeedColor(bleedKey, src)
+            get(bleedKey) ?: downsampleAndBlur(src)?.also {
                 computeAndCacheAvgColor(bleedKey, it)
-                computeAndCacheSeedColor(bleedKey, it)
             }
         }
         if (blurredBleed != null) {
@@ -194,26 +196,33 @@ internal object PocketColorBleedCache {
     }
 
     /**
-     * Zero-disk-I/O seed extraction strictly from an already-cached RAM thumbnail or bleed bitmap.
+     * Zero-disk-I/O seed extraction strictly from an already-cached RAM thumbnail (preferred,
+     * unblurred for true dominant hue accuracy) or cached bleed bitmap.
      */
     suspend fun warmSeedColorFromRam(video: VideoItem?): Color? {
         if (video == null) return null
         val thumbKey = OnyxThumbnailLoader.thumbKeyFor(video, 320, 180)
         val bleedKey = bleedKeyFor(thumbKey)
         getSeedColor(bleedKey)?.let { return it }
+        val ramThumb = findAnyCachedThumbInRam(video)
+        if (ramThumb != null) {
+            return withContext(FrostedBlurCache.blurDispatcher) {
+                val seed = computeAndCacheSeedColor(bleedKey, ramThumb)
+                if (get(bleedKey) == null) {
+                    downsampleAndBlur(ramThumb)?.let {
+                        put(bleedKey, it)
+                        computeAndCacheAvgColor(bleedKey, it)
+                    }
+                }
+                seed
+            }
+        }
         get(bleedKey)?.let { cachedBleed ->
             return withContext(FrostedBlurCache.blurDispatcher) {
                 computeAndCacheSeedColor(bleedKey, cachedBleed)
             }
         }
-        val ramThumb = findAnyCachedThumbInRam(video) ?: return null
-        return withContext(FrostedBlurCache.blurDispatcher) {
-            val blurred = get(bleedKey) ?: downsampleAndBlur(ramThumb)?.also {
-                put(bleedKey, it)
-                computeAndCacheAvgColor(bleedKey, it)
-            } ?: return@withContext null
-            computeAndCacheSeedColor(bleedKey, blurred)
-        }
+        return null
     }
 
     fun downsampleAndBlur(source: ImageBitmap): ImageBitmap? {
@@ -352,64 +361,128 @@ internal object PocketColorBleedCache {
     }
 
     /**
-     * Chroma-weighted seed color extraction so vivid thumbnail accents (e.g., red logos, sunsets)
-     * are not washed out to neutral grey by dark backgrounds, while pure B&W frames remain neutral.
+     * 36-bin chromatic hue histogram extraction on the unblurred primary cover thumbnail.
+     * Prefers saturated chromatic subject pixels (e.g., crimson logos, sunsets) over dark
+     * letterboxing/borders and blown whites so opposing hues never cancel out to grey/mud
+     * or trigger an unrelated fallback hue. Returns a neutral grey (`S = 0`) only when fewer
+     * than 2% of sampled pixels are genuinely chromatic.
      */
-    fun computeAndCacheSeedColor(bleedKey: String, bleed: ImageBitmap): Color? {
+    fun computeAndCacheSeedColor(bleedKey: String, source: ImageBitmap): Color? {
         getSeedColor(bleedKey)?.let { return it }
         return runCatching {
-            val bmp = bleed.asAndroidBitmap()
-            if (bmp.isRecycled || bmp.width <= 0 || bmp.height <= 0) return null
-            var wR = 0.0
-            var wG = 0.0
-            var wB = 0.0
-            var totalW = 0.0
-            var flatR = 0L
-            var flatG = 0L
-            var flatB = 0L
-            var count = 0L
-            for (y in 0 until bmp.height step 2) {
-                for (x in 0 until bmp.width step 2) {
-                    val px = bmp.getPixel(x, y)
-                    val r = android.graphics.Color.red(px)
-                    val g = android.graphics.Color.green(px)
-                    val b = android.graphics.Color.blue(px)
-                    flatR += r
-                    flatG += g
-                    flatB += b
-                    count++
-                    val maxC = maxOf(r, g, b)
-                    val minC = minOf(r, g, b)
-                    val chroma = maxC - minC
-                    if (chroma >= 18) {
-                        val lum = (maxC + minC) * 0.5
-                        val midWeight = if (lum in 22.0..235.0) 1.0 else 0.45
-                        val w = (chroma / 255.0) * (chroma / 255.0) * midWeight
-                        wR += r * w
-                        wG += g * w
-                        wB += b * w
-                        totalW += w
+            val rawBmp = source.asAndroidBitmap()
+            if (rawBmp.isRecycled || rawBmp.width <= 0 || rawBmp.height <= 0) return null
+            val safeBmp = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O &&
+                rawBmp.config == Bitmap.Config.HARDWARE
+            ) {
+                rawBmp.copy(Bitmap.Config.ARGB_8888, false) ?: return null
+            } else {
+                rawBmp
+            }
+            val w = safeBmp.width
+            val h = safeBmp.height
+            val stepX = (w / 48).coerceAtLeast(1)
+            val stepY = (h / 32).coerceAtLeast(1)
+            val sampleCap = ((w + stepX - 1) / stepX) * ((h + stepY - 1) / stepY)
+            val sampled = IntArray(sampleCap)
+            var count = 0
+            for (y in 0 until h step stepY) {
+                for (x in 0 until w step stepX) {
+                    if (count < sampled.size) {
+                        sampled[count++] = safeBmp.getPixel(x, y)
                     }
                 }
             }
-            if (count == 0L) return null
-            val packed = if (totalW > 0.08) {
-                android.graphics.Color.rgb(
-                    (wR / totalW).toInt().coerceIn(0, 255),
-                    (wG / totalW).toInt().coerceIn(0, 255),
-                    (wB / totalW).toInt().coerceIn(0, 255)
-                )
-            } else {
-                android.graphics.Color.rgb(
-                    (flatR / count).toInt().coerceIn(0, 255),
-                    (flatG / count).toInt().coerceIn(0, 255),
-                    (flatB / count).toInt().coerceIn(0, 255)
-                )
-            }
-            synchronized(seedColorCache) { seedColorCache.put(bleedKey, packed) }
+            if (safeBmp !== rawBmp) safeBmp.recycle()
+            if (count == 0) return null
+            val packed = extractDominantHueSeedArgb(sampled, count) ?: 0xFF808080.toInt()
+            synchronized(seedColorCache) { seedColorCache.put(seedCacheKey(bleedKey), packed) }
             Color(packed)
         }.getOrNull()
     }
+}
+
+/**
+ * Pure-JVM 36-bin hue histogram extractor for dominant cover-thumbnail hue detection.
+ * Skips dark borders/letterboxing (`lum < 0.08`), blown whites (`lum > 0.94`), and low-saturation
+ * pixels (`sat < 0.12`). Returns `null` when fewer than 2% of sampled pixels are chromatic (`sat >= 0.10`).
+ */
+internal fun extractDominantHueSeedArgb(pixels: IntArray, count: Int = pixels.size): Int? {
+    val n = count.coerceAtMost(pixels.size)
+    if (n <= 0) return null
+    val binCount = 36
+    val binWeight = DoubleArray(binCount)
+    val binSin = DoubleArray(binCount)
+    val binCos = DoubleArray(binCount)
+    var chromaticCount = 0
+    for (i in 0 until n) {
+        val px = pixels[i]
+        val r = ((px ushr 16) and 0xFF) / 255.0
+        val g = ((px ushr 8) and 0xFF) / 255.0
+        val b = (px and 0xFF) / 255.0
+        val maxC = maxOf(r, g, b)
+        val minC = minOf(r, g, b)
+        val delta = maxC - minC
+        val lum = (maxC + minC) * 0.5
+        if (lum < 0.08 || lum > 0.94) continue
+        val denom = (1.0 - kotlin.math.abs(2.0 * lum - 1.0)).coerceAtLeast(0.0001)
+        val sat = (delta / denom).coerceIn(0.0, 1.0)
+        if (sat >= 0.10) {
+            chromaticCount++
+        }
+        if (sat < 0.12 || delta < 0.04) continue
+        val rawHue = when (maxC) {
+            r -> 60.0 * (((g - b) / delta) % 6.0)
+            g -> 60.0 * (((b - r) / delta) + 2.0)
+            else -> 60.0 * (((r - g) / delta) + 4.0)
+        }
+        val hue = ((rawHue % 360.0) + 360.0) % 360.0
+        val bin = ((hue / 10.0).toInt()).coerceIn(0, binCount - 1)
+        // Prefer vibrant, mid-tone chromatic pixels over near-black or near-white fringes
+        val midWeight = 1.0 - (kotlin.math.abs(lum - 0.5) * 1.15).coerceIn(0.0, 0.72)
+        val weight = sat * delta * midWeight
+        val rad = Math.toRadians(hue)
+        binWeight[bin] += weight
+        binSin[bin] += kotlin.math.sin(rad) * weight
+        binCos[bin] += kotlin.math.cos(rad) * weight
+    }
+    if (chromaticCount.toDouble() / n.toDouble() < 0.02) return null
+    var bestBin = -1
+    var bestScore = 0.0
+    for (b in 0 until binCount) {
+        val prev = (b + binCount - 1) % binCount
+        val next = (b + 1) % binCount
+        val score = binWeight[b] + 0.5 * (binWeight[prev] + binWeight[next])
+        if (score > bestScore) {
+            bestScore = score
+            bestBin = b
+        }
+    }
+    if (bestBin < 0 || bestScore <= 0.0) return null
+    var sumSin = 0.0
+    var sumCos = 0.0
+    for (offset in -1..1) {
+        val idx = (bestBin + offset + binCount) % binCount
+        sumSin += binSin[idx]
+        sumCos += binCos[idx]
+    }
+    val avgRad = kotlin.math.atan2(sumSin, sumCos)
+    val domHue = (((Math.toDegrees(avgRad)) % 360.0) + 360.0) % 360.0
+    val c = 0.78
+    val x = c * (1.0 - kotlin.math.abs((domHue / 60.0) % 2.0 - 1.0))
+    val m = 0.5 - c / 2.0
+    val (r1, g1, b1) = when {
+        domHue < 60.0 -> Triple(c, x, 0.0)
+        domHue < 120.0 -> Triple(x, c, 0.0)
+        domHue < 180.0 -> Triple(0.0, c, x)
+        domHue < 240.0 -> Triple(0.0, x, c)
+        domHue < 300.0 -> Triple(x, 0.0, c)
+        else -> Triple(c, 0.0, x)
+    }
+    val ri = ((r1 + m) * 255.0).toInt().coerceIn(0, 255)
+    val gi = ((g1 + m) * 255.0).toInt().coerceIn(0, 255)
+    val bi = ((b1 + m) * 255.0).toInt().coerceIn(0, 255)
+    return (0xFF shl 24) or (ri shl 16) or (gi shl 8) or bi
 }
 
 /**
@@ -438,12 +511,7 @@ internal fun rememberCachedThumbnailSeedColor(
         PocketColorBleedCache.bleedKeyFor(thumbKey)
     }
     var seedColor by remember(bleedKey) {
-        mutableStateOf(
-            PocketColorBleedCache.getSeedColor(bleedKey)
-                ?: PocketColorBleedCache.get(bleedKey)?.let { cachedBleed ->
-                    PocketColorBleedCache.computeAndCacheSeedColor(bleedKey, cachedBleed)
-                }
-        )
+        mutableStateOf(PocketColorBleedCache.getSeedColor(bleedKey))
     }
     LaunchedEffect(bleedKey, enabled, allowDiskWarmIfMissing) {
         if (seedColor != null) return@LaunchedEffect
@@ -459,9 +527,6 @@ internal fun rememberCachedThumbnailSeedColor(
         if (allowDiskWarmIfMissing) {
             PocketColorBleedCache.warmForVideo(context, video)
             seedColor = PocketColorBleedCache.getSeedColor(bleedKey)
-                ?: PocketColorBleedCache.get(bleedKey)?.let { cachedBleed ->
-                    PocketColorBleedCache.computeAndCacheSeedColor(bleedKey, cachedBleed)
-                }
         } else {
             // Wait briefly for the card's own thumbnail loader to populate RAM, then sample from RAM only.
             kotlinx.coroutines.delay(240L)
@@ -1325,6 +1390,11 @@ internal fun FrostedPocketFolderCard(
         animationSpec = tween(260),
         label = "frostedPocketM3eFront"
     )
+    val frostedTitleColor = when {
+        onyxTheme.isMaterialExpressive && isSelected -> onyxTheme.m3OnSecondaryContainer
+        m3ePastels != null -> m3ePastels.titleColor
+        else -> frostSpec.titleColor
+    }
     val frostedSubtitleColor = when {
         onyxTheme.isMaterialExpressive && isSelected -> onyxTheme.m3OnSecondaryContainer.copy(alpha = 0.82f)
         m3ePastels != null -> m3ePastels.subtitleColor
@@ -1530,7 +1600,7 @@ internal fun FrostedPocketFolderCard(
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.5.sp,
-                        color = frostSpec.titleColor,
+                        color = frostedTitleColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
@@ -3014,6 +3084,11 @@ private fun SleevePocketFolderCardContent(
         animationSpec = tween(260),
         label = "sleevePocketM3eFront"
     )
+    val sleeveTitleColor = when {
+        onyxTheme.isMaterialExpressive && isSelected -> onyxTheme.m3OnSecondaryContainer
+        m3ePastels != null -> m3ePastels.titleColor
+        else -> sleeveSpec.titleColor
+    }
     val sleeveSubtitleColor = when {
         onyxTheme.isMaterialExpressive && isSelected -> onyxTheme.m3OnSecondaryContainer.copy(alpha = 0.82f)
         m3ePastels != null -> m3ePastels.subtitleColor
@@ -3318,7 +3393,7 @@ private fun SleevePocketFolderCardContent(
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 14.5.sp,
                             lineHeight = 17.sp,
-                            color = sleeveSpec.titleColor,
+                            color = sleeveTitleColor,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
@@ -3456,7 +3531,7 @@ private fun SleevePocketFolderCardContent(
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 14.5.sp,
                         lineHeight = 17.sp,
-                        color = sleeveSpec.titleColor,
+                        color = sleeveTitleColor,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)

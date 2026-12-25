@@ -3154,7 +3154,14 @@ private fun OnyxTopOverflowMenuOverlay(
     if (!isMounted && !expanded) return
 
     val onyxTheme = LocalOnyxThemeState.current
-    val menuShape = remember { RoundedCornerShape(14.dp) }
+    val isM3e = onyxTheme.isMaterialExpressive
+    val isLight = onyxTheme.isLightTheme
+    val menuShape = remember(isM3e) { RoundedCornerShape(if (isM3e) 24.dp else 14.dp) }
+    val menuBgColor = when {
+        isM3e && isLight -> onyxTheme.m3SurfaceContainerLowest
+        isM3e -> onyxTheme.m3SurfaceContainerHigh
+        else -> onyxTheme.modalSurfaceColor
+    }
     val scrimInteractionSource = remember { MutableInteractionSource() }
 
     Box(
@@ -3180,7 +3187,7 @@ private fun OnyxTopOverflowMenuOverlay(
                 .align(Alignment.TopEnd)
                 .windowInsetsPadding(WindowInsets.statusBars)
                 .padding(top = 66.dp, end = 16.dp)
-                .widthIn(min = 186.dp, max = 232.dp)
+                .widthIn(min = if (isM3e) 208.dp else 186.dp, max = if (isM3e) 252.dp else 232.dp)
                 .graphicsLayer {
                     val p = animProgress.value
                     transformOrigin = TransformOrigin(1f, 0f)
@@ -3195,9 +3202,12 @@ private fun OnyxTopOverflowMenuOverlay(
                     alpha = p
                 }
                 .clip(menuShape)
-                .background(onyxTheme.modalSurfaceColor)
-                .border(onyxTheme.dockBorderWidth, onyxTheme.dockBorderColor, menuShape)
-                .padding(vertical = 6.dp)
+                .background(menuBgColor)
+                .then(
+                    if (isM3e) Modifier
+                    else Modifier.border(onyxTheme.dockBorderWidth, onyxTheme.dockBorderColor, menuShape)
+                )
+                .padding(vertical = if (isM3e) 8.dp else 6.dp)
                 .testTag("top_overflow_menu_card")
         ) {
             val hasVaultOverflowRow = !(isHiddenNavMode && BottomTab.VAULT in navShortcutTabs)
@@ -3225,7 +3235,18 @@ private fun OnyxTopOverflowMenuOverlay(
                     OnyxOverflowMenuRow(
                         label = tab.label,
                         icon = tab.navIcon(),
-                        tint = if (isCurrent) onyxTheme.accentColor else TextPrimary,
+                        tint = when {
+                            isM3e && isCurrent -> onyxTheme.m3Primary
+                            isM3e -> onyxTheme.m3OnSurface
+                            isCurrent -> onyxTheme.accentColor
+                            else -> TextPrimary
+                        },
+                        badgeBg = if (isM3e) {
+                            if (isCurrent) onyxTheme.m3PrimaryContainer else onyxTheme.m3SecondaryContainer
+                        } else null,
+                        badgeTint = if (isM3e) {
+                            if (isCurrent) onyxTheme.m3OnPrimaryContainer else onyxTheme.m3OnSecondaryContainer
+                        } else null,
                         onClick = {
                             state.close()
                             onSelectNavTab(tab)
@@ -3235,7 +3256,7 @@ private fun OnyxTopOverflowMenuOverlay(
                 }
                 if (otherMenuItemCount > 0) {
                     HorizontalDivider(
-                        color = onyxTheme.glassBorderColor.copy(alpha = 0.55f),
+                        color = if (isM3e) onyxTheme.m3OutlineVariant.copy(alpha = 0.5f) else onyxTheme.glassBorderColor.copy(alpha = 0.55f),
                         thickness = 0.7.dp,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                     )
@@ -3245,6 +3266,9 @@ private fun OnyxTopOverflowMenuOverlay(
                 OnyxOverflowMenuRow(
                     label = "Vault",
                     icon = Icons.Default.Lock,
+                    tint = if (isM3e) onyxTheme.m3OnSurface else TextPrimary,
+                    badgeBg = if (isM3e) (if (isLight) Color(0xFFEAE1FC) else Color(0xFF392861)) else null,
+                    badgeTint = if (isM3e) (if (isLight) Color(0xFF4E2F8E) else Color(0xFFDDD0FF)) else null,
                     onClick = {
                         state.close()
                         onOpenVaultClick()
@@ -3255,6 +3279,9 @@ private fun OnyxTopOverflowMenuOverlay(
             OnyxOverflowMenuRow(
                 label = "Library",
                 icon = Icons.Default.VideoLibrary,
+                tint = if (isM3e) onyxTheme.m3OnSurface else TextPrimary,
+                badgeBg = if (isM3e) (if (isLight) Color(0xFFD7ECFD) else Color(0xFF1A3B5C)) else null,
+                badgeTint = if (isM3e) (if (isLight) Color(0xFF0B4A7C) else Color(0xFFB9DFFF)) else null,
                 onClick = {
                     state.close()
                     onOpenLibraryClick()
@@ -3264,6 +3291,9 @@ private fun OnyxTopOverflowMenuOverlay(
             OnyxOverflowMenuRow(
                 label = "Network Stream",
                 icon = Icons.Outlined.Language,
+                tint = if (isM3e) onyxTheme.m3OnSurface else TextPrimary,
+                badgeBg = if (isM3e) (if (isLight) Color(0xFFD2F2E6) else Color(0xFF144335)) else null,
+                badgeTint = if (isM3e) (if (isLight) Color(0xFF0E5A40) else Color(0xFFA8EBD1)) else null,
                 onClick = {
                     state.close()
                     onOpenNetworkStreamClick()
@@ -3274,6 +3304,9 @@ private fun OnyxTopOverflowMenuOverlay(
                 OnyxOverflowMenuRow(
                     label = "Settings",
                     icon = Icons.Rounded.Settings,
+                    tint = if (isM3e) onyxTheme.m3OnSurface else TextPrimary,
+                    badgeBg = if (isM3e) (if (isLight) Color(0xFFFCE6D2) else Color(0xFF4D3016)) else null,
+                    badgeTint = if (isM3e) (if (isLight) Color(0xFF734011) else Color(0xFFFAD4B0)) else null,
                     onClick = {
                         state.close()
                         onOpenSettingsClick()
@@ -3290,6 +3323,8 @@ private fun OnyxOverflowMenuRow(
     label: String,
     icon: ImageVector,
     tint: Color = TextPrimary,
+    badgeBg: Color? = null,
+    badgeTint: Color? = null,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -3299,14 +3334,31 @@ private fun OnyxOverflowMenuRow(
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .padding(horizontal = 16.dp, vertical = 9.dp)
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = tint,
-            modifier = Modifier.size(18.dp)
-        )
+        if (badgeBg != null && badgeTint != null) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(badgeBg)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = badgeTint,
+                    modifier = Modifier.size(17.dp)
+                )
+            }
+        } else {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(18.dp)
+            )
+        }
         Spacer(modifier = Modifier.width(12.dp))
         Text(
             text = label,
@@ -4547,17 +4599,43 @@ internal fun OnyxHomeTabContent(
         overlayContent = renderFolderOverlay,
         backgroundContent = {
             val branchPullRefreshState = rememberPullToRefreshState()
+            val useCrispWhiteGallery = onyxTheme.isMaterialExpressive &&
+                onyxTheme.isLightTheme &&
+                onyxTheme.enableFolderEffects &&
+                viewMode != ViewMode.FILES &&
+                (
+                    folderViewMode == FolderViewMode.FOLIO ||
+                        folderViewMode == FolderViewMode.GLASS_POCKETS ||
+                        (folderViewMode == FolderViewMode.CLEAN_LIST && folderLayoutStyles.cleanList == CleanListFolderStyle.SLEEVE)
+                    )
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(onyxTheme.canvasBackgroundBrush)
+                    .then(
+                        if (useCrispWhiteGallery) Modifier.background(Color.White)
+                        else Modifier.background(onyxTheme.canvasBackgroundBrush)
+                    )
             ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .then(
+                        if (useCrispWhiteGallery) Modifier
+                        else Modifier.windowInsetsPadding(WindowInsets.statusBars)
+                    )
             ) {
-                renderHomeHeader()
+                if (useCrispWhiteGallery) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(onyxTheme.m3Surface)
+                            .windowInsetsPadding(WindowInsets.statusBars)
+                    ) {
+                        renderHomeHeader()
+                    }
+                } else {
+                    renderHomeHeader()
+                }
                 if (isPartialVideoAccess && !isPartialAccessChipDismissed) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -6634,7 +6712,12 @@ private fun OnyxCinemaFolderGridCard(
                 fontFamily = SpaceGroteskFontFamily,
                 fontWeight = FontWeight.Bold,
                 fontSize = 14.sp,
-                color = if (isM3E && isSelected) onyxTheme.m3OnSecondaryContainer else if (isM3E) onyxTheme.m3OnSurface else TextPrimary,
+                color = when {
+                    isM3E && isSelected -> onyxTheme.m3OnSecondaryContainer
+                    m3ePastels != null -> m3ePastels.titleColor
+                    isM3E -> onyxTheme.m3OnSurface
+                    else -> TextPrimary
+                },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false)
@@ -6644,7 +6727,13 @@ private fun OnyxCinemaFolderGridCard(
                 Icon(
                     imageVector = OnyxPinTopIcon,
                     contentDescription = "Pinned",
-                    tint = (if (isM3E && isSelected) onyxTheme.m3OnSecondaryContainer else TextSecondary).copy(alpha = 0.78f),
+                    tint = (
+                        when {
+                            isM3E && isSelected -> onyxTheme.m3OnSecondaryContainer
+                            m3ePastels != null -> m3ePastels.subtitleColor
+                            else -> TextSecondary
+                        }
+                        ).copy(alpha = 0.85f),
                     modifier = Modifier.size(13.dp)
                 )
             }

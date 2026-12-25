@@ -784,6 +784,11 @@ fun OnyxGlassPocketFolderCard(
         animationSpec = androidx.compose.animation.core.tween(260),
         label = "fannedPocketM3eBg"
     )
+    val m3eTitleColor = when {
+        onyxTheme.isMaterialExpressive && isSelected -> onyxTheme.m3OnSecondaryContainer
+        m3ePastels != null -> m3ePastels.titleColor
+        else -> onyxTheme.m3OnSurface
+    }
     val m3eSubtitleColor = when {
         onyxTheme.isMaterialExpressive && isSelected -> onyxTheme.m3OnSecondaryContainer.copy(alpha = 0.82f)
         m3ePastels != null -> m3ePastels.subtitleColor
@@ -1069,6 +1074,7 @@ fun OnyxGlassPocketFolderCard(
                             contentDescription = null,
                             tint = when {
                                 onyxTheme.isMaterialExpressive && isSelected -> onyxTheme.m3OnSecondaryContainer
+                                m3ePastels != null -> m3ePastels.titleColor
                                 onyxTheme.isMaterialExpressive -> onyxTheme.m3Primary
                                 isSelected -> onyxTheme.accentColor
                                 else -> TextSecondary
@@ -1083,8 +1089,7 @@ fun OnyxGlassPocketFolderCard(
                         fontWeight = FontWeight.Bold,
                         fontSize = if (isThreeCol) 12.sp else 14.sp,
                         color = when {
-                            onyxTheme.isMaterialExpressive && isSelected -> onyxTheme.m3OnSecondaryContainer
-                            onyxTheme.isMaterialExpressive -> onyxTheme.m3OnSurface
+                            onyxTheme.isMaterialExpressive -> m3eTitleColor
                             else -> TextPrimary
                         },
                         maxLines = 1,

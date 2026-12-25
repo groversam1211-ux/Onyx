@@ -1205,8 +1205,8 @@ private fun m3eSettingsCardSurface(onyxTheme: OnyxThemeState): Color = when {
 }
 
 private fun m3eSettingsUnselectedChipBg(onyxTheme: OnyxThemeState): Color = when {
-    onyxTheme.isLightTheme -> onyxTheme.m3SurfaceContainerHigh
-    else -> onyxTheme.m3SurfaceContainerHighest
+    onyxTheme.isLightTheme -> onyxTheme.m3SurfaceContainer
+    else -> onyxTheme.m3SurfaceContainerHigh
 }
 
 private fun resolveM3CategoryBadgeColors(
@@ -1542,7 +1542,7 @@ internal fun UiAndThemesSettingsSubScreen(
                                 .clip(modeChipShape)
                                 .background(
                                     when {
-                                        isM3e && selected -> onyxTheme.m3SecondaryContainer
+                                        isM3e && selected -> onyxTheme.m3Primary
                                         isM3e -> Color.Transparent
                                         selected -> OnyxActivePill
                                         else -> Color.Transparent
@@ -1583,7 +1583,12 @@ internal fun UiAndThemesSettingsSubScreen(
                                     fontFamily = SpaceGroteskFontFamily,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                     fontSize = 13.sp,
-                                    color = if (selected) TextPrimary else TextSecondary,
+                                    color = when {
+                                        isM3e && selected -> onyxTheme.m3OnPrimary
+                                        isM3e -> onyxTheme.m3OnSurfaceVariant
+                                        selected -> TextPrimary
+                                        else -> TextSecondary
+                                    },
                                     maxLines = 1,
                                     softWrap = false,
                                     overflow = TextOverflow.Ellipsis
@@ -1766,7 +1771,7 @@ internal fun UiAndThemesSettingsSubScreen(
                                 .clip(chipShape)
                                 .background(
                                     when {
-                                        isM3e && selected -> onyxTheme.m3SecondaryContainer
+                                        isM3e && selected -> onyxTheme.m3Primary
                                         isM3e -> m3eSettingsUnselectedChipBg(onyxTheme)
                                         selected -> OnyxActivePill
                                         else -> NocturneCardElevated
@@ -1795,7 +1800,7 @@ internal fun UiAndThemesSettingsSubScreen(
                                     fontSize = 12.sp,
                                     lineHeight = 15.sp,
                                     color = when {
-                                        isM3e && selected -> onyxTheme.m3OnSecondaryContainer
+                                        isM3e && selected -> onyxTheme.m3OnPrimary
                                         isM3e -> onyxTheme.m3OnSurfaceVariant
                                         selected -> TextPrimary
                                         else -> TextSecondary
@@ -1812,7 +1817,7 @@ internal fun UiAndThemesSettingsSubScreen(
                                     fontSize = 10.5.sp,
                                     lineHeight = 13.sp,
                                     color = when {
-                                        isM3e && selected -> onyxTheme.m3OnSecondaryContainer.copy(alpha = 0.85f)
+                                        isM3e && selected -> onyxTheme.m3OnPrimary.copy(alpha = 0.85f)
                                         isM3e -> onyxTheme.m3OnSurfaceVariant.copy(alpha = 0.78f)
                                         selected -> accentColor
                                         else -> TextSecondary.copy(alpha = 0.85f)
@@ -1853,7 +1858,7 @@ internal fun UiAndThemesSettingsSubScreen(
                                 .clip(chipShape)
                                 .background(
                                     when {
-                                        isM3e && selected -> onyxTheme.m3SecondaryContainer
+                                        isM3e && selected -> onyxTheme.m3Primary
                                         isM3e -> m3eSettingsUnselectedChipBg(onyxTheme)
                                         selected -> OnyxActivePill
                                         else -> NocturneCardElevated
@@ -1877,7 +1882,7 @@ internal fun UiAndThemesSettingsSubScreen(
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 12.sp,
                                 color = when {
-                                    isM3e && selected -> onyxTheme.m3OnSecondaryContainer
+                                    isM3e && selected -> onyxTheme.m3OnPrimary
                                     isM3e -> onyxTheme.m3OnSurfaceVariant
                                     selected -> TextPrimary
                                     else -> TextSecondary
@@ -2143,7 +2148,7 @@ internal fun PerformanceEffectsSettingsSubScreen(
                                 .clip(presetShape)
                                 .background(
                                     when {
-                                        isM3e && selected -> onyxTheme.m3SecondaryContainer
+                                        isM3e && selected -> onyxTheme.m3Primary
                                         isM3e -> Color.Transparent
                                         selected -> OnyxActivePill
                                         else -> Color.Transparent
@@ -2167,7 +2172,7 @@ internal fun PerformanceEffectsSettingsSubScreen(
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 13.sp,
                                 color = when {
-                                    isM3e && selected -> onyxTheme.m3OnSecondaryContainer
+                                    isM3e && selected -> onyxTheme.m3OnPrimary
                                     isM3e -> onyxTheme.m3OnSurfaceVariant
                                     selected -> TextPrimary
                                     else -> TextSecondary
@@ -3786,7 +3791,7 @@ private fun ListSettingsSubScreen(
                                         .clip(chipShape)
                                         .background(
                                             when {
-                                                isM3e && selected -> onyxTheme.m3SecondaryContainer
+                                                isM3e && selected -> onyxTheme.m3Primary
                                                 isM3e -> m3eSettingsUnselectedChipBg(onyxTheme)
                                                 isLight -> if (selected) lightSelectedBg else Color(0xFFEBF0F7)
                                                 else -> if (selected) accentColor.copy(alpha = 0.25f) else NocturneCardElevated
@@ -3816,7 +3821,7 @@ private fun ListSettingsSubScreen(
                                         maxLines = 1,
                                         softWrap = false,
                                         color = when {
-                                            isM3e && selected -> onyxTheme.m3OnSecondaryContainer
+                                            isM3e && selected -> onyxTheme.m3OnPrimary
                                             isM3e -> onyxTheme.m3OnSurfaceVariant
                                             isLight -> if (selected) contrastContentColor(lightSelectedBg) else Color(0xFF14171F)
                                             else -> if (selected) accentColor else TextSecondary
@@ -4036,7 +4041,7 @@ private fun PlayerSettingsSubScreen(
                                 .clip(chipShape)
                                 .background(
                                     when {
-                                        isM3e && selected -> onyxTheme.m3SecondaryContainer
+                                        isM3e && selected -> onyxTheme.m3Primary
                                         isM3e -> m3eSettingsUnselectedChipBg(onyxTheme)
                                         isLight -> if (selected) lightSelectedBg else Color(0xFFEBF0F7)
                                         else -> if (selected) accentColor.copy(alpha = 0.25f) else NocturneCardElevated
@@ -4062,7 +4067,7 @@ private fun PlayerSettingsSubScreen(
                                 fontSize = 12.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 color = when {
-                                    isM3e && selected -> onyxTheme.m3OnSecondaryContainer
+                                    isM3e && selected -> onyxTheme.m3OnPrimary
                                     isM3e -> onyxTheme.m3OnSurfaceVariant
                                     isLight -> if (selected) contrastContentColor(lightSelectedBg) else Color(0xFF14171F)
                                     else -> if (selected) accentColor else TextSecondary
@@ -4182,7 +4187,7 @@ private fun PlayerSettingsSubScreen(
                                     .clip(RoundedCornerShape(if (isM3eBarSize) 16.dp else 9.dp))
                                     .background(
                                         when {
-                                            isM3eBarSize && selected -> barSizeOnyxTheme.m3SecondaryContainer
+                                            isM3eBarSize && selected -> barSizeOnyxTheme.m3Primary
                                             selected -> barSizeSelectedBg
                                             else -> Color.Transparent
                                         }
@@ -4198,7 +4203,7 @@ private fun PlayerSettingsSubScreen(
                                     fontSize = 12.sp,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                     color = when {
-                                        isM3eBarSize && selected -> barSizeOnyxTheme.m3OnSecondaryContainer
+                                        isM3eBarSize && selected -> barSizeOnyxTheme.m3OnPrimary
                                         isM3eBarSize -> barSizeOnyxTheme.m3OnSurfaceVariant
                                         selected -> barSizeSelectedFg
                                         else -> TextSecondary
@@ -5258,7 +5263,7 @@ private fun SubtitleSettingsSubScreen(
                                 .clip(CircleShape)
                                 .background(
                                     when {
-                                        isM3eSwatch && selected -> onyxTheme.m3SecondaryContainer
+                                        isM3eSwatch && selected -> onyxTheme.m3Primary
                                         isM3eSwatch -> m3eSettingsUnselectedChipBg(onyxTheme)
                                         selected -> OnyxActivePill
                                         else -> NocturneCardElevated
@@ -5289,7 +5294,7 @@ private fun SubtitleSettingsSubScreen(
                                 fontSize = 12.sp,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                                 color = when {
-                                    isM3eSwatch && selected -> onyxTheme.m3OnSecondaryContainer
+                                    isM3eSwatch && selected -> onyxTheme.m3OnPrimary
                                     isM3eSwatch -> onyxTheme.m3OnSurfaceVariant
                                     selected -> TextPrimary
                                     else -> TextSecondary
@@ -6356,7 +6361,7 @@ private fun VisualStylingSettingsSubScreen(
                                 .clip(CircleShape)
                                 .background(
                                     when {
-                                        isM3eAccent && selected -> onyxTheme.m3SecondaryContainer
+                                        isM3eAccent && selected -> onyxTheme.m3Primary
                                         isM3eAccent -> m3eSettingsUnselectedChipBg(onyxTheme)
                                         selected -> OnyxActivePill
                                         else -> NocturneCardElevated
@@ -6398,7 +6403,7 @@ private fun VisualStylingSettingsSubScreen(
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 12.sp,
                                 color = when {
-                                    isM3eAccent && selected -> onyxTheme.m3OnSecondaryContainer
+                                    isM3eAccent && selected -> onyxTheme.m3OnPrimary
                                     isM3eAccent -> onyxTheme.m3OnSurfaceVariant
                                     else -> TextPrimary
                                 }
@@ -6451,7 +6456,7 @@ private fun VisualStylingSettingsSubScreen(
                                 .clip(chipShape)
                                 .background(
                                     when {
-                                        isM3e && selected -> onyxTheme.m3SecondaryContainer
+                                        isM3e && selected -> onyxTheme.m3Primary
                                         isM3e -> m3eSettingsUnselectedChipBg(onyxTheme)
                                         selected -> OnyxActivePill
                                         else -> NocturneCardElevated
@@ -6478,7 +6483,7 @@ private fun VisualStylingSettingsSubScreen(
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 12.sp,
                                 color = when {
-                                    isM3e && selected -> onyxTheme.m3OnSecondaryContainer
+                                    isM3e && selected -> onyxTheme.m3OnPrimary
                                     isM3e -> onyxTheme.m3OnSurfaceVariant
                                     selected -> TextPrimary
                                     else -> TextSecondary
@@ -10885,7 +10890,7 @@ fun OnyxSettingsSearchOverlay(
                                 modifier = Modifier
                                     .clip(CircleShape)
                                     .background(
-                                        if (onyxTheme.isMaterialExpressive) onyxTheme.m3SecondaryContainer
+                                        if (onyxTheme.isMaterialExpressive) onyxTheme.m3Primary
                                         else accentColor.copy(alpha = 0.16f)
                                     )
                                     .then(
@@ -10900,7 +10905,7 @@ fun OnyxSettingsSearchOverlay(
                                     fontFamily = SpaceGroteskFontFamily,
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 12.5.sp,
-                                    color = if (onyxTheme.isMaterialExpressive) onyxTheme.m3OnSecondaryContainer else accentColor
+                                    color = if (onyxTheme.isMaterialExpressive) onyxTheme.m3OnPrimary else accentColor
                                 )
                             }
                         }

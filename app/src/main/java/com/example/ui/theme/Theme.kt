@@ -302,21 +302,22 @@ private fun colorFromHsl(hueDeg: Float, saturation: Float, lightness: Float): Co
 }
 
 /**
- * Harmonized front-sleeve & backwall pastel pair for Material 3 Expressive Home folders.
+ * Harmonized front-sleeve, backwall, title & subtitle pastel palette for Material 3 Expressive Home folders.
  */
 @Immutable
 data class M3eFolderPastelPair(
     val frontSurface: Color,
     val backSurface: Color,
+    val titleColor: Color,
     val subtitleColor: Color
 )
 
 private val M3eFallbackPastelHues = floatArrayOf(
-    212f, // soft sky
-    268f, // soft lavender
-    142f, // pale sage
-    34f,  // warm sand
-    346f  // soft blush
+    204f, // crisp sky
+    156f, // fresh mint
+    8f,   // soft coral-blush
+    252f, // soft lavender
+    28f   // warm peach
 )
 
 private fun hslSaturationOf(color: Color): Float {
@@ -330,12 +331,14 @@ private fun hslSaturationOf(color: Color): Float {
 }
 
 /**
- * Computes unmistakable yet refined artwork-adaptive pastel tints for Material 3 Expressive Home folders
- * using strict perceptual HSL clamping (zero neon glare, zero muddy darks).
- * - Light mode: front Tone 90–92 (`L = 0.905f, S = 0.36f`), backwall (`L = 0.858f, S = 0.38f`), subtitle (`L = 0.34f, S = 0.34f`).
- * - Dark & AMOLED: front rich tonal surface (`L = 0.19f, S = 0.36f`), backwall (`L = 0.125f, S = 0.31f`), subtitle (`L = 0.80f, S = 0.34f`).
- * When [seedColor] is null or monochrome (`S < 0.08`) and [fallbackKey] is provided, deterministically
- * cycles through a curated 5-tone M3E pastel palette (sky, lavender, sage, sand, blush).
+ * Computes juicy yet refined artwork-adaptive pastel tints and hue-matched typography ink for
+ * Material 3 Expressive Home folders using strict perceptual HSL clamping.
+ * - Light mode: front (`L = 0.875f, S = 0.56f`), backwall (`L = 0.81f, S = 0.56f`),
+ *   title (`L = 0.185f, S = 0.60f`), subtitle (`L = 0.315f, S = 0.48f`).
+ * - Dark & AMOLED: front (`L = 0.21f, S = 0.46f`), backwall (`L = 0.135f, S = 0.40f`),
+ *   title (`L = 0.92f, S = 0.40f`), subtitle (`L = 0.79f, S = 0.36f`).
+ * When [seedColor] is null or genuinely achromatic (`S < 0.10`) and [fallbackKey] is provided,
+ * deterministically cycles through the curated 5-hue palette (sky, mint, coral-blush, lavender, peach).
  */
 fun resolveM3eFolderPastelPair(
     seedColor: Color?,
@@ -346,11 +349,12 @@ fun resolveM3eFolderPastelPair(
     val fallback = M3eFolderPastelPair(
         frontSurface = if (isLight) onyxTheme.m3SurfaceContainerLowest else onyxTheme.m3SurfaceContainerHigh,
         backSurface = onyxTheme.m3SurfaceContainer,
+        titleColor = onyxTheme.m3OnSurface,
         subtitleColor = onyxTheme.m3OnSurfaceVariant
     )
-    val hasChromaticSeed = seedColor != null && hslSaturationOf(seedColor) >= 0.08f
+    val hasChromaticSeed = seedColor != null && hslSaturationOf(seedColor) >= 0.10f
     val hue = when {
-        hasChromaticSeed -> extractHueHsl(seedColor!!, fallbackHue = 212f)
+        hasChromaticSeed -> extractHueHsl(seedColor!!, fallbackHue = 204f)
         !fallbackKey.isNullOrBlank() -> {
             val idx = ((fallbackKey.hashCode() and 0x7FFFFFFF) % M3eFallbackPastelHues.size)
             M3eFallbackPastelHues[idx]
@@ -359,15 +363,17 @@ fun resolveM3eFolderPastelPair(
     }
     return if (isLight) {
         M3eFolderPastelPair(
-            frontSurface = colorFromHsl(hue, 0.36f, 0.905f),
-            backSurface = colorFromHsl(hue, 0.38f, 0.858f),
-            subtitleColor = colorFromHsl(hue, 0.34f, 0.34f)
+            frontSurface = colorFromHsl(hue, 0.56f, 0.875f),
+            backSurface = colorFromHsl(hue, 0.56f, 0.81f),
+            titleColor = colorFromHsl(hue, 0.60f, 0.185f),
+            subtitleColor = colorFromHsl(hue, 0.48f, 0.315f)
         )
     } else {
         M3eFolderPastelPair(
-            frontSurface = colorFromHsl(hue, 0.36f, 0.19f),
-            backSurface = colorFromHsl(hue, 0.31f, 0.125f),
-            subtitleColor = colorFromHsl(hue, 0.34f, 0.80f)
+            frontSurface = colorFromHsl(hue, 0.46f, 0.21f),
+            backSurface = colorFromHsl(hue, 0.40f, 0.135f),
+            titleColor = colorFromHsl(hue, 0.40f, 0.92f),
+            subtitleColor = colorFromHsl(hue, 0.36f, 0.79f)
         )
     }
 }

@@ -5,6 +5,7 @@ import com.example.model.AccentThemeOption
 import com.example.model.AppBaseThemeMode
 import com.example.model.AppUiTheme
 import com.example.model.NocturneGlobalSettings
+import com.example.ui.library.extractDominantHueSeedArgb
 import com.example.ui.theme.computeOnyxThemeState
 import com.example.ui.theme.resolveAppThemePalette
 import com.example.ui.theme.resolveM3eAdaptiveFabColors
@@ -12,6 +13,8 @@ import com.example.ui.theme.resolveM3eFolderPastelPair
 import com.example.ui.theme.resolveMaterialTonalTokens
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -61,8 +64,24 @@ class MaterialExpressivePass6Test {
         )
     )
 
+    private fun hueOf(color: Color): Float {
+        val r = color.red
+        val g = color.green
+        val b = color.blue
+        val maxC = maxOf(r, g, b)
+        val minC = minOf(r, g, b)
+        val delta = maxC - minC
+        if (delta < 0.001f) return 0f
+        val raw = when (maxC) {
+            r -> 60f * (((g - b) / delta) % 6f)
+            g -> 60f * (((b - r) / delta) + 2f)
+            else -> 60f * (((r - g) / delta) + 4f)
+        }
+        return ((raw % 360f) + 360f) % 360f
+    }
+
     @Test
-    fun `folder pastel harmonizer produces unmistakable tonal bounds across light dark and amoled`() {
+    fun `folder pastel harmonizer produces juicy Pass 7 tonal bounds and hue-matched titles across light dark and amoled`() {
         val vibrantSeeds = listOf(
             Color(0xFFFF0033), // neon red
             Color(0xFFFFAA00), // bright amber
@@ -77,11 +96,14 @@ class MaterialExpressivePass6Test {
             val pair = resolveM3eFolderPastelPair(seed, lightTheme, fallbackKey = "telegram")
             val (frontS, frontL) = hslOf(pair.frontSurface)
             val (backS, backL) = hslOf(pair.backSurface)
-            val (_, subL) = hslOf(pair.subtitleColor)
-            assertTrue("Light front L=$frontL S=$frontS", frontL in 0.895f..0.92f && frontS in 0.28f..0.44f)
-            assertTrue("Light back L=$backL S=$backS", backL in 0.85f..0.87f && backS in 0.30f..0.44f)
-            assertTrue("Light subtitle L=$subL", subL in 0.32f..0.36f)
+            val (titleS, titleL) = hslOf(pair.titleColor)
+            val (subS, subL) = hslOf(pair.subtitleColor)
+            assertTrue("Light front L=$frontL S=$frontS", frontL in 0.855f..0.89f && frontS in 0.45f..0.65f)
+            assertTrue("Light back L=$backL S=$backS", backL in 0.79f..0.83f && backS in 0.48f..0.65f)
+            assertTrue("Light title L=$titleL S=$titleS", titleL in 0.16f..0.21f && titleS in 0.50f..0.70f)
+            assertTrue("Light subtitle L=$subL S=$subS", subL in 0.28f..0.35f && subS in 0.40f..0.58f)
             assertTrue("Light backwall must be deeper than front sleeve", backL < frontL)
+            assertTrue("Light title must be deeper than subtitle", titleL < subL)
         }
 
         for (mode in listOf(AppBaseThemeMode.DARK, AppBaseThemeMode.AMOLED)) {
@@ -90,23 +112,26 @@ class MaterialExpressivePass6Test {
                 val pair = resolveM3eFolderPastelPair(seed, theme, fallbackKey = "telegram")
                 val (frontS, frontL) = hslOf(pair.frontSurface)
                 val (backS, backL) = hslOf(pair.backSurface)
-                val (_, subL) = hslOf(pair.subtitleColor)
-                assertTrue("$mode front L=$frontL S=$frontS", frontL in 0.17f..0.21f && frontS in 0.28f..0.44f)
-                assertTrue("$mode back L=$backL S=$backS", backL in 0.11f..0.14f && backS in 0.24f..0.38f)
-                assertTrue("$mode subtitle L=$subL", subL in 0.78f..0.82f)
+                val (titleS, titleL) = hslOf(pair.titleColor)
+                val (subS, subL) = hslOf(pair.subtitleColor)
+                assertTrue("$mode front L=$frontL S=$frontS", frontL in 0.19f..0.23f && frontS in 0.38f..0.54f)
+                assertTrue("$mode back L=$backL S=$backS", backL in 0.12f..0.15f && backS in 0.34f..0.48f)
+                assertTrue("$mode title L=$titleL S=$titleS", titleL in 0.90f..0.94f && titleS in 0.32f..0.48f)
+                assertTrue("$mode subtitle L=$subL S=$subS", subL in 0.76f..0.82f && subS in 0.28f..0.44f)
                 assertTrue("$mode backwall must be deeper than front sleeve", backL < frontL)
+                assertTrue("$mode title must be brighter than subtitle", titleL > subL)
             }
         }
     }
 
     @Test
-    fun `neutral or uncached folders cycle deterministically through 5-tone pastel fallback when fallbackKey given`() {
+    fun `neutral or uncached folders cycle deterministically through 5-hue pastel fallback when fallbackKey given`() {
         val neutralSeeds = listOf(null, Color(0xFF808080), Color(0xFF141414), Color(0xFFF2F2F2))
         val lightTheme = makeM3eThemeState(AppBaseThemeMode.LIGHT)
         for (seed in neutralSeeds) {
             val pairWithKey = resolveM3eFolderPastelPair(seed, lightTheme, fallbackKey = "Telegram")
             val (frontS, frontL) = hslOf(pairWithKey.frontSurface)
-            assertTrue("Fallback pastel L=$frontL S=$frontS", frontL in 0.895f..0.92f && frontS in 0.28f..0.44f)
+            assertTrue("Fallback pastel L=$frontL S=$frontS", frontL in 0.855f..0.89f && frontS in 0.45f..0.65f)
             assertNotEquals("Fallback pastel must not be stark white", Color.White, pairWithKey.frontSurface)
             assertEquals(
                 "Same folder key must always resolve same pastel",
@@ -124,9 +149,39 @@ class MaterialExpressivePass6Test {
                 val pair = resolveM3eFolderPastelPair(seed, theme, fallbackKey = null)
                 assertEquals("$mode seed=$seed front", expectedFront, pair.frontSurface)
                 assertEquals("$mode seed=$seed back", expectedBack, pair.backSurface)
+                assertEquals("$mode seed=$seed title", theme.m3OnSurface, pair.titleColor)
                 assertEquals("$mode seed=$seed subtitle", theme.m3OnSurfaceVariant, pair.subtitleColor)
             }
         }
+    }
+
+    @Test
+    fun `dominant hue histogram extracts crimson subject on dark background instead of grey or green`() {
+        // Simulate a dark letterboxed thumbnail (80% black/charcoal, 12% white text, 8% crimson logo)
+        val pixels = IntArray(1000) { idx ->
+            when {
+                idx < 650 -> 0xFF0A0A0D.toInt() // dark border/letterbox
+                idx < 800 -> 0xFF28282C.toInt() // dark charcoal background
+                idx < 920 -> 0xFFF2F2F4.toInt() // bright neutral text
+                else -> 0xFFDC1E3C.toInt()      // crimson subject accent (hue ~ 351°)
+            }
+        }
+        val argb = extractDominantHueSeedArgb(pixels)
+        assertNotNull("Chromatic crimson accent must not fall back to neutral", argb)
+        val seed = Color(argb!!)
+        val hue = hueOf(seed)
+        val distToRed = minOf(hue, 360f - hue)
+        assertTrue("Expected crimson/red hue near 351°/0°, got $hue°", distToRed <= 25f)
+
+        val lightTheme = makeM3eThemeState(AppBaseThemeMode.LIGHT)
+        val pair = resolveM3eFolderPastelPair(seed, lightTheme, fallbackKey = "Telegram")
+        val frontHue = hueOf(pair.frontSurface)
+        val frontDistToRed = minOf(frontHue, 360f - frontHue)
+        assertTrue("Telegram crimson front sleeve must stay blush/red, got $frontHue°", frontDistToRed <= 25f)
+
+        // Genuinely monochrome frame returns null so fallback pastel cycle activates
+        val monoPixels = IntArray(500) { idx -> if (idx % 2 == 0) 0xFF1A1A1A.toInt() else 0xFFD0D0D0.toInt() }
+        assertNull("Monochrome frame must return null", extractDominantHueSeedArgb(monoPixels))
     }
 
     @Test
