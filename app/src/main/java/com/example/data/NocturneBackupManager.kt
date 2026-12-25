@@ -110,7 +110,9 @@ object NocturneBackupManager {
         "onyx_pinned_videos_v1",
         "stage3_favorite_stream_uris",
         "stage3_custom_playlists_json",
-        "onyx_ext_pos_lru_order_v1"
+        "onyx_ext_pos_lru_order_v1",
+        NocturnePrefs.KEY_FOLDER_LAST_PLAYED_MAP,
+        NocturnePrefs.KEY_PLAYLIST_LAST_PLAYED_MAP
     )
 
     private val HISTORY_AND_STATE_PREFIXES: List<String> = listOf(
@@ -161,9 +163,37 @@ object NocturneBackupManager {
         return HISTORY_AND_STATE_PREFIXES.any { key.startsWith(it) }
     }
 
+    internal fun isVaultVideoProgressEntry(
+        key: String,
+        rawValue: Any?,
+        lockedVaultUris: Set<String>
+    ): Boolean {
+        if (!key.startsWith("video_progress_")) return false
+        val rawJson = rawValue as? String ?: return false
+        return isVaultVideoProgressJson(rawJson, lockedVaultUris)
+    }
+
+    internal fun isVaultVideoProgressJson(
+        rawJson: String,
+        lockedVaultUris: Set<String>
+    ): Boolean {
+        if (rawJson.contains(".onyx_vault", ignoreCase = true)) return true
+        return try {
+            val obj = JSONObject(rawJson)
+            val uriStr = obj.optString("uriString", "").trim()
+            if (uriStr.isEmpty()) return false
+            uriStr.contains(".onyx_vault", ignoreCase = true) ||
+                OnyxVaultHeaderLock.isVaultPath(uriStr) ||
+                lockedVaultUris.contains(uriStr)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     fun exportBackup(prefs: NocturnePrefs): BackupExportResult {
         val sp = prefs.getSharedPreferencesForBackup()
         val allEntries = sp.all
+        val lockedVaultUris = prefs.lockedVaultUris
         val settingsObj = JSONObject()
         val historyObj = JSONObject()
         var settingsCount = 0
@@ -173,6 +203,7 @@ object NocturneBackupManager {
         for (key in sortedKeys) {
             if (isDenylistedBackupKey(key)) continue
             val value = allEntries[key] ?: continue
+            if (isVaultVideoProgressEntry(key, value, lockedVaultUris)) continue
             val encoded = encodePrefValue(value) ?: continue
 
             if (isHistoryOrPerVideoStateKey(key)) {
@@ -314,6 +345,9 @@ object NocturneBackupManager {
         if (NocturnePrefs.KEY_MANUAL_ZOOM_VIDEO_SCALES !in backup.settingsEntries) {
             editor.remove(NocturnePrefs.KEY_MANUAL_ZOOM_VIDEO_SCALES)
         }
+        if (NocturnePrefs.KEY_SMART_CONTEXT_RESUME !in backup.settingsEntries) {
+            editor.remove(NocturnePrefs.KEY_SMART_CONTEXT_RESUME)
+        }
         backup.settingsEntries.forEach { (key, typedVal) ->
             if (!isDenylistedBackupKey(key)) {
                 writeTypedValue(editor, key, typedVal)
@@ -322,6 +356,7 @@ object NocturneBackupManager {
         }
 
         if (includeHistory) {
+            val lockedVaultUris = prefs.lockedVaultUris
             if ("stage3_favorite_video_uris" in backup.historyEntries &&
                 "onyx_favorite_video_uris_ordered_v1" !in backup.historyEntries
             ) {
@@ -331,10 +366,15 @@ object NocturneBackupManager {
                 editor.remove("onyx_pinned_videos_v1")
             }
             backup.historyEntries.forEach { (key, typedVal) ->
-                if (!isDenylistedBackupKey(key)) {
-                    writeTypedValue(editor, key, typedVal)
-                    restoredHistory++
+                if (isDenylistedBackupKey(key)) return@forEach
+                if (key.startsWith("video_progress_") &&
+                    typedVal is TypedPrefValue.StringVal &&
+                    isVaultVideoProgressJson(typedVal.value, lockedVaultUris)
+                ) {
+                    return@forEach
                 }
+                writeTypedValue(editor, key, typedVal)
+                restoredHistory++
             }
         }
 

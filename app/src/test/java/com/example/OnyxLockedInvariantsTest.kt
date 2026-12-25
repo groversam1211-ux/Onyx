@@ -278,4 +278,204 @@ class OnyxLockedInvariantsTest {
         assertTrue(bioItem != null)
         assertFalse(bioItem!!.isToggle)
     }
+
+    private fun testVideoItem(
+        id: Long,
+        uriStr: String,
+        durationMs: Long,
+        lastPositionMs: Long = 0L,
+        watchCount: Int = 0,
+        lastPlayedTimestamp: Long = 0L,
+        explicitWatched: Boolean? = null,
+        dateModifiedSec: Long = System.currentTimeMillis() / 1000L,
+        newThresholdSeconds: Long = 7L * 24L * 3600L
+    ): com.example.model.VideoItem {
+        return com.example.model.VideoItem(
+            id = id,
+            uri = android.net.Uri.parse(uriStr),
+            title = "Video $id",
+            displayName = "video_$id.mp4",
+            path = "/storage/emulated/0/Movies/video_$id.mp4",
+            bucketId = "movies_bucket",
+            bucketName = "Movies",
+            durationMs = durationMs,
+            sizeBytes = 100_000_000L,
+            width = 1920,
+            height = 1080,
+            frameRate = 24f,
+            dateAddedSec = dateModifiedSec,
+            dateModifiedSec = dateModifiedSec,
+            mimeType = "video/mp4",
+            lastPositionMs = lastPositionMs,
+            watchCount = watchCount,
+            lastPlayedTimestamp = lastPlayedTimestamp,
+            explicitWatched = explicitWatched,
+            newThresholdSeconds = newThresholdSeconds
+        )
+    }
+
+    @Test
+    fun `resolveContextResumeTarget handles in-progress, watched advance, wrap, deleted, and all-watched`() {
+        val v1 = testVideoItem(1, "content://v/1", 600_000L, watchCount = 1, lastPositionMs = 600_000L) // WATCHED
+        val v2 = testVideoItem(2, "content://v/2", 600_000L, lastPositionMs = 120_000L, lastPlayedTimestamp = 200L) // IN_PROGRESS
+        val v3 = testVideoItem(3, "content://v/3", 600_000L) // UNWATCHED
+
+        // Resumes in-progress lastPlayedUri
+        assertEquals(v2, com.example.model.resolveContextResumeTarget(listOf(v1, v2, v3), "content://v/2"))
+
+        // Advances to next unwatched video when lastPlayedUri is WATCHED
+        val v1Watched = testVideoItem(1, "content://v/1", 600_000L, explicitWatched = true)
+        val v2Watched = testVideoItem(2, "content://v/2", 600_000L, explicitWatched = true)
+        val v3Unwatched = testVideoItem(3, "content://v/3", 600_000L)
+        assertEquals(
+            v3Unwatched,
+            com.example.model.resolveContextResumeTarget(listOf(v1Watched, v2Watched, v3Unwatched), "content://v/2")
+        )
+
+        // Wraps around from last index to first unwatched
+        val v1Unwatched = testVideoItem(1, "content://v/1", 600_000L)
+        val v3Watched = testVideoItem(3, "content://v/3", 600_000L, explicitWatched = true)
+        assertEquals(
+            v1Unwatched,
+            com.example.model.resolveContextResumeTarget(listOf(v1Unwatched, v2Watched, v3Watched), "content://v/3")
+        )
+
+        // Missing/deleted lastPlayedUri falls back to most recent IN_PROGRESS, else first UNWATCHED
+        val olderInProg = testVideoItem(10, "content://v/10", 600_000L, lastPositionMs = 30_000L, lastPlayedTimestamp = 100L)
+        val newerInProg = testVideoItem(11, "content://v/11", 600_000L, lastPositionMs = 60_000L, lastPlayedTimestamp = 500L)
+        assertEquals(
+            newerInProg,
+            com.example.model.resolveContextResumeTarget(listOf(olderInProg, newerInProg, v3), "content://v/deleted")
+        )
+        assertEquals(
+            v1Unwatched,
+            com.example.model.resolveContextResumeTarget(listOf(v1Unwatched, v3Unwatched), null)
+        )
+
+        // All watched falls back to first item
+        assertEquals(
+            v1Watched,
+            com.example.model.resolveContextResumeTarget(listOf(v1Watched, v2Watched, v3Watched), "content://v/2")
+        )
+
+        // Empty list returns null
+        assertNull(com.example.model.resolveContextResumeTarget(emptyList(), "content://v/1"))
+    }
+
+    @Test
+    fun `hybrid watchStatus threshold distinguishes 3h movie vs 20m episode`() {
+        val threeHoursMs = 3L * 60L * 60_000L
+        val movie91 = testVideoItem(
+            id = 1,
+            uriStr = "content://v/movie91",
+            durationMs = threeHoursMs,
+            lastPositionMs = (threeHoursMs * 0.91).toLong(),
+            watchCount = 1
+        )
+        assertEquals(com.example.model.WatchStatus.IN_PROGRESS, movie91.watchStatus)
+
+        val movie96 = testVideoItem(
+            id = 2,
+            uriStr = "content://v/movie96",
+            durationMs = threeHoursMs,
+            lastPositionMs = (threeHoursMs * 0.96).toLong(),
+            watchCount = 1
+        )
+        assertEquals(com.example.model.WatchStatus.WATCHED, movie96.watchStatus)
+
+        val twentyMinMs = 20L * 60_000L
+        val episode91 = testVideoItem(
+            id = 3,
+            uriStr = "content://v/ep91",
+            durationMs = twentyMinMs,
+            lastPositionMs = (twentyMinMs * 0.91).toLong(),
+            watchCount = 1
+        )
+        assertEquals(com.example.model.WatchStatus.WATCHED, episode91.watchStatus)
+    }
+
+    @Test
+    fun `NEW badge clears once video is in progress, watched, or has play history`() {
+        val freshUnplayed = testVideoItem(1, "content://v/fresh", 600_000L)
+        assertTrue(freshUnplayed.isNew)
+
+        val inProgress = testVideoItem(2, "content://v/inprog", 600_000L, lastPositionMs = 45_000L)
+        assertEquals(com.example.model.WatchStatus.IN_PROGRESS, inProgress.watchStatus)
+        assertFalse(inProgress.isNew)
+
+        val watched = testVideoItem(3, "content://v/watched", 600_000L, explicitWatched = true)
+        assertEquals(com.example.model.WatchStatus.WATCHED, watched.watchStatus)
+        assertFalse(watched.isNew)
+
+        val playedOnce = testVideoItem(4, "content://v/played", 600_000L, watchCount = 1, lastPlayedTimestamp = 1_700_000_000_000L)
+        assertFalse(playedOnce.isNew)
+    }
+
+    @Test
+    fun `backup manager strips vault video_progress entries and defaults smartContextResume to true`() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val prefs = com.example.data.NocturnePrefs(context)
+        prefs.getSharedPreferencesForBackup().edit().clear().commit()
+
+        assertTrue(NocturneGlobalSettings().smartContextResume)
+        assertTrue(prefs.globalSettings.smartContextResume)
+
+        val vaultUri = android.net.Uri.parse("file:///storage/emulated/0/Movies/.onyx_vault/secret_clip.mp4")
+        val publicUri = android.net.Uri.parse("content://media/external/video/media/900")
+        prefs.saveVideoProgress(
+            uri = vaultUri,
+            title = "Secret Clip",
+            folderName = "Private Vault",
+            positionMs = 12_000L,
+            durationMs = 60_000L
+        )
+        prefs.saveVideoProgress(
+            uri = publicUri,
+            title = "Public Clip",
+            folderName = "Movies",
+            positionMs = 22_000L,
+            durationMs = 120_000L
+        )
+        prefs.recordFolderLastPlayed("movies_bucket", publicUri.toString())
+        prefs.recordFolderLastPlayed("vault_bucket", vaultUri.toString())
+        prefs.recordPlaylistLastPlayed("pl_1", publicUri.toString())
+        prefs.recordPlaylistLastPlayed("pl_1", vaultUri.toString())
+
+        assertEquals(publicUri.toString(), prefs.getFolderLastPlayedUri("movies_bucket"))
+        assertNull(prefs.getFolderLastPlayedUri("vault_bucket"))
+        assertEquals(publicUri.toString(), prefs.getPlaylistLastPlayedUri("pl_1"))
+
+        val exported = com.example.data.NocturneBackupManager.exportBackup(prefs)
+        assertFalse(exported.json.contains(".onyx_vault"))
+        assertFalse(exported.json.contains("Secret Clip"))
+        assertTrue(exported.json.contains("Public Clip"))
+        assertTrue(exported.json.contains(com.example.data.NocturnePrefs.KEY_FOLDER_LAST_PLAYED_MAP))
+        assertTrue(exported.json.contains(com.example.data.NocturnePrefs.KEY_PLAYLIST_LAST_PLAYED_MAP))
+
+        // Crafted import containing a vault video_progress entry and missing smartContextResume
+        val craftedJson = """
+            {
+              "app": "Onyx",
+              "schemaVersion": 1,
+              "exportedAtMs": 1700000000000,
+              "settings": {},
+              "historyAndState": {
+                "video_progress_99999": "{\"uriString\":\"file:///storage/emulated/0/.onyx_vault/injected.mp4\",\"positionMs\":5000,\"durationMs\":10000,\"watchCount\":1,\"lastPlayedTimestamp\":1700000000000}"
+              }
+            }
+        """.trimIndent()
+        val parsed = com.example.data.NocturneBackupManager.parseAndValidateBackup(craftedJson).getOrThrow()
+        prefs.getSharedPreferencesForBackup().edit().clear().commit()
+        prefs.globalSettings = prefs.globalSettings.copy(smartContextResume = false)
+        com.example.data.NocturneBackupManager.applyBackup(prefs, parsed, includeHistory = true)
+
+        assertTrue(prefs.globalSettings.smartContextResume)
+        assertNull(prefs.getSharedPreferencesForBackup().getString("video_progress_99999", null))
+
+        val searchItem = com.example.ui.settings.searchSettingsRegistry("smart resume")
+            .firstOrNull { it.id == "list_smart_context_resume" }
+        assertTrue(searchItem != null)
+        assertTrue(searchItem!!.isToggle)
+        assertEquals(com.example.model.SettingsCategory.LIST, searchItem.category)
+    }
 }

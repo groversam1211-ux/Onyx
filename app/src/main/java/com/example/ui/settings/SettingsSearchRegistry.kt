@@ -216,6 +216,15 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         isToggle = true
     ),
     SettingsSearchItem(
+        id = "list_smart_context_resume",
+        title = "Smart Folder & Playlist Resume",
+        subtitle = "Resume the last video inside open folders and playlists instead of globally",
+        breadcrumb = "Settings › List & Scanner",
+        category = SettingsCategory.LIST,
+        keywords = listOf("resume", "folder", "playlist", "last", "continue", "fab", "smart"),
+        isToggle = true
+    ),
+    SettingsSearchItem(
         id = "list_subtitle_tag",
         title = "Subtitle Tag",
         subtitle = "Show SRT, ASS, or SUB badge on video thumbnails",
@@ -1204,6 +1213,9 @@ internal fun resolveSettingsSearchToggleBinding(
         }
         "list_floating_resume" -> SettingsToggleBinding(globalSettings.showFloatingResumeMiniBar) { enabled ->
             viewModel.updateGlobalSettings { it.copy(showFloatingResumeMiniBar = enabled) }
+        }
+        "list_smart_context_resume" -> SettingsToggleBinding(globalSettings.smartContextResume) { enabled ->
+            viewModel.updateGlobalSettings { it.copy(smartContextResume = enabled) }
         }
         "list_subtitle_tag" -> SettingsToggleBinding(globalSettings.showSubtitleTag) { enabled ->
             viewModel.updateGlobalSettings { it.copy(showSubtitleTag = enabled) }

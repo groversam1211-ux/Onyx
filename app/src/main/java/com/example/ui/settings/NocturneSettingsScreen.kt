@@ -3958,7 +3958,7 @@ private fun ListSettingsSubScreen(
     OnyxAutoHideScrollStateSync(listState = listState, enabled = isSyncEnabled)
     LaunchedEffect(highlightedSettingId, highlightScrollToken) {
         val targetIndex = when (highlightedSettingId) {
-            "list_last_media", "list_scroll_last", "list_select_thumbnail", "list_floating_resume", "list_subtitle_tag" -> 0
+            "list_last_media", "list_scroll_last", "list_select_thumbnail", "list_floating_resume", "list_smart_context_resume", "list_subtitle_tag" -> 0
             "list_new_period" -> 1
             "list_scan_folders", "list_scan_extensions", "list_show_hidden_folders" -> 2
             else -> null
@@ -4032,6 +4032,19 @@ private fun ListSettingsSubScreen(
                                 onUpdate { it.copy(showFloatingResumeMiniBar = checked) }
                             },
                             testTag = "setting_floating_resume_minibar"
+                        )
+                    },
+                    {
+                        SettingsCheckboxRow(
+                            title = "Smart Folder & Playlist Resume",
+                            subtitle = "Resume the last video inside open folders and playlists instead of globally",
+                            checked = settings.smartContextResume,
+                            accentColor = accentColor,
+                            isHighlighted = highlightedSettingId == "list_smart_context_resume",
+                            onCheckedChange = { checked ->
+                                onUpdate { it.copy(smartContextResume = checked) }
+                            },
+                            testTag = "setting_smart_context_resume"
                         )
                     },
                     {

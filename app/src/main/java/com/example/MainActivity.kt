@@ -75,6 +75,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 
+// TODO: Revert to false before public release to re-enable FLAG_SECURE inside Private Vault
+private const val TEMP_ALLOW_VAULT_SCREENSHOTS = true
+
 internal data class DisplayModeCandidate(
     val modeId: Int,
     val physicalWidth: Int,
@@ -703,7 +706,7 @@ class MainActivity : ComponentActivity() {
 
             // Point 3C: Enable FLAG_SECURE ONLY while inside Vault or playing a Vault video; clear otherwise
             LaunchedEffect(isVaultContextActive) {
-                if (isVaultContextActive) {
+                if (isVaultContextActive && !TEMP_ALLOW_VAULT_SCREENSHOTS) {
                     window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 } else {
                     window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)

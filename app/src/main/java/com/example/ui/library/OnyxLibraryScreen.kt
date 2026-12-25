@@ -94,6 +94,7 @@ import androidx.compose.ui.window.Dialog
 import com.example.model.NocturneGlobalSettings
 import com.example.model.VideoItem
 import com.example.model.VideoPlaylist
+import com.example.model.WatchStatus
 import com.example.model.formatDuration
 import com.example.model.withUniqueLazyKeys
 import com.example.ui.components.OnyxMotion
@@ -159,7 +160,11 @@ fun OnyxLibraryScreen(
     onRestoreVideoToPlaylist: (String, String, Int) -> Unit,
     onShowUndoSnackbar: (String, () -> Unit) -> Unit,
     onShowInfoSnackbar: (String) -> Unit,
-    isBlockedByOverlay: () -> Boolean = { false }
+    isBlockedByOverlay: () -> Boolean = { false },
+    playlistLastPlayedMap: Map<String, String> = emptyMap(),
+    onPlayPlaylistVideo: ((String, VideoItem, List<VideoItem>) -> Unit)? = null,
+    onPlayPlaylistQueue: ((String, List<VideoItem>, Boolean) -> Unit)? = null,
+    playlistResumeFabOverlay: (@Composable androidx.compose.foundation.layout.BoxScope.(String, List<VideoItem>) -> Unit)? = null
 ) {
     val onyxTheme = LocalOnyxThemeState.current
     val dockBottomClearance = LocalOnyxDockBottomClearance.current
@@ -327,9 +332,28 @@ fun OnyxLibraryScreen(
                 lastPlayedVideo = lastPlayedVideo,
                 bottomClearance = dockBottomClearance + 24.dp,
                 onBackClick = { selectedPlaylistId = null },
-                onPlayVideo = { video -> onPlayVideo(video, resolved.videos) },
-                onPlayAll = { onPlayQueue(resolved.videos, false) },
-                onShuffle = { onPlayQueue(resolved.videos, true) },
+                onPlayVideo = { video ->
+                    if (onPlayPlaylistVideo != null) {
+                        onPlayPlaylistVideo(resolved.playlist.id, video, resolved.videos)
+                    } else {
+                        onPlayVideo(video, resolved.videos)
+                    }
+                },
+                onPlayAll = {
+                    if (onPlayPlaylistQueue != null) {
+                        onPlayPlaylistQueue(resolved.playlist.id, resolved.videos, false)
+                    } else {
+                        onPlayQueue(resolved.videos, false)
+                    }
+                },
+                onShuffle = {
+                    if (onPlayPlaylistQueue != null) {
+                        onPlayPlaylistQueue(resolved.playlist.id, resolved.videos, true)
+                    } else {
+                        onPlayQueue(resolved.videos, true)
+                    }
+                },
+                resumeFabOverlay = playlistResumeFabOverlay,
                 onToggleFavorite = { uriStr ->
                     val wasFav = uriStr in favoriteVideoUris
                     onSetFavorite(uriStr, !wasFav, null)
@@ -1213,7 +1237,8 @@ private fun OnyxPlaylistDetailOverlay(
     onDeleteVideo: (VideoItem) -> Unit,
     onInspectVideo: (VideoItem) -> Unit,
     onRenamePlaylist: () -> Unit,
-    onDeletePlaylist: () -> Unit
+    onDeletePlaylist: () -> Unit,
+    resumeFabOverlay: (@Composable androidx.compose.foundation.layout.BoxScope.(String, List<VideoItem>) -> Unit)? = null
 ) {
     val onyxTheme = LocalOnyxThemeState.current
     val listState = rememberLazyListState()
@@ -1221,16 +1246,28 @@ private fun OnyxPlaylistDetailOverlay(
     var showAddVideosSheet by remember { mutableStateOf(false) }
 
     val countLabel = if (resolvedPlaylist.videos.size == 1) "1 video" else "${resolvedPlaylist.videos.size} videos"
-    val metaLabel = if (resolvedPlaylist.totalDurationMs > 0L) {
+    val watchedCount = remember(resolvedPlaylist.videos) {
+        resolvedPlaylist.videos.count { it.watchStatus == WatchStatus.WATCHED }
+    }
+    val baseMetaLabel = if (resolvedPlaylist.totalDurationMs > 0L) {
         "$countLabel • ${formatDuration(resolvedPlaylist.totalDurationMs)}"
     } else {
         countLabel
     }
+    val metaLabel = if (watchedCount > 0 && resolvedPlaylist.videos.isNotEmpty()) {
+        "$baseMetaLabel • $watchedCount/${resolvedPlaylist.videos.size} watched"
+    } else {
+        baseMetaLabel
+    }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(onyxTheme.canvasBackgroundBrush)
+    ) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
             .statusBarsPadding()
             .testTag("onyx_playlist_detail_screen")
     ) {
@@ -1507,6 +1544,8 @@ private fun OnyxPlaylistDetailOverlay(
                 }
             }
         }
+    }
+    resumeFabOverlay?.invoke(this, resolvedPlaylist.playlist.id, resolvedPlaylist.videos)
     }
 
     if (showAddVideosSheet) {

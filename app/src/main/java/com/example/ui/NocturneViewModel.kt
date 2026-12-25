@@ -444,12 +444,15 @@ class NocturneViewModel @JvmOverloads constructor(
     val onlineSubtitleManager = OnlineSubtitleManager(application, prefs)
     private val scanner = VideoLibraryScanner(application, prefs)
 
-    val playerEngine = PlayerEngineManager(
+    val playerEngine: PlayerEngineManager = PlayerEngineManager(
         context = application,
         prefs = prefs,
         onProgressSaved = {
-            if (!isExternalPlayerOnly && !_isPlayerFullScreenOpen.value) {
-                refreshSavedMetadataOnItems()
+            if (!isExternalPlayerOnly) {
+                playerEngine.currentVideo.value?.let { recordContextLastPlayedForVideo(it) }
+                if (!_isPlayerFullScreenOpen.value) {
+                    refreshSavedMetadataOnItems()
+                }
             }
         },
         eagerInitExoPlayer = !isExternalPlayerOnly,
@@ -1077,6 +1080,21 @@ class NocturneViewModel @JvmOverloads constructor(
     private val _customPlaylists = MutableStateFlow(prefs.getCustomPlaylists())
     val customPlaylists: StateFlow<List<VideoPlaylist>> = _customPlaylists.asStateFlow()
 
+    private val _folderLastPlayedMap = MutableStateFlow(prefs.getFolderLastPlayedMap())
+    val folderLastPlayedMap: StateFlow<Map<String, String>> = _folderLastPlayedMap.asStateFlow()
+
+    private val _playlistLastPlayedMap = MutableStateFlow(prefs.getPlaylistLastPlayedMap())
+    val playlistLastPlayedMap: StateFlow<Map<String, String>> = _playlistLastPlayedMap.asStateFlow()
+
+    private val _activePlaylistId = MutableStateFlow<String?>(null)
+    val activePlaylistId: StateFlow<String?> = _activePlaylistId.asStateFlow()
+
+    @Volatile
+    private var rewatchCheckUri: String? = null
+
+    @Volatile
+    private var rewatchHasExplicitWatched: Boolean = false
+
     private val _favoriteVideoUris = MutableStateFlow(prefs.favoriteVideoUris)
     val favoriteVideoUris: StateFlow<Set<String>> = _favoriteVideoUris.asStateFlow()
 
@@ -1505,6 +1523,34 @@ class NocturneViewModel @JvmOverloads constructor(
             // Instant once-per-cold-session update & notice check in app-root viewModelScope (never cancelled by tab switches)
             viewModelScope.launch(Dispatchers.IO) {
                 checkForUpdatesOnStartupIfEligible()
+            }
+            // Observe active video changes (including Auto-Play Next) to keep per-folder / per-playlist
+            // last-played maps updated and cache whether explicitWatched needs clearing on rewatch.
+            viewModelScope.launch(Dispatchers.IO) {
+                playerEngine.currentVideo.collect { video ->
+                    if (video == null) {
+                        rewatchCheckUri = null
+                        rewatchHasExplicitWatched = false
+                        return@collect
+                    }
+                    val uriStr = video.uri.toString()
+                    if (uriStr != rewatchCheckUri) {
+                        rewatchCheckUri = uriStr
+                        rewatchHasExplicitWatched = prefs.getVideoProgress(uriStr)?.explicitWatched == true
+                    }
+                    recordContextLastPlayedForVideo(video)
+                }
+            }
+            viewModelScope.launch(Dispatchers.IO) {
+                playerEngine.currentPositionMs.collect { posMs ->
+                    if (posMs >= 10_000L && rewatchHasExplicitWatched) {
+                        val activeVideo = playerEngine.currentVideo.value ?: return@collect
+                        if (activeVideo.uri.toString() == rewatchCheckUri) {
+                            rewatchHasExplicitWatched = false
+                            prefs.clearExplicitWatchedIfSet(activeVideo.uri)
+                        }
+                    }
+                }
             }
             // Dynamic Cinema: strictly low-priority background Dispatchers.IO dominant ambient hue extractor
             // Deferred until AFTER Player.onRenderedFirstFrame whenever playback is actively starting or restoring
@@ -3422,6 +3468,9 @@ class NocturneViewModel @JvmOverloads constructor(
             OnyxMediaSessionBridge.setBackgroundPlayEnabled(false)
         }
 
+        val effectiveStartFromBeginning = startFromBeginning ||
+            com.example.model.shouldStartRewatchFromBeginning(video)
+
         // Point 5: Update lastPublicLocalVideoUri & _lastPlayedVideo ONLY when playing a public local video (never external intent)
         val isNetworkStream = video.isSampleStream ||
             streamQuality != null ||
@@ -3434,6 +3483,7 @@ class NocturneViewModel @JvmOverloads constructor(
                 prefs.lastPublicLocalVideoUri = rawUriStr
                 prefs.lastPlayedUri = rawUriStr
                 _lastPlayedVideo.value = video
+                recordContextLastPlayedForVideo(video)
             } else {
                 val pathToVerify = video.path
                 viewModelScope.launch {
@@ -3445,6 +3495,7 @@ class NocturneViewModel @JvmOverloads constructor(
                         prefs.lastPublicLocalVideoUri = rawUriStr
                         prefs.lastPlayedUri = rawUriStr
                         _lastPlayedVideo.value = video
+                        recordContextLastPlayedForVideo(video)
                     }
                 }
             }
@@ -3457,7 +3508,7 @@ class NocturneViewModel @JvmOverloads constructor(
         playerEngine.setMusicOnlyMode(musicOnly)
 
         // Point 3A: Instant <100ms Warm-Standby Resume if the exact same video is already loaded & paused in ExoPlayer
-        val canWarmResume = !startFromBeginning &&
+        val canWarmResume = !effectiveStartFromBeginning &&
             overrideDecoder == null &&
             streamQuality == null &&
             !musicOnly &&
@@ -3477,7 +3528,7 @@ class NocturneViewModel @JvmOverloads constructor(
                     video = video,
                     queue = scopedQueue,
                     overrideDecoder = overrideDecoder,
-                    startFromBeginning = startFromBeginning,
+                    startFromBeginning = effectiveStartFromBeginning,
                     streamQuality = streamQuality,
                     isNewPlayerSession = wasPlayerClosed
                 )
@@ -3504,7 +3555,7 @@ class NocturneViewModel @JvmOverloads constructor(
                     video = video,
                     queue = scopedQueue,
                     overrideDecoder = overrideDecoder,
-                    startFromBeginning = startFromBeginning,
+                    startFromBeginning = effectiveStartFromBeginning,
                     streamQuality = streamQuality,
                     isNewPlayerSession = true
                 )
@@ -3513,7 +3564,7 @@ class NocturneViewModel @JvmOverloads constructor(
                     video = video,
                     queue = scopedQueue,
                     overrideDecoder = overrideDecoder,
-                    startFromBeginning = startFromBeginning,
+                    startFromBeginning = effectiveStartFromBeginning,
                     streamQuality = streamQuality,
                     isNewPlayerSession = wasPlayerClosed
                 )
@@ -4437,8 +4488,11 @@ class NocturneViewModel @JvmOverloads constructor(
         video: VideoItem,
         queue: List<VideoItem> = _allVideos.value,
         startFromBeginning: Boolean = false,
-        preserveExplicitQueue: Boolean = false
+        preserveExplicitQueue: Boolean = false,
+        playlistContextId: String? = null
     ) {
+        val cleanPlaylistId = playlistContextId?.trim()?.takeIf { it.isNotEmpty() }
+        _activePlaylistId.value = cleanPlaylistId
         val uriStr = video.uri.toString()
         val isHttpStream = video.isSampleStream ||
             uriStr.startsWith("http://", ignoreCase = true) ||
@@ -6721,19 +6775,65 @@ class NocturneViewModel @JvmOverloads constructor(
         _customPlaylists.value = updated
     }
 
-    fun playPlaylistQueue(videos: List<VideoItem>, shuffle: Boolean = false, musicOnly: Boolean = false) {
+    fun playPlaylistQueue(
+        videos: List<VideoItem>,
+        shuffle: Boolean = false,
+        musicOnly: Boolean = false,
+        playlistId: String? = null,
+        startIndex: Int = 0
+    ) {
         if (videos.isEmpty()) return
-        val finalQueue = if (shuffle) videos.shuffled() else videos
+        val cleanPlaylistId = playlistId?.trim()?.takeIf { it.isNotEmpty() }
+        _activePlaylistId.value = cleanPlaylistId
+        val ordered = if (!shuffle && startIndex in videos.indices && startIndex > 0) {
+            videos.drop(startIndex) + videos.take(startIndex)
+        } else {
+            videos
+        }
+        val finalQueue = if (shuffle) ordered.shuffled() else ordered
         if (shuffle && !playerEngine.isShuffleEnabled.value) {
             playerEngine.toggleShuffle()
         }
+        val firstVideo = finalQueue.first()
         openVideoInPlayer(
-            video = finalQueue.first(),
+            video = firstVideo,
             queue = finalQueue,
-            startFromBeginning = false,
+            startFromBeginning = com.example.model.shouldStartRewatchFromBeginning(firstVideo),
             musicOnly = musicOnly,
             preserveExplicitQueue = true
         )
+    }
+
+    private fun recordContextLastPlayedForVideo(video: VideoItem) {
+        val uriStr = video.uri.toString().trim()
+        if (uriStr.isEmpty()) return
+        val isNetworkStream = video.isSampleStream ||
+            uriStr.startsWith("http://", ignoreCase = true) ||
+            uriStr.startsWith("https://", ignoreCase = true) ||
+            uriStr.startsWith("rtsp://", ignoreCase = true) ||
+            video.bucketId == "network_stream_transient"
+        val isVaultVideo = _isPlayingFromVault.value ||
+            video.isExternalIntent ||
+            isVaultVideoItem(video) ||
+            uriStr.contains(".onyx_vault", ignoreCase = true)
+        if (isNetworkStream || isVaultVideo) return
+
+        val bucketId = video.bucketId.trim()
+        if (bucketId.isNotEmpty() && bucketId != "restored_session") {
+            val prevFolderUri = _folderLastPlayedMap.value[bucketId]
+            if (prevFolderUri != uriStr) {
+                prefs.recordFolderLastPlayed(bucketId, uriStr)
+                _folderLastPlayedMap.value = prefs.getFolderLastPlayedMap()
+            }
+        }
+        val playlistId = _activePlaylistId.value?.trim().orEmpty()
+        if (playlistId.isNotEmpty()) {
+            val prevPlaylistUri = _playlistLastPlayedMap.value[playlistId]
+            if (prevPlaylistUri != uriStr) {
+                prefs.recordPlaylistLastPlayed(playlistId, uriStr)
+                _playlistLastPlayedMap.value = prefs.getPlaylistLastPlayedMap()
+            }
+        }
     }
 
     // ========================================================================
@@ -7156,6 +7256,8 @@ class NocturneViewModel @JvmOverloads constructor(
         _videoSortField.value = prefs.videoSortField
         _videoSortOrder.value = prefs.videoSortOrder
         _doubleTapSkipSec.value = prefs.doubleTapSkipSeconds
+        _folderLastPlayedMap.value = prefs.getFolderLastPlayedMap()
+        _playlistLastPlayedMap.value = prefs.getPlaylistLastPlayedMap()
         _subtitleCustomization.value = prefs.subtitleCustomization
         _videoDisplaySettings.value = prefs.videoDisplaySettings
         _gestureConfig.value = prefs.gestureConfig

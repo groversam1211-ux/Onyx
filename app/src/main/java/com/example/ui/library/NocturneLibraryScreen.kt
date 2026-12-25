@@ -124,6 +124,7 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Favorite
@@ -282,6 +283,7 @@ import com.example.model.ViewMode
 import com.example.model.WatchStatus
 import com.example.model.formatDuration
 import com.example.model.formatFileSize
+import com.example.model.resolveContextResumeTarget
 import com.example.model.withUniqueLazyKeys
 import com.example.ui.NocturneViewModel
 import com.example.ui.components.LocalOnyxAutoHideScrollController
@@ -521,6 +523,8 @@ fun NocturneLibraryScreen(
     val historyGroups by viewModel.historyGroups.collectAsState()
     val searchResults by viewModel.searchResults.collectAsState()
     val lastPlayedVideo by viewModel.lastPlayedVideo.collectAsState()
+    val folderLastPlayedMap by viewModel.folderLastPlayedMap.collectAsState()
+    val playlistLastPlayedMap by viewModel.playlistLastPlayedMap.collectAsState()
     val gestureConfig by viewModel.gestureConfig.collectAsState()
     val globalSettings by viewModel.globalSettings.collectAsState()
     val navBarSizePreview by viewModel.navBarSizePreview.collectAsState()
@@ -1046,8 +1050,8 @@ fun NocturneLibraryScreen(
         }
         val effectiveLastPlayedVideo = localCurrentEngineVideo ?: lastPlayedVideo
 
-        val renderResumeFabOverlay: @Composable BoxScope.() -> Unit = {
-            val resumeTarget = effectiveLastPlayedVideo
+        val renderScopedResumeFab: @Composable BoxScope.(VideoItem?, (() -> Unit)?) -> Unit = { overrideTarget, onClickOverride ->
+            val resumeTarget = overrideTarget ?: effectiveLastPlayedVideo
             val canShowResumeFab = globalSettings.showFloatingResumeMiniBar &&
                 resumeTarget != null &&
                 !isPlayerOpen &&
@@ -1098,10 +1102,15 @@ fun NocturneLibraryScreen(
                         resumeTarget = resumeTarget,
                         localCurrentEngineVideo = localCurrentEngineVideo,
                         isInteractableState = isFabInteractableState,
-                        isMultiSelectHidden = isResumeMultiSelectHidden
+                        isMultiSelectHidden = isResumeMultiSelectHidden,
+                        onClickOverride = onClickOverride
                     )
                 }
             }
+        }
+
+        val renderResumeFabOverlay: @Composable BoxScope.() -> Unit = {
+            renderScopedResumeFab(null, null)
         }
 
         val renderSettingsSearchFabOverlay: @Composable BoxScope.() -> Unit = {
@@ -1297,6 +1306,20 @@ fun NocturneLibraryScreen(
                                         promotedHomeShortcut?.let { viewModel.onBottomTabClicked(it) }
                                     },
                                     resumeFabOverlay = renderResumeFabOverlay,
+                                    folderResumeFabOverlay = { folder, folderVideos ->
+                                        if (globalSettings.smartContextResume && folderVideos.isNotEmpty()) {
+                                            val target = remember(folderVideos, folderLastPlayedMap, folder.bucketId) {
+                                                resolveContextResumeTarget(folderVideos, folderLastPlayedMap[folder.bucketId])
+                                            }
+                                            if (target != null) {
+                                                renderScopedResumeFab(target) {
+                                                    viewModel.openLibraryVideoSafely(target, folderVideos)
+                                                }
+                                            }
+                                        } else {
+                                            renderResumeFabOverlay()
+                                        }
+                                    },
                                     hasCheckedPermissions = hasCheckedPermissions && viewModel.hasCheckedPermissions,
                                     hasStoragePermission = hasStoragePermission,
                                     isPartialVideoAccess = isPartialVideoAccess,
@@ -1856,7 +1879,45 @@ fun NocturneLibraryScreen(
                                     },
                                     onShowUndoSnackbar = showUndoSnackbar,
                                     onShowInfoSnackbar = showInfoSnackbar,
-                                    isBlockedByOverlay = { topOverflowMenuState.expanded }
+                                    isBlockedByOverlay = { topOverflowMenuState.expanded },
+                                    playlistLastPlayedMap = playlistLastPlayedMap,
+                                    onPlayPlaylistVideo = { playlistId, video, queue ->
+                                        viewModel.openLibraryVideoSafely(
+                                            video = video,
+                                            queue = queue,
+                                            preserveExplicitQueue = true,
+                                            playlistContextId = playlistId
+                                        )
+                                    },
+                                    onPlayPlaylistQueue = { playlistId, queue, shuffle ->
+                                        viewModel.playPlaylistQueue(
+                                            videos = queue,
+                                            shuffle = shuffle,
+                                            musicOnly = false,
+                                            playlistId = playlistId
+                                        )
+                                    },
+                                    playlistResumeFabOverlay = { playlistId, playlistVideos ->
+                                        if (globalSettings.smartContextResume && playlistVideos.isNotEmpty()) {
+                                            val target = remember(playlistVideos, playlistLastPlayedMap, playlistId) {
+                                                resolveContextResumeTarget(playlistVideos, playlistLastPlayedMap[playlistId])
+                                            }
+                                            if (target != null) {
+                                                val targetIdx = playlistVideos.indexOfFirst { it.uriString == target.uriString }.coerceAtLeast(0)
+                                                renderScopedResumeFab(target) {
+                                                    viewModel.playPlaylistQueue(
+                                                        videos = playlistVideos,
+                                                        shuffle = false,
+                                                        musicOnly = false,
+                                                        playlistId = playlistId,
+                                                        startIndex = targetIdx
+                                                    )
+                                                }
+                                            }
+                                        } else {
+                                            renderResumeFabOverlay()
+                                        }
+                                    }
                                 )
                             }
 
@@ -1891,6 +1952,36 @@ fun NocturneLibraryScreen(
                                     },
                                     onPlayQueue = { queue, shuffle, musicOnly ->
                                         viewModel.playPlaylistQueue(queue, shuffle = shuffle, musicOnly = musicOnly)
+                                    },
+                                    onPlayPlaylistQueue = { playlistId, queue, shuffle, musicOnly, startIndex ->
+                                        viewModel.playPlaylistQueue(
+                                            videos = queue,
+                                            shuffle = shuffle,
+                                            musicOnly = musicOnly,
+                                            playlistId = playlistId,
+                                            startIndex = startIndex
+                                        )
+                                    },
+                                    playlistResumeFabOverlay = { playlistId, playlistVideos ->
+                                        if (globalSettings.smartContextResume && playlistVideos.isNotEmpty()) {
+                                            val target = remember(playlistVideos, playlistLastPlayedMap, playlistId) {
+                                                resolveContextResumeTarget(playlistVideos, playlistLastPlayedMap[playlistId])
+                                            }
+                                            if (target != null) {
+                                                val targetIdx = playlistVideos.indexOfFirst { it.uriString == target.uriString }.coerceAtLeast(0)
+                                                renderScopedResumeFab(target) {
+                                                    viewModel.playPlaylistQueue(
+                                                        videos = playlistVideos,
+                                                        shuffle = false,
+                                                        musicOnly = false,
+                                                        playlistId = playlistId,
+                                                        startIndex = targetIdx
+                                                    )
+                                                }
+                                            }
+                                        } else {
+                                            renderResumeFabOverlay()
+                                        }
                                     },
                                     thumbnailContent = { v, mod -> VideoAsyncThumbnail(v, mod) },
                                     isScrollSyncEnabled = targetSubScreen == LibrarySubScreen.VIDEO_PLAYLISTS
@@ -2289,12 +2380,17 @@ fun NocturneLibraryScreen(
                     selectedVideoUris.isNotEmpty() &&
                         selectedVideoUris.all { it in pinnedVideoUris }
                 }
+                val allSelectedWatched = remember(selectedItems) {
+                    selectedItems.isNotEmpty() &&
+                        selectedItems.all { it.watchStatus == WatchStatus.WATCHED }
+                }
 
                 MultiSelectBatchActionBar(
                     selectedCount = selectedVideoUris.size,
                     allSelected = allSelected,
                     allSelectedAreFavorites = allSelectedAreFavorites,
                     allSelectedPinned = allSelectedPinned,
+                    allSelectedWatched = allSelectedWatched,
                     accentColor = accentColor,
                     onPlaySelected = { viewModel.batchPlaySelected(contextVideos) },
                     onAddToPlaylist = {
@@ -2306,6 +2402,9 @@ fun NocturneLibraryScreen(
                     onTogglePinSelected = {
                         viewModel.togglePinVideos(selectedVideoUris.toList())
                         viewModel.clearMultiSelection()
+                    },
+                    onToggleWatchedSelected = {
+                        viewModel.batchMarkSelectedWatched(!allSelectedWatched)
                     },
                     onShareSelected = {
                         if (selectedItems.isNotEmpty() && OnyxShareHelper.shareVideos(context, selectedItems)) {
@@ -3101,6 +3200,7 @@ private fun OnyxLiveResumeFabHost(
     localCurrentEngineVideo: VideoItem?,
     isInteractableState: State<Boolean>,
     isMultiSelectHidden: Boolean,
+    onClickOverride: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val currentEnginePosMs by viewModel.playerEngine.currentPositionMs.collectAsState()
@@ -3127,8 +3227,12 @@ private fun OnyxLiveResumeFabHost(
         isInteractable = isInteractableState.value && !isMultiSelectHidden,
         m3eSeedColor = resumeSeedColor,
         onClick = {
-            // Point 4: Unified resume pipeline guarantees ExoPlayer always prepares & seeks cleanly
-            viewModel.reopenActivePlayer()
+            if (onClickOverride != null) {
+                onClickOverride()
+            } else {
+                // Point 4: Unified resume pipeline guarantees ExoPlayer always prepares & seeks cleanly
+                viewModel.reopenActivePlayer()
+            }
         },
         modifier = modifier
     )
@@ -3347,6 +3451,7 @@ private fun OnyxOverflowMenuRow(
 @Composable
 private fun OnyxCleanHeaderBar(
     title: String,
+    subtitle: String? = null,
     showBackArrow: Boolean,
     onBackClick: () -> Unit = {},
     onSortAndViewClick: () -> Unit,
@@ -3414,16 +3519,29 @@ private fun OnyxCleanHeaderBar(
                     modifier = Modifier.testTag("onyx_header_title")
                 )
             } else {
-                Text(
-                    text = title,
-                    fontFamily = SpaceGroteskFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 28.sp,
-                    color = if (onyxTheme.isMaterialExpressive) onyxTheme.m3Primary else TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("onyx_header_title")
-                )
+                Column(modifier = Modifier.weight(1f, fill = false)) {
+                    Text(
+                        text = title,
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = if (subtitle.isNullOrBlank()) 28.sp else 24.sp,
+                        color = if (onyxTheme.isMaterialExpressive) onyxTheme.m3Primary else TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("onyx_header_title")
+                    )
+                    if (!subtitle.isNullOrBlank()) {
+                        Text(
+                            text = subtitle,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 11.sp,
+                            color = if (onyxTheme.isMaterialExpressive) onyxTheme.m3OnSurfaceVariant else TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("onyx_header_subtitle")
+                        )
+                    }
+                }
             }
         }
 
@@ -4356,6 +4474,7 @@ internal fun OnyxHomeTabContent(
     promotedShortcut: BottomTab? = null,
     onPromotedShortcutClick: () -> Unit = {},
     resumeFabOverlay: (@Composable BoxScope.() -> Unit)? = null,
+    folderResumeFabOverlay: (@Composable BoxScope.(VideoFolder, List<VideoItem>) -> Unit)? = null,
     hasCheckedPermissions: Boolean,
     hasStoragePermission: Boolean,
     isPartialVideoAccess: Boolean = false,
@@ -4488,6 +4607,20 @@ internal fun OnyxHomeTabContent(
     // (including its "← FolderName" header & FAB) crossfade smoothly in place on tap or Predictive Back.
     val renderFolderOverlay: @Composable (VideoFolder) -> Unit = { displayedFolder ->
         val folderPullRefreshState = rememberPullToRefreshState()
+        val folderVideos = remember(displayedFolder.stableFolderKey, displayedFolder.bucketId, folders) {
+            folders.firstOrNull {
+                it.stableFolderKey == displayedFolder.stableFolderKey ||
+                    it.bucketId == displayedFolder.bucketId
+            }?.videos.orEmpty()
+        }
+        val watchedCount = remember(folderVideos) {
+            folderVideos.count { it.watchStatus == WatchStatus.WATCHED }
+        }
+        val folderWatchedSubtitle = if (watchedCount > 0 && folderVideos.isNotEmpty()) {
+            "$watchedCount/${folderVideos.size} watched"
+        } else {
+            null
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -4500,6 +4633,7 @@ internal fun OnyxHomeTabContent(
             ) {
                 OnyxCleanHeaderBar(
                     title = displayedFolder.name,
+                    subtitle = folderWatchedSubtitle,
                     showBackArrow = true,
                     onBackClick = onCloseFolder,
                     showSortAndViewAction = true,
@@ -4514,12 +4648,6 @@ internal fun OnyxHomeTabContent(
                         .weight(1f)
                         .fillMaxWidth()
                 ) {
-                    val folderVideos = remember(displayedFolder.stableFolderKey, displayedFolder.bucketId, folders) {
-                        folders.firstOrNull {
-                            it.stableFolderKey == displayedFolder.stableFolderKey ||
-                                it.bucketId == displayedFolder.bucketId
-                        }?.videos.orEmpty()
-                    }
                     LaunchedEffect(displayedFolder.bucketId, folderVideos.isEmpty(), isRefreshing, isScanning, isInitialScanComplete) {
                         if (!isRefreshing && !isScanning && isInitialScanComplete && folderVideos.isEmpty() && selectedFolder?.bucketId == displayedFolder.bucketId) {
                             onCloseFolder()
@@ -4557,7 +4685,11 @@ internal fun OnyxHomeTabContent(
                     }
                 }
             }
-            resumeFabOverlay?.invoke(this)
+            if (folderResumeFabOverlay != null) {
+                folderResumeFabOverlay(this, displayedFolder, folderVideos)
+            } else {
+                resumeFabOverlay?.invoke(this)
+            }
         }
     }
 
@@ -7885,35 +8017,27 @@ internal fun OnyxBorderlessVideoRow(
                 }
             }
 
-            // Thin bottom watch-progress bar if partially played
-            if (video.progressFraction > 0.01f) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .fillMaxWidth()
-                        .height(2.5.dp)
-                        .background(if (isM3E) onyxTheme.m3SurfaceContainerHighest.copy(alpha = 0.85f) else Color(0x55000000))
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .fillMaxWidth(video.progressFraction)
-                            .background(if (isM3E) onyxTheme.m3Primary else onyxTheme.accentColor)
-                    )
-                }
-            }
+            OnyxThumbnailWatchedBadge(video = video, paddingDp = 5.dp)
+            OnyxThumbnailProgressBar(video = video)
         }
 
         Spacer(modifier = Modifier.width(14.dp))
 
         // Right side: Crisp white video title (max 2 lines) + muted grey metadata
         Column(modifier = Modifier.weight(1f)) {
+            val resolvedRowTitleColor = if (isM3E && isSelected) {
+                onyxTheme.m3OnSecondaryContainer
+            } else {
+                titleColor
+            }.let { base ->
+                if (video.watchStatus == WatchStatus.WATCHED) base.copy(alpha = 0.74f) else base
+            }
             Text(
                 text = video.title,
                 fontFamily = SpaceGroteskFontFamily,
                 fontWeight = if (isM3E) FontWeight.Medium else titleWeight,
                 fontSize = if (compact) 14.sp else 15.sp,
-                color = if (isM3E && isSelected) onyxTheme.m3OnSecondaryContainer else titleColor,
+                color = resolvedRowTitleColor,
                 maxLines = if (compact) 1 else 2,
                 overflow = TextOverflow.Ellipsis
             )
@@ -8276,22 +8400,8 @@ private fun OnyxCinemaGridCard(
                     )
                 }
             }
-            if (video.progressFraction > 0.01f) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .fillMaxWidth()
-                        .height(2.5.dp)
-                        .background(if (isM3E) onyxTheme.m3SurfaceContainerHighest.copy(alpha = 0.85f) else Color(0x55000000))
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .fillMaxWidth(video.progressFraction)
-                            .background(if (isM3E) onyxTheme.m3Primary else onyxTheme.accentColor)
-                    )
-                }
-            }
+            OnyxThumbnailWatchedBadge(video = video, paddingDp = 5.dp)
+            OnyxThumbnailProgressBar(video = video)
         }
 
         Spacer(modifier = Modifier.height(6.dp))
@@ -8306,7 +8416,7 @@ private fun OnyxCinemaGridCard(
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = titleWeight,
                     fontSize = 13.sp,
-                    color = titleColor,
+                    color = if (video.watchStatus == WatchStatus.WATCHED) titleColor.copy(alpha = 0.74f) else titleColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -9189,33 +9299,22 @@ private fun OnyxHistoryVideoRow(
                     )
                 }
             }
-            if (video.progressFraction > 0.01f) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .fillMaxWidth()
-                        .height(2.5.dp)
-                        .background(if (isM3E) onyxTheme.m3SurfaceContainerHighest.copy(alpha = 0.85f) else Color(0x55000000))
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .fillMaxWidth(video.progressFraction)
-                            .background(if (isM3E) onyxTheme.m3Primary else onyxTheme.accentColor)
-                    )
-                }
-            }
+            OnyxThumbnailWatchedBadge(video = video, paddingDp = 5.dp)
+            OnyxThumbnailProgressBar(video = video)
         }
 
         Spacer(modifier = Modifier.width(14.dp))
 
         Column(modifier = Modifier.weight(1f)) {
+            val historyTitleColor = MaterialTheme.colorScheme.onSurface.let { base ->
+                if (video.watchStatus == WatchStatus.WATCHED) base.copy(alpha = 0.74f) else base
+            }
             Text(
                 text = video.title,
                 fontFamily = SpaceGroteskFontFamily,
                 fontWeight = FontWeight.Normal,
                 fontSize = 15.sp,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = historyTitleColor,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
@@ -9753,11 +9852,13 @@ private fun MultiSelectBatchActionBar(
     allSelected: Boolean,
     allSelectedAreFavorites: Boolean,
     allSelectedPinned: Boolean = false,
+    allSelectedWatched: Boolean = false,
     accentColor: Color,
     onPlaySelected: () -> Unit,
     onAddToPlaylist: () -> Unit,
     onToggleFavoriteSelected: () -> Unit,
     onTogglePinSelected: () -> Unit = {},
+    onToggleWatchedSelected: () -> Unit = {},
     onShareSelected: () -> Unit = {},
     onRenameSelected: () -> Unit,
     onMoveToVault: () -> Unit,
@@ -9809,6 +9910,11 @@ private fun MultiSelectBatchActionBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
+                SelectionWatchedActionPill(
+                    allWatched = allSelectedWatched,
+                    onClick = onToggleWatchedSelected,
+                    testTag = "batch_watched_button"
+                )
                 SelectionShareActionPill(
                     onClick = onShareSelected,
                     testTag = "batch_share_button"
@@ -10277,6 +10383,123 @@ private fun SelectionShareActionPill(
             color = contentColor,
             maxLines = 1,
             softWrap = false
+        )
+    }
+}
+
+@Composable
+private fun SelectionWatchedActionPill(
+    allWatched: Boolean,
+    onClick: () -> Unit,
+    testTag: String
+) {
+    val haptic = LocalHapticFeedback.current
+    val onyxTheme = LocalOnyxThemeState.current
+    val isM3E = onyxTheme.isMaterialExpressive
+    val contentColor = if (allWatched) {
+        if (isM3E) onyxTheme.m3Primary else onyxTheme.accentColor
+    } else {
+        if (isM3E) onyxTheme.m3OnSurface else MaterialTheme.colorScheme.onSurface
+    }
+    val label = if (allWatched) "Unwatch" else "Watched"
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        modifier = Modifier
+            .heightIn(min = 30.dp)
+            .clip(CircleShape)
+            .background(if (isM3E) onyxTheme.m3SurfaceContainerHighest else OnyxActivePill)
+            .clickable {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            }
+            .padding(horizontal = 8.dp, vertical = 5.dp)
+            .semantics {
+                contentDescription = if (allWatched) "Mark selected as unwatched" else "Mark selected as watched"
+            }
+            .testTag(testTag)
+    ) {
+        Icon(
+            imageVector = if (allWatched) Icons.Rounded.DoneAll else Icons.Rounded.Check,
+            contentDescription = null,
+            tint = contentColor,
+            modifier = Modifier.size(14.dp)
+        )
+        Text(
+            text = label,
+            fontFamily = SpaceGroteskFontFamily,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 11.sp,
+            color = contentColor,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
+@Composable
+internal fun BoxScope.OnyxThumbnailProgressBar(video: VideoItem) {
+    if (video.watchStatus != WatchStatus.IN_PROGRESS || video.progressFraction <= 0.01f) return
+    val onyxTheme = LocalOnyxThemeState.current
+    val isM3E = onyxTheme.isMaterialExpressive
+    val fraction = video.progressFraction.coerceIn(0f, 1f)
+    val fillShape = if (fraction < 0.99f) {
+        RoundedCornerShape(topEnd = 1.5.dp, bottomEnd = 1.5.dp)
+    } else {
+        RoundedCornerShape(0.dp)
+    }
+    Box(
+        modifier = Modifier
+            .align(Alignment.BottomStart)
+            .fillMaxWidth()
+            .height(3.dp)
+            .background(Color.Black.copy(alpha = 0.52f))
+            .testTag("video_thumbnail_progress_bar")
+    ) {
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .fillMaxWidth()
+                .height(0.5.dp)
+                .background(Color.White.copy(alpha = 0.14f))
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxHeight()
+                .fillMaxWidth(fraction)
+                .clip(fillShape)
+                .background(if (isM3E) onyxTheme.m3Primary else onyxTheme.accentColor)
+        )
+    }
+}
+
+@Composable
+internal fun BoxScope.OnyxThumbnailWatchedBadge(
+    video: VideoItem,
+    paddingDp: Dp = 5.dp
+) {
+    if (video.watchStatus != WatchStatus.WATCHED) return
+    val onyxTheme = LocalOnyxThemeState.current
+    val isM3E = onyxTheme.isMaterialExpressive
+    val rawAccent = if (isM3E) onyxTheme.m3Primary else onyxTheme.accentColor
+    val checkTint = if (rawAccent.luminance() < 0.18f) Color.White else rawAccent
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .align(Alignment.TopEnd)
+            .padding(paddingDp)
+            .size(19.dp)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.68f))
+            .border(0.75.dp, checkTint.copy(alpha = 0.72f), CircleShape)
+            .testTag("video_watched_badge")
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Check,
+            contentDescription = "Watched",
+            tint = checkTint,
+            modifier = Modifier.size(12.dp)
         )
     }
 }

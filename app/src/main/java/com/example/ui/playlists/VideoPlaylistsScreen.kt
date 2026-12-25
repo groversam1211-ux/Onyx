@@ -66,9 +66,12 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.example.model.VideoItem
 import com.example.model.VideoPlaylist
+import com.example.model.WatchStatus
 import com.example.model.formatDuration
 import com.example.model.withUniqueLazyKeys
 import com.example.ui.components.OnyxAutoHideScrollStateSync
+import com.example.ui.library.OnyxThumbnailProgressBar
+import com.example.ui.library.OnyxThumbnailWatchedBadge
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalNocturneAccent
 import com.example.ui.theme.LocalOnyxDockBottomClearance
@@ -101,6 +104,8 @@ fun VideoPlaylistsScreen(
     onRemoveVideoFromPlaylist: (String, String) -> Unit,
     onMoveVideoInPlaylist: (String, Int, Int) -> Unit,
     onPlayQueue: (List<VideoItem>, Boolean, Boolean) -> Unit,
+    onPlayPlaylistQueue: ((String, List<VideoItem>, Boolean, Boolean, Int) -> Unit)? = null,
+    playlistResumeFabOverlay: (@Composable androidx.compose.foundation.layout.BoxScope.(String, List<VideoItem>) -> Unit)? = null,
     thumbnailContent: @Composable (VideoItem, Modifier) -> Unit,
     isScrollSyncEnabled: Boolean = true
 ) {
@@ -176,7 +181,16 @@ fun VideoPlaylistsScreen(
             activeDetailPlaylist.videoUris.mapNotNull { map[it] }
         }
         val totalDurationMs = resolvedVideos.sumOf { it.durationMs }
+        val watchedCount = remember(resolvedVideos) {
+            resolvedVideos.count { it.watchStatus == WatchStatus.WATCHED }
+        }
+        val playlistMetaLine = if (watchedCount > 0 && resolvedVideos.isNotEmpty()) {
+            "${resolvedVideos.size} tracks • ${formatDuration(totalDurationMs)} • $watchedCount/${resolvedVideos.size} watched"
+        } else {
+            "${resolvedVideos.size} tracks • ${formatDuration(totalDurationMs)}"
+        }
 
+        Box(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -216,7 +230,7 @@ fun VideoPlaylistsScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${resolvedVideos.size} tracks • ${formatDuration(totalDurationMs)}",
+                            text = playlistMetaLine,
                             fontFamily = JetBrainsMonoFontFamily,
                             fontSize = 11.sp,
                             color = NocturneCyan
@@ -281,7 +295,11 @@ fun VideoPlaylistsScreen(
                         .clip(RoundedCornerShape(14.dp))
                         .background(accent)
                         .clickable(enabled = resolvedVideos.isNotEmpty()) {
-                            onPlayQueue(resolvedVideos, false, false)
+                            if (onPlayPlaylistQueue != null) {
+                                onPlayPlaylistQueue(activeDetailPlaylist.id, resolvedVideos, false, false, 0)
+                            } else {
+                                onPlayQueue(resolvedVideos, false, false)
+                            }
                         }
                         .padding(vertical = 11.dp)
                         .testTag("playlist_play_all_button")
@@ -311,7 +329,11 @@ fun VideoPlaylistsScreen(
                         .background(NocturneCardElevated)
                         .border(1.dp, NocturneCyan.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
                         .clickable(enabled = resolvedVideos.isNotEmpty()) {
-                            onPlayQueue(resolvedVideos, true, false)
+                            if (onPlayPlaylistQueue != null) {
+                                onPlayPlaylistQueue(activeDetailPlaylist.id, resolvedVideos, true, false, 0)
+                            } else {
+                                onPlayQueue(resolvedVideos, true, false)
+                            }
                         }
                         .padding(vertical = 11.dp)
                         .testTag("playlist_shuffle_play_button")
@@ -339,7 +361,11 @@ fun VideoPlaylistsScreen(
                         .background(NocturneCard)
                         .border(1.dp, NocturneBorderHighlight, RoundedCornerShape(14.dp))
                         .clickable(enabled = resolvedVideos.isNotEmpty()) {
-                            onPlayQueue(resolvedVideos, false, true)
+                            if (onPlayPlaylistQueue != null) {
+                                onPlayPlaylistQueue(activeDetailPlaylist.id, resolvedVideos, false, true, 0)
+                            } else {
+                                onPlayQueue(resolvedVideos, false, true)
+                            }
                         }
                         .padding(horizontal = 14.dp, vertical = 11.dp)
                         .testTag("playlist_music_mode_button")
@@ -369,8 +395,12 @@ fun VideoPlaylistsScreen(
                             .background(NocturneCard)
                             .border(1.dp, NocturneBorder, RoundedCornerShape(16.dp))
                             .clickable {
-                                val subQueue = resolvedVideos.drop(index) + resolvedVideos.take(index)
-                                onPlayQueue(subQueue, false, false)
+                                if (onPlayPlaylistQueue != null) {
+                                    onPlayPlaylistQueue(activeDetailPlaylist.id, resolvedVideos, false, false, index)
+                                } else {
+                                    val subQueue = resolvedVideos.drop(index) + resolvedVideos.take(index)
+                                    onPlayQueue(subQueue, false, false)
+                                }
                             }
                             .padding(10.dp)
                     ) {
@@ -391,6 +421,8 @@ fun VideoPlaylistsScreen(
                                 .background(NocturneCardElevated)
                         ) {
                             thumbnailContent(video, Modifier.fillMaxSize())
+                            OnyxThumbnailWatchedBadge(video = video, paddingDp = 4.dp)
+                            OnyxThumbnailProgressBar(video = video)
                         }
 
                         Spacer(modifier = Modifier.width(10.dp))
@@ -401,7 +433,7 @@ fun VideoPlaylistsScreen(
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontWeight = FontWeight.Normal,
                                 fontSize = 13.sp,
-                                color = TextPrimary,
+                                color = if (video.watchStatus == WatchStatus.WATCHED) TextPrimary.copy(alpha = 0.74f) else TextPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -463,6 +495,8 @@ fun VideoPlaylistsScreen(
                     }
                 }
             }
+        }
+        playlistResumeFabOverlay?.invoke(this, activeDetailPlaylist.id, resolvedVideos)
         }
     } else {
         val (keyedSmartPlaylists, keyedCustomPlaylists) = remember(smartPlaylists, customPlaylists) {

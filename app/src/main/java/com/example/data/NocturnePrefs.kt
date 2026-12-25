@@ -1909,6 +1909,7 @@ class NocturnePrefs(context: Context) {
                 scrollToLastMedia = prefs.getBoolean("stage3_set_scroll_to_last", false),
                 selectThumbnailToMultiSelect = prefs.getBoolean("stage3_set_select_thumb", false),
                 showFloatingResumeMiniBar = prefs.getBoolean("stage3_set_show_mini_bar", true),
+                smartContextResume = prefs.getBoolean(KEY_SMART_CONTEXT_RESUME, true),
                 bottomNavTabs = BottomTab.sanitizeTabs(
                     prefs.getString("onyx_bottom_nav_tabs_v1", null)?.split(",")
                 ),
@@ -2081,6 +2082,7 @@ class NocturnePrefs(context: Context) {
                 .putBoolean("stage3_set_scroll_to_last", value.scrollToLastMedia)
                 .putBoolean("stage3_set_select_thumb", value.selectThumbnailToMultiSelect)
                 .putBoolean("stage3_set_show_mini_bar", value.showFloatingResumeMiniBar)
+                .putBoolean(KEY_SMART_CONTEXT_RESUME, value.smartContextResume)
                 .putString(
                     "onyx_bottom_nav_tabs_v1",
                     BottomTab.sanitizeTabs(value.bottomNavTabs.map { it.name }).joinToString(",") { it.name }
@@ -2611,6 +2613,109 @@ class NocturnePrefs(context: Context) {
         invalidateSavedProgressCache()
     }
 
+    fun clearExplicitWatchedIfSet(uri: Uri) {
+        val key = uri.toString()
+        val existing = getVideoProgress(key) ?: return
+        if (existing.explicitWatched == null) return
+        val obj = JSONObject().apply {
+            put("uriString", key)
+            put("positionMs", existing.positionMs)
+            put("durationMs", existing.durationMs)
+            put("watchCount", existing.watchCount)
+            put("lastPlayedTimestamp", existing.lastPlayedTimestamp)
+            if (existing.displayName.isNotBlank()) {
+                put("displayName", existing.displayName)
+            }
+            if (existing.title.isNotBlank()) {
+                put("title", existing.title)
+            }
+            if (existing.sizeBytes > 0L) {
+                put("sizeBytes", existing.sizeBytes)
+            }
+        }
+        prefs.edit().putString(progressKey(key), obj.toString()).apply()
+        invalidateSavedProgressCache()
+    }
+
+    private fun isPublicContextResumeUri(uriString: String): Boolean {
+        val clean = uriString.trim()
+        if (clean.isEmpty()) return false
+        if (clean.startsWith("http://", ignoreCase = true) ||
+            clean.startsWith("https://", ignoreCase = true) ||
+            clean.startsWith("rtsp://", ignoreCase = true)
+        ) {
+            return false
+        }
+        if (clean.contains(".onyx_vault", ignoreCase = true) ||
+            OnyxVaultHeaderLock.isVaultPath(clean) ||
+            lockedVaultUris.contains(clean)
+        ) {
+            return false
+        }
+        return true
+    }
+
+    private fun readBoundedStringMap(prefKey: String): LinkedHashMap<String, String> {
+        val raw = prefs.getString(prefKey, null) ?: return LinkedHashMap()
+        return try {
+            val obj = JSONObject(raw)
+            val result = LinkedHashMap<String, String>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next().trim()
+                val v = obj.optString(k, "").trim()
+                if (k.isNotEmpty() && v.isNotEmpty()) {
+                    result[k] = v
+                }
+            }
+            result
+        } catch (_: Exception) {
+            LinkedHashMap()
+        }
+    }
+
+    private fun recordBoundedContextEntry(prefKey: String, mapKey: String, uriString: String) {
+        val cleanKey = mapKey.trim()
+        val cleanUri = uriString.trim()
+        if (cleanKey.isEmpty() || !isPublicContextResumeUri(cleanUri)) return
+        val map = readBoundedStringMap(prefKey)
+        map.remove(cleanKey)
+        map[cleanKey] = cleanUri
+        while (map.size > MAX_CONTEXT_LAST_PLAYED_ENTRIES) {
+            val oldest = map.keys.firstOrNull() ?: break
+            map.remove(oldest)
+        }
+        val obj = JSONObject()
+        map.forEach { (k, v) -> obj.put(k, v) }
+        prefs.edit().putString(prefKey, obj.toString()).apply()
+    }
+
+    fun getFolderLastPlayedMap(): Map<String, String> =
+        readBoundedStringMap(KEY_FOLDER_LAST_PLAYED_MAP)
+
+    fun getFolderLastPlayedUri(bucketId: String): String? {
+        val cleanKey = bucketId.trim()
+        if (cleanKey.isEmpty()) return null
+        return readBoundedStringMap(KEY_FOLDER_LAST_PLAYED_MAP)[cleanKey]
+    }
+
+    fun recordFolderLastPlayed(bucketId: String, uriString: String) {
+        recordBoundedContextEntry(KEY_FOLDER_LAST_PLAYED_MAP, bucketId, uriString)
+    }
+
+    fun getPlaylistLastPlayedMap(): Map<String, String> =
+        readBoundedStringMap(KEY_PLAYLIST_LAST_PLAYED_MAP)
+
+    fun getPlaylistLastPlayedUri(playlistId: String): String? {
+        val cleanKey = playlistId.trim()
+        if (cleanKey.isEmpty()) return null
+        return readBoundedStringMap(KEY_PLAYLIST_LAST_PLAYED_MAP)[cleanKey]
+    }
+
+    fun recordPlaylistLastPlayed(playlistId: String, uriString: String) {
+        recordBoundedContextEntry(KEY_PLAYLIST_LAST_PLAYED_MAP, playlistId, uriString)
+    }
+
     fun getVideoProgress(uriString: String): SavedVideoProgress? {
         val raw = prefs.getString(progressKey(uriString), null) ?: return null
         return try {
@@ -2917,6 +3022,10 @@ class NocturnePrefs(context: Context) {
         internal const val KEY_REM_MANUAL_ZOOM_PER_VIDEO = "onyx_rem_manual_zoom_per_video"
         internal const val KEY_MANUAL_ZOOM_GLOBAL_SCALE = "manual_zoom_scale_global"
         internal const val KEY_MANUAL_ZOOM_VIDEO_SCALES = "onyx_manual_zoom_video_scales_v1"
+        internal const val KEY_SMART_CONTEXT_RESUME = "stage3_set_smart_context_resume"
+        internal const val KEY_FOLDER_LAST_PLAYED_MAP = "folder_last_played_map_json"
+        internal const val KEY_PLAYLIST_LAST_PLAYED_MAP = "playlist_last_played_map_json"
+        internal const val MAX_CONTEXT_LAST_PLAYED_ENTRIES = 200
         private const val MAX_RECENT_SETTINGS_SEARCHES = 6
 
         fun isStartupAnimationEnabled(context: Context): Boolean {

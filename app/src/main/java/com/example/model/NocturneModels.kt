@@ -1099,6 +1099,7 @@ data class NocturneGlobalSettings(
     val thumbnailCornerStyle: ThumbnailCornerStyle = ThumbnailCornerStyle.BALANCED_10DP,
     val listRowDensity: ListRowDensity = ListRowDensity.COMFORTABLE,
     val showFloatingResumeMiniBar: Boolean = true,
+    val smartContextResume: Boolean = true,
     val bottomNavTabs: List<BottomTab> = BottomTab.DEFAULT_TABS,
     val navBarMode: NavigationBarMode = NavigationBarMode.FIXED,
     val navBarScrollSensitivity: NavBarScrollSensitivity = NavBarScrollSensitivity.BALANCED,
@@ -1495,19 +1496,20 @@ data class VideoItem(
         (lastPositionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
     } else 0f
 
-    val watchStatus: WatchStatus = when {
-        explicitWatched == true -> WatchStatus.WATCHED
-        explicitWatched == false -> WatchStatus.UNWATCHED
-        watchCount > 0 && progressFraction >= 0.92f -> WatchStatus.WATCHED
-        lastPositionMs > 3_000L -> WatchStatus.IN_PROGRESS
-        else -> WatchStatus.UNWATCHED
-    }
+    val watchStatus: WatchStatus = resolveWatchStatus(
+        explicitWatched = explicitWatched,
+        watchCount = watchCount,
+        lastPositionMs = lastPositionMs,
+        durationMs = durationMs
+    )
 
-    val isNew: Boolean = if (newThresholdSeconds <= 0L) {
-        false
-    } else {
-        ((System.currentTimeMillis() / 1000L) - dateModifiedSec) <= newThresholdSeconds
-    }
+    val isNew: Boolean = isVideoConsideredNew(
+        dateModifiedSec = dateModifiedSec,
+        newThresholdSeconds = newThresholdSeconds,
+        watchStatus = watchStatus,
+        watchCount = watchCount,
+        lastPlayedTimestamp = lastPlayedTimestamp
+    )
 
     fun matchesPlaybackTarget(target: VideoItem?): Boolean {
         if (target == null) return false
@@ -1595,6 +1597,88 @@ internal fun isVideoSeenOrWatched(
     if (explicitWatched == true) return true
     if (watchStatus == WatchStatus.WATCHED) return true
     return watchCount > 0 || lastPlayedTimestamp > 0L || lastPositionMs > 0L
+}
+
+private const val WATCHED_HYBRID_MAX_REMAINING_MS = 8L * 60_000L
+
+internal fun resolveWatchStatus(
+    explicitWatched: Boolean?,
+    watchCount: Int,
+    lastPositionMs: Long,
+    durationMs: Long
+): WatchStatus {
+    if (explicitWatched == true) return WatchStatus.WATCHED
+    if (explicitWatched == false) return WatchStatus.UNWATCHED
+    val fraction = if (durationMs > 0L) {
+        (lastPositionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+    } else 0f
+    val remainingMs = if (durationMs > 0L) (durationMs - lastPositionMs).coerceAtLeast(0L) else Long.MAX_VALUE
+    val isHybridCompleted = watchCount > 0 && (
+        fraction >= 0.95f || (fraction >= 0.90f && durationMs > 0L && remainingMs <= WATCHED_HYBRID_MAX_REMAINING_MS)
+    )
+    return when {
+        isHybridCompleted -> WatchStatus.WATCHED
+        lastPositionMs > 3_000L -> WatchStatus.IN_PROGRESS
+        else -> WatchStatus.UNWATCHED
+    }
+}
+
+internal fun isVideoConsideredNew(
+    dateModifiedSec: Long,
+    newThresholdSeconds: Long,
+    watchStatus: WatchStatus,
+    watchCount: Int,
+    lastPlayedTimestamp: Long,
+    nowSec: Long = System.currentTimeMillis() / 1000L
+): Boolean {
+    if (newThresholdSeconds <= 0L) return false
+    if (watchStatus != WatchStatus.UNWATCHED || watchCount > 0 || lastPlayedTimestamp > 0L) return false
+    return (nowSec - dateModifiedSec) <= newThresholdSeconds
+}
+
+internal fun shouldStartRewatchFromBeginning(video: VideoItem): Boolean {
+    return video.watchStatus == WatchStatus.WATCHED && video.progressFraction >= 0.90f
+}
+
+internal fun resolveContextResumeTarget(
+    videos: List<VideoItem>,
+    lastPlayedUri: String?
+): VideoItem? {
+    if (videos.isEmpty()) return null
+
+    val normalizedTarget = lastPlayedUri?.trim().orEmpty()
+    if (normalizedTarget.isNotEmpty()) {
+        val lastIndex = videos.indexOfFirst { item ->
+            item.uriString == normalizedTarget ||
+                (!item.matchedInternalUriString.isNullOrBlank() && item.matchedInternalUriString == normalizedTarget)
+        }
+        if (lastIndex >= 0) {
+            val lastVideo = videos[lastIndex]
+            if (lastVideo.watchStatus != WatchStatus.WATCHED) {
+                return lastVideo
+            }
+            for (i in (lastIndex + 1) until videos.size) {
+                if (videos[i].watchStatus != WatchStatus.WATCHED) {
+                    return videos[i]
+                }
+            }
+            for (i in 0 until lastIndex) {
+                if (videos[i].watchStatus != WatchStatus.WATCHED) {
+                    return videos[i]
+                }
+            }
+            return videos.first()
+        }
+    }
+
+    val mostRecentInProgress = videos
+        .filter { it.watchStatus == WatchStatus.IN_PROGRESS }
+        .maxByOrNull { it.lastPlayedTimestamp }
+    if (mostRecentInProgress != null) {
+        return mostRecentInProgress
+    }
+
+    return videos.firstOrNull { it.watchStatus == WatchStatus.UNWATCHED } ?: videos.first()
 }
 
 @Immutable
