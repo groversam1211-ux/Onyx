@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -301,9 +302,11 @@ fun MorePowerGridRightDrawer(
         modifier = Modifier.testTag("more_power_grid_drawer")
     ) {
         LazyColumn(
+            contentPadding = PaddingValues(bottom = 20.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
+                .navigationBarsPadding()
         ) {
             item(key = "tools_top_grid") {
                 val isPortraitBottomSheet = LocalIsPortraitPlayerBottomSheet.current
@@ -314,10 +317,10 @@ fun MorePowerGridRightDrawer(
                     if (isM3eGrid) resolveM3eCinemaTokens(m3GridTheme.cinemaSafeAccent, m3GridTheme.m3Primary) else null
                 }
                 if (isPortraitBottomSheet || isM3eGrid) {
-                    // Full-width 4-column equal-weight shortcut grid (prevents ellipsis on long tool names)
+                    // Full-width 4-column equal-weight shortcut grid (prevents ellipsis and bottom clipping)
                     val rows = remember(gridTools) { gridTools.chunked(4) }
                     Column(
-                        verticalArrangement = Arrangement.spacedBy(if (isPortraitBottomSheet) 10.dp else 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (isPortraitBottomSheet) 10.dp else 6.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         rows.forEach { rowTools ->
@@ -333,12 +336,15 @@ fun MorePowerGridRightDrawer(
                                             .weight(1f)
                                             .clip(RoundedCornerShape(14.dp))
                                             .clickable { tool.onClick() }
-                                            .padding(vertical = 4.dp, horizontal = 2.dp)
+                                            .padding(
+                                                vertical = if (isPortraitBottomSheet) 4.dp else 2.dp,
+                                                horizontal = 2.dp
+                                            )
                                             .testTag("power_grid_${tool.id}")
                                     ) {
                                         Box(
                                             contentAlignment = Alignment.Center,
-                                            modifier = Modifier.size(50.dp)
+                                            modifier = Modifier.size(if (isPortraitBottomSheet) 50.dp else 48.dp)
                                         ) {
                                             Box(
                                                 contentAlignment = Alignment.Center,
@@ -398,11 +404,11 @@ fun MorePowerGridRightDrawer(
                                             }
                                         }
 
-                                        Spacer(modifier = Modifier.height(5.dp))
+                                        Spacer(modifier = Modifier.height(if (isPortraitBottomSheet) 5.dp else 3.dp))
                                         Text(
                                             text = tool.label,
-                                            fontSize = if (isM3eGrid) 11.5.sp else 11.sp,
-                                            lineHeight = if (isM3eGrid) 14.sp else 13.sp,
+                                            fontSize = if (isM3eGrid && isPortraitBottomSheet) 11.5.sp else 11.sp,
+                                            lineHeight = if (isM3eGrid && isPortraitBottomSheet) 14.sp else 13.sp,
                                             fontWeight = FontWeight.Medium,
                                             color = m3Grid?.onSurface ?: Color.White,
                                             textAlign = TextAlign.Center,

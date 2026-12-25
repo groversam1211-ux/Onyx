@@ -2882,13 +2882,14 @@ private fun PlayerControlsThemePreviewCard(
                             )
                         }
                         PlayerControlsTheme.MATERIAL_EXPRESSIVE -> {
-                            // Connected cinema-charcoal M3E group preview + floating pill meter
+                            // True M3E borderless preview: connected center group + solo circle & tinted active squircle
+                            val soloFill = Color(0xFF1F2126).copy(alpha = 0.86f)
                             val outerR = CornerRadius(7.5.dp.toPx())
                             val innerR = CornerRadius(2.8.dp.toPx())
-                            val sideW = 14.5.dp.toPx()
+                            val sideW = 14.dp.toPx()
                             val sideH = 15.dp.toPx()
-                            val heroW = 19.dp.toPx()
-                            val heroH = 19.dp.toPx()
+                            val heroW = 18.5.dp.toPx()
+                            val heroH = 18.5.dp.toPx()
                             val gap = 2.dp.toPx()
                             val prevPath = Path().apply {
                                 addRoundRect(
@@ -2918,8 +2919,7 @@ private fun PlayerControlsThemePreviewCard(
                                     )
                                 )
                             }
-                            drawPath(prevPath, color = m3Preview.surfaceContainer)
-                            drawPath(prevPath, color = m3Preview.hudHairline, style = Stroke(width = 0.7.dp.toPx()))
+                            drawPath(prevPath, color = soloFill)
                             drawRoundRect(
                                 color = m3Preview.primary,
                                 topLeft = Offset(cx - heroW / 2f, cy - heroH / 2f),
@@ -2928,24 +2928,27 @@ private fun PlayerControlsThemePreviewCard(
                             )
                             drawRoundRect(
                                 color = m3Preview.onPrimary,
-                                topLeft = Offset(cx - 2.8.dp.toPx(), cy - 2.8.dp.toPx()),
-                                size = Size(5.6.dp.toPx(), 5.6.dp.toPx()),
+                                topLeft = Offset(cx - 2.7.dp.toPx(), cy - 2.7.dp.toPx()),
+                                size = Size(5.4.dp.toPx(), 5.4.dp.toPx()),
                                 cornerRadius = CornerRadius(1.5.dp.toPx())
                             )
-                            drawPath(nextPath, color = m3Preview.surfaceContainer)
-                            drawPath(nextPath, color = m3Preview.hudHairline, style = Stroke(width = 0.7.dp.toPx()))
-                            // Vertical cinema-charcoal pill meter
-                            drawRoundRect(
-                                color = m3Preview.surfaceContainer,
-                                topLeft = Offset(meterX - 5.dp.toPx(), cy - 11.5.dp.toPx()),
-                                size = Size(10.dp.toPx(), 23.dp.toPx()),
-                                cornerRadius = CornerRadius(5.dp.toPx())
+                            drawPath(nextPath, color = soloFill)
+                            // Solo borderless circle + active tinted squircle
+                            drawCircle(
+                                color = soloFill,
+                                radius = 6.2.dp.toPx(),
+                                center = Offset(meterX - 8.5.dp.toPx(), cy)
                             )
                             drawRoundRect(
-                                color = m3Preview.primary,
-                                topLeft = Offset(meterX - 2.5.dp.toPx(), cy - 1.dp.toPx()),
-                                size = Size(5.dp.toPx(), 10.dp.toPx()),
-                                cornerRadius = CornerRadius(2.5.dp.toPx())
+                                color = m3Preview.primaryContainer,
+                                topLeft = Offset(meterX + 1.5.dp.toPx(), cy - 6.2.dp.toPx()),
+                                size = Size(12.4.dp.toPx(), 12.4.dp.toPx()),
+                                cornerRadius = CornerRadius(4.dp.toPx())
+                            )
+                            drawCircle(
+                                color = m3Preview.onPrimaryContainer,
+                                radius = 2.dp.toPx(),
+                                center = Offset(meterX + 7.7.dp.toPx(), cy)
                             )
                         }
                     }
@@ -3167,13 +3170,14 @@ private fun PlayerControlsThemePreviewCard(
                             )
                         }
                         PlayerControlsTheme.MATERIAL_EXPRESSIVE -> {
-                            // Flagship cinema-charcoal connected M3E transport + hairline pill meter
+                            // True M3E borderless dark preview: connected center group + solo circle & tinted active squircle
+                            val soloFill = Color(0xFF1F2126).copy(alpha = 0.86f)
                             val outerR = CornerRadius(7.5.dp.toPx())
                             val innerR = CornerRadius(2.8.dp.toPx())
-                            val sideW = 14.5.dp.toPx()
+                            val sideW = 14.dp.toPx()
                             val sideH = 15.dp.toPx()
-                            val heroW = 19.dp.toPx()
-                            val heroH = 19.dp.toPx()
+                            val heroW = 18.5.dp.toPx()
+                            val heroH = 18.5.dp.toPx()
                             val gap = 2.dp.toPx()
                             val prevPath = Path().apply {
                                 addRoundRect(
@@ -3203,8 +3207,7 @@ private fun PlayerControlsThemePreviewCard(
                                     )
                                 )
                             }
-                            drawPath(prevPath, color = m3Preview.surfaceContainer)
-                            drawPath(prevPath, color = m3Preview.hudHairline, style = Stroke(width = 0.7.dp.toPx()))
+                            drawPath(prevPath, color = soloFill)
                             drawRoundRect(
                                 color = m3Preview.primary,
                                 topLeft = Offset(cx - heroW / 2f, cy - heroH / 2f),
@@ -3213,30 +3216,27 @@ private fun PlayerControlsThemePreviewCard(
                             )
                             drawRoundRect(
                                 color = m3Preview.onPrimary,
-                                topLeft = Offset(cx - 2.8.dp.toPx(), cy - 2.8.dp.toPx()),
-                                size = Size(5.6.dp.toPx(), 5.6.dp.toPx()),
+                                topLeft = Offset(cx - 2.7.dp.toPx(), cy - 2.7.dp.toPx()),
+                                size = Size(5.4.dp.toPx(), 5.4.dp.toPx()),
                                 cornerRadius = CornerRadius(1.5.dp.toPx())
                             )
-                            drawPath(nextPath, color = m3Preview.surfaceContainer)
-                            drawPath(nextPath, color = m3Preview.hudHairline, style = Stroke(width = 0.7.dp.toPx()))
-                            drawRoundRect(
-                                color = m3Preview.surfaceContainer,
-                                topLeft = Offset(meterX - 5.dp.toPx(), cy - 11.5.dp.toPx()),
-                                size = Size(10.dp.toPx(), 23.dp.toPx()),
-                                cornerRadius = CornerRadius(5.dp.toPx())
+                            drawPath(nextPath, color = soloFill)
+                            // Solo borderless circle + active tinted squircle
+                            drawCircle(
+                                color = soloFill,
+                                radius = 6.2.dp.toPx(),
+                                center = Offset(meterX - 8.5.dp.toPx(), cy)
                             )
                             drawRoundRect(
-                                color = m3Preview.hudHairline,
-                                topLeft = Offset(meterX - 5.dp.toPx(), cy - 11.5.dp.toPx()),
-                                size = Size(10.dp.toPx(), 23.dp.toPx()),
-                                cornerRadius = CornerRadius(5.dp.toPx()),
-                                style = Stroke(width = 0.7.dp.toPx())
+                                color = m3Preview.primaryContainer,
+                                topLeft = Offset(meterX + 1.5.dp.toPx(), cy - 6.2.dp.toPx()),
+                                size = Size(12.4.dp.toPx(), 12.4.dp.toPx()),
+                                cornerRadius = CornerRadius(4.dp.toPx())
                             )
-                            drawRoundRect(
-                                color = m3Preview.primary,
-                                topLeft = Offset(meterX - 2.5.dp.toPx(), cy - 1.dp.toPx()),
-                                size = Size(5.dp.toPx(), 10.dp.toPx()),
-                                cornerRadius = CornerRadius(2.5.dp.toPx())
+                            drawCircle(
+                                color = m3Preview.onPrimaryContainer,
+                                radius = 2.dp.toPx(),
+                                center = Offset(meterX + 7.7.dp.toPx(), cy)
                             )
                         }
                     }
