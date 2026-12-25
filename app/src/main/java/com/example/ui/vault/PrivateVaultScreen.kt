@@ -89,6 +89,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.snapshotFlow
 import androidx.biometric.AuthenticationResult
 import androidx.biometric.BiometricPrompt
@@ -198,7 +199,8 @@ fun PrivateVaultScreen(
     onDismissBiometricPrompt: () -> Unit = {},
     onBiometricKeyInvalidated: () -> Unit = {},
     onPostBiometricNotice: (String) -> Unit = {},
-    onClearBiometricNotice: () -> Unit = {}
+    onClearBiometricNotice: () -> Unit = {},
+    isVaultDestinationActive: Boolean = true
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -208,6 +210,12 @@ fun PrivateVaultScreen(
     var showChangePinFlow by remember { mutableStateOf(false) }
     var showVaultSecurityDialog by remember { mutableStateOf(false) }
     var showBiometricOnboardingDialog by remember { mutableStateOf(false) }
+    var wasShowingPinPad by remember { mutableStateOf(!isVaultUnlocked) }
+    SideEffect {
+        if (isVaultDestinationActive) {
+            wasShowingPinPad = !isVaultUnlocked
+        }
+    }
     var securityDialogFeedback by remember { mutableStateOf<String?>(null) }
     var onboardingFeedback by remember { mutableStateOf<String?>(null) }
     var pendingBiometricOnboarding by rememberSaveable { mutableStateOf(false) }
@@ -515,19 +523,26 @@ fun PrivateVaultScreen(
                     enableInternalBackHandler = showChangePinFlow
                 )
             } else if (!isVaultUnlocked) {
-                VaultPinPadLockView(
-                    hasRecoveryPhrase = hasRecoveryPhrase,
-                    onVerifyPin = onVerifyPin,
-                    onVerifyRecoveryPhrase = onVerifyRecoveryPhrase,
-                    onBackClick = onBackClick,
-                    enableInternalBackHandler = false,
-                    isBiometricEnabled = isBiometricEnabled,
-                    biometricNotice = biometricNotice,
-                    onUnlockWithBiometrics = onUnlockWithBiometrics,
-                    onBiometricKeyInvalidated = onBiometricKeyInvalidated,
-                    onPostBiometricNotice = onPostBiometricNotice,
-                    onClearBiometricNotice = onClearBiometricNotice
-                )
+                if (isVaultDestinationActive || wasShowingPinPad) {
+                    VaultPinPadLockView(
+                        hasRecoveryPhrase = hasRecoveryPhrase,
+                        onVerifyPin = onVerifyPin,
+                        onVerifyRecoveryPhrase = onVerifyRecoveryPhrase,
+                        onBackClick = onBackClick,
+                        enableInternalBackHandler = false,
+                        isBiometricEnabled = isBiometricEnabled,
+                        biometricNotice = biometricNotice,
+                        onUnlockWithBiometrics = onUnlockWithBiometrics,
+                        onBiometricKeyInvalidated = onBiometricKeyInvalidated,
+                        onPostBiometricNotice = onPostBiometricNotice,
+                        onClearBiometricNotice = onClearBiometricNotice,
+                        isVaultDestinationActive = isVaultDestinationActive,
+                        isVaultUnlocked = isVaultUnlocked
+                    )
+                } else {
+                    // Exiting an unlocked Vault: never swap in PIN pad or flash biometric sheet.
+                    Spacer(modifier = Modifier.fillMaxSize())
+                }
             } else {
                 // Unlocked Private Vault Content: ONLY clean centered empty state OR clean borderless list
                 if (visibleVaultVideos.isEmpty()) {
@@ -2042,7 +2057,9 @@ fun VaultPinPadLockView(
     onUnlockWithBiometrics: () -> Unit = {},
     onBiometricKeyInvalidated: () -> Unit = {},
     onPostBiometricNotice: (String) -> Unit = {},
-    onClearBiometricNotice: () -> Unit = {}
+    onClearBiometricNotice: () -> Unit = {},
+    isVaultDestinationActive: Boolean = true,
+    isVaultUnlocked: Boolean = false
 ) {
     // Point 3: High-priority BackHandler when hosted standalone; when hosted in PrivateVaultScreen,
     // outer OnyxPredictiveBackContainer handles 1:1 finger-tracked Predictive Back to Home.
@@ -2149,11 +2166,35 @@ fun VaultPinPadLockView(
 
     val showBiometricButton = isBiometricEnabled && biometricStatus == VaultBiometricStatus.READY
 
-    LaunchedEffect(isBiometricEnabled, biometricStatus, isResumed) {
-        if (isBiometricEnabled && biometricStatus == VaultBiometricStatus.READY && isResumed && !hasAutoPromptedThisLock) {
-            hasAutoPromptedThisLock = true
-            launchBiometricUnlock()
+    val currentIsVaultDestinationActive by rememberUpdatedState(isVaultDestinationActive)
+    val currentIsVaultUnlocked by rememberUpdatedState(isVaultUnlocked)
+    val currentIsBiometricEnabled by rememberUpdatedState(isBiometricEnabled)
+    val currentBiometricStatus by rememberUpdatedState(biometricStatus)
+
+    LaunchedEffect(isVaultDestinationActive, isVaultUnlocked, isBiometricEnabled, biometricStatus, isResumed) {
+        if (
+            !isVaultDestinationActive ||
+            isVaultUnlocked ||
+            !isBiometricEnabled ||
+            biometricStatus != VaultBiometricStatus.READY ||
+            !isResumed ||
+            hasAutoPromptedThisLock
+        ) {
+            return@LaunchedEffect
         }
+        // Short settle guard so exiting tab/subscreen transitions cancel cleanly before launching sheet.
+        delay(80L)
+        if (
+            !currentIsVaultDestinationActive ||
+            currentIsVaultUnlocked ||
+            !currentIsBiometricEnabled ||
+            currentBiometricStatus != VaultBiometricStatus.READY ||
+            !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        ) {
+            return@LaunchedEffect
+        }
+        hasAutoPromptedThisLock = true
+        launchBiometricUnlock()
     }
 
     Box(

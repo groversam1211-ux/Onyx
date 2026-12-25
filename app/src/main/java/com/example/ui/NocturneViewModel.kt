@@ -2610,18 +2610,21 @@ class NocturneViewModel @JvmOverloads constructor(
         if (tab != BottomTab.SETTINGS) {
             cancelNavBarSizeMenu()
         }
+        val shouldLockVault = isVaultContextOpen() && tab != BottomTab.VAULT
+        if (tab == BottomTab.VAULT) {
+            _isVaultPinConfigured.value = prefs.isVaultPinConfigured
+        }
+        // Switch destination BEFORE locking Vault so exiting overlay never sees
+        // isVaultUnlocked == false while Vault is still the active destination.
+        // Point 6: Preserve remembered Home selectedFolder and Settings activeSettingsCategory across tab switches
+        _activeTab.value = tab
+        _activeSubScreen.value = LibrarySubScreen.NONE
         // Spec 7.3: Switching bottom tabs away from Private Vault locks the Vault immediately
-        if (isVaultContextOpen() && tab != BottomTab.VAULT) {
+        if (shouldLockVault) {
             clearVaultMediaIfLoaded()
             _isVaultUnlocked.value = false
             _isPlayingFromVault.value = false
         }
-        if (tab == BottomTab.VAULT) {
-            _isVaultPinConfigured.value = prefs.isVaultPinConfigured
-        }
-        // Point 6: Preserve remembered Home selectedFolder and Settings activeSettingsCategory across tab switches
-        _activeTab.value = tab
-        _activeSubScreen.value = LibrarySubScreen.NONE
         clearMultiSelection()
     }
 
@@ -2727,27 +2730,29 @@ class NocturneViewModel @JvmOverloads constructor(
         if (subScreen != LibrarySubScreen.SETTINGS_SUITE) {
             cancelNavBarSizeMenu()
         }
+        val shouldLockVault = isVaultContextOpen() && subScreen != LibrarySubScreen.PRIVATE_VAULT
+        if (subScreen == LibrarySubScreen.PRIVATE_VAULT) {
+            _isVaultPinConfigured.value = prefs.isVaultPinConfigured
+        }
+        // Switch destination BEFORE locking Vault so exiting overlay never flashes PIN/biometric prompt.
+        _activeSubScreen.value = subScreen
         // Spec 7.3: Exiting Private Vault to any other subScreen locks the Vault immediately
-        if (isVaultContextOpen() && subScreen != LibrarySubScreen.PRIVATE_VAULT) {
+        if (shouldLockVault) {
             clearVaultMediaIfLoaded()
             _isVaultUnlocked.value = false
             _isPlayingFromVault.value = false
         }
-        if (subScreen == LibrarySubScreen.PRIVATE_VAULT) {
-            _isVaultPinConfigured.value = prefs.isVaultPinConfigured
-        }
-        _activeSubScreen.value = subScreen
     }
 
     fun onExitVaultScreen() {
         clearVaultMediaIfLoaded()
         com.example.data.OnyxThumbnailLoader.clearVaultMemoryCache()
-        _isVaultUnlocked.value = false
-        _isPlayingFromVault.value = false
         _activeSubScreen.value = LibrarySubScreen.NONE
         if (_activeTab.value == BottomTab.VAULT) {
             _activeTab.value = defaultNonVaultTab()
         }
+        _isVaultUnlocked.value = false
+        _isPlayingFromVault.value = false
     }
 
     /**
@@ -2768,10 +2773,10 @@ class NocturneViewModel @JvmOverloads constructor(
             }
         }
         com.example.data.OnyxThumbnailLoader.clearVaultMemoryCache()
-        _isVaultUnlocked.value = false
         _activeSubScreen.value = LibrarySubScreen.NONE
         _selectedFolder.value = null
         _activeTab.value = defaultNonVaultTab()
+        _isVaultUnlocked.value = false
         prefs.clearActivePlayerSession()
     }
 
@@ -3123,13 +3128,14 @@ class NocturneViewModel @JvmOverloads constructor(
                 return
             }
             if (_activeTab.value != BottomTab.SETTINGS) {
-                if (isVaultContextOpen()) {
+                val shouldLockVault = isVaultContextOpen()
+                _activeTab.value = BottomTab.SETTINGS
+                _activeSubScreen.value = LibrarySubScreen.NONE
+                if (shouldLockVault) {
                     clearVaultMediaIfLoaded()
                     _isVaultUnlocked.value = false
                     _isPlayingFromVault.value = false
                 }
-                _activeTab.value = BottomTab.SETTINGS
-                _activeSubScreen.value = LibrarySubScreen.NONE
             }
         } else {
             if (_activeSubScreen.value != LibrarySubScreen.SETTINGS_SUITE) {

@@ -1525,7 +1525,8 @@ fun NocturneLibraryScreen(
                                     onDismissBiometricPrompt = { viewModel.dismissVaultBiometricOnboardingPrompt() },
                                     onBiometricKeyInvalidated = { viewModel.handleVaultBiometricKeyInvalidated() },
                                     onPostBiometricNotice = { msg -> viewModel.postVaultBiometricNotice(msg) },
-                                    onClearBiometricNotice = { viewModel.clearVaultBiometricNotice() }
+                                    onClearBiometricNotice = { viewModel.clearVaultBiometricNotice() },
+                                    isVaultDestinationActive = activeTab == BottomTab.VAULT && activeSubScreen == LibrarySubScreen.NONE
                                 )
                             }
 
@@ -1816,7 +1817,8 @@ fun NocturneLibraryScreen(
                                     onDismissBiometricPrompt = { viewModel.dismissVaultBiometricOnboardingPrompt() },
                                     onBiometricKeyInvalidated = { viewModel.handleVaultBiometricKeyInvalidated() },
                                     onPostBiometricNotice = { msg -> viewModel.postVaultBiometricNotice(msg) },
-                                    onClearBiometricNotice = { viewModel.clearVaultBiometricNotice() }
+                                    onClearBiometricNotice = { viewModel.clearVaultBiometricNotice() },
+                                    isVaultDestinationActive = activeSubScreen == LibrarySubScreen.PRIVATE_VAULT
                                 )
                             }
 
