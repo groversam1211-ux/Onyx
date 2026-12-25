@@ -3268,11 +3268,9 @@ fun NocturnePlayerScreen(
         }
         val isEdgeAlignedLandscape = isLandscape && globalSettings.edgeAlignedLandscapeHud
         val edgeAlignedPads = rememberEdgeAlignedLandscapePadding(enabled = isEdgeAlignedLandscape)
-        val lockMedallionStartPadding = if (isEdgeAlignedLandscape) {
-            edgeAlignedPads.first
-        } else {
-            (if (isLandscape) lockSymmetricSafeStartDp.coerceAtLeast(24.dp) else lockSymmetricSafeStartDp) + 36.dp
-        }
+        val lockMedallionStartPadding = (
+            if (isLandscape) lockSymmetricSafeStartDp.coerceAtLeast(24.dp) else lockSymmetricSafeStartDp
+            ) + 36.dp
 
         AnimatedVisibility(
             visible = isLocked && showLockedPadlock && !isSystemPipMode,
@@ -11040,7 +11038,7 @@ private fun AbPillActionChip(
  * Pure helper inspecting physical `DisplayCutout.boundingRects` against the two vertical bands
  * where landscape HUD controls live (Top: 0..34%, Bottom: 66..100%). Any cutout sitting strictly
  * inside the empty middle strip (e.g., center punch-hole or small teardrop) is ignored so both
- * sides expand symmetrically to 10.dp.
+ * sides expand symmetrically to 12.dp.
  */
 internal fun resolveObstructedCutoutWidthsPx(
     boundingRects: List<android.graphics.Rect>,
@@ -11090,13 +11088,13 @@ internal fun resolveEdgeAlignedHorizontalPadding(
         if (cutoutStart > 0.dp) cutoutStart + 4.dp else 0.dp,
         waterfallStart + 6.dp,
         navBarStart + 6.dp,
-        10.dp
+        12.dp
     )
     val endEdgePad = maxOf(
         if (cutoutEnd > 0.dp) cutoutEnd + 4.dp else 0.dp,
         waterfallEnd + 6.dp,
         navBarEnd + 6.dp,
-        10.dp
+        12.dp
     )
     return startEdgePad to endEdgePad
 }

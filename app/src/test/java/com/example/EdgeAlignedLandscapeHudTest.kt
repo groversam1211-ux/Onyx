@@ -61,9 +61,9 @@ class EdgeAlignedLandscapeHudTest {
 
     @Test
     fun `resolveEdgeAlignedHorizontalPadding handles flat phone punch-hole and notch plus 3-button nav`() {
-        // Flat / gesture phone: 0.dp / 0.dp -> 10.dp / 10.dp
+        // Flat / gesture phone: 0.dp / 0.dp -> 12.dp / 12.dp
         assertEquals(
-            10.dp to 10.dp,
+            12.dp to 12.dp,
             resolveEdgeAlignedHorizontalPadding(
                 cutoutStart = 0.dp,
                 cutoutEnd = 0.dp,
@@ -74,9 +74,9 @@ class EdgeAlignedLandscapeHudTest {
             )
         )
 
-        // Left punch-hole: 34.dp / 0.dp -> 38.dp / 10.dp
+        // Left punch-hole: 34.dp / 0.dp -> 38.dp / 12.dp
         assertEquals(
-            38.dp to 10.dp,
+            38.dp to 12.dp,
             resolveEdgeAlignedHorizontalPadding(
                 cutoutStart = 34.dp,
                 cutoutEnd = 0.dp,
@@ -102,7 +102,7 @@ class EdgeAlignedLandscapeHudTest {
     }
 
     @Test
-    fun `resolveObstructedCutoutWidthsPx ignores center punch-hole and resolves symmetric 10dp padding`() {
+    fun `resolveObstructedCutoutWidthsPx ignores center punch-hole and resolves symmetric 12dp padding`() {
         val (leftPx, rightPx) = resolveObstructedCutoutWidthsPx(
             boundingRects = listOf(Rect(0, 490, 95, 590)),
             screenWidthPx = 2400,
@@ -113,7 +113,7 @@ class EdgeAlignedLandscapeHudTest {
 
         val density = 3f
         assertEquals(
-            10.dp to 10.dp,
+            12.dp to 12.dp,
             resolveEdgeAlignedHorizontalPadding(
                 cutoutStart = (leftPx / density).dp,
                 cutoutEnd = (rightPx / density).dp,
@@ -137,7 +137,7 @@ class EdgeAlignedLandscapeHudTest {
 
         val leftDp = (leftPx / 2.75f).dp
         assertEquals(
-            (leftDp + 4.dp) to 10.dp,
+            (leftDp + 4.dp) to 12.dp,
             resolveEdgeAlignedHorizontalPadding(
                 cutoutStart = leftDp,
                 cutoutEnd = 0.dp,
@@ -161,7 +161,7 @@ class EdgeAlignedLandscapeHudTest {
 
         val leftDp = (leftPx / 2.75f).dp
         assertEquals(
-            (leftDp + 4.dp) to 10.dp,
+            (leftDp + 4.dp) to 12.dp,
             resolveEdgeAlignedHorizontalPadding(
                 cutoutStart = leftDp,
                 cutoutEnd = 0.dp,
