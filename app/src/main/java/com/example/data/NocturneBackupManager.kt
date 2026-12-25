@@ -297,6 +297,9 @@ object NocturneBackupManager {
         if (NocturnePrefs.KEY_PERF_ENABLE_FOLDER_EFFECTS !in backup.settingsEntries) {
             editor.remove(NocturnePrefs.KEY_PERF_ENABLE_FOLDER_EFFECTS)
         }
+        if ("edge_aligned_landscape_hud" !in backup.settingsEntries) {
+            editor.remove("edge_aligned_landscape_hud")
+        }
         backup.settingsEntries.forEach { (key, typedVal) ->
             if (!isDenylistedBackupKey(key)) {
                 writeTypedValue(editor, key, typedVal)

@@ -1144,6 +1144,7 @@ data class NocturneGlobalSettings(
     val defaultOrientation: DefaultOrientationOption = DefaultOrientationOption.AUTO_VIDEO_ASPECT,
     val cutoutMode: CutoutMode = CutoutMode.EXTEND_INTO_CUTOUT,
     val hideStatusBarInPlayerControls: Boolean = false,
+    val edgeAlignedLandscapeHud: Boolean = false,
     val showScreenLockButton: Boolean = true,
     val rememberBrightnessAcrossSessions: Boolean = false,
     val fastKeyframeScrubbing: Boolean = true,

@@ -6683,6 +6683,13 @@ class NocturneViewModel @JvmOverloads constructor(
         }
     }
 
+    fun setEdgeAlignedLandscapeHud(enabled: Boolean) {
+        updateGlobalSettings { current ->
+            if (current.edgeAlignedLandscapeHud == enabled) current
+            else current.copy(edgeAlignedLandscapeHud = enabled)
+        }
+    }
+
     fun updateGlobalSettings(transform: (NocturneGlobalSettings) -> NocturneGlobalSettings) {
         val prev = _globalSettings.value
         var updated = transform(prev)

@@ -91,6 +91,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.waterfall
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -3263,9 +3264,13 @@ fun NocturnePlayerScreen(
             val rightPx = lockSafeDrawingInsets.getRight(this, lockMedallionLayoutDirection)
             maxOf(leftPx, rightPx).toDp()
         }
-        val lockMedallionStartPadding = (
-            if (isLandscape) lockSymmetricSafeStartDp.coerceAtLeast(24.dp) else lockSymmetricSafeStartDp
-            ) + 36.dp
+        val isEdgeAlignedLandscape = isLandscape && globalSettings.edgeAlignedLandscapeHud
+        val edgeAlignedPads = rememberEdgeAlignedLandscapePadding()
+        val lockMedallionStartPadding = if (isEdgeAlignedLandscape) {
+            edgeAlignedPads.first
+        } else {
+            (if (isLandscape) lockSymmetricSafeStartDp.coerceAtLeast(24.dp) else lockSymmetricSafeStartDp) + 36.dp
+        }
 
         AnimatedVisibility(
             visible = isLocked && showLockedPadlock && !isSystemPipMode,
@@ -3805,8 +3810,8 @@ fun NocturnePlayerScreen(
                         }
                     }
                     .padding(
-                        start = topHudHorizontalPadDp,
-                        end = topHudHorizontalPadDp,
+                        start = if (isEdgeAlignedLandscape) edgeAlignedPads.first else topHudHorizontalPadDp,
+                        end = if (isEdgeAlignedLandscape) edgeAlignedPads.second else topHudHorizontalPadDp,
                         top = topControlsPaddingTopDp,
                         bottom = 8.dp
                     )
@@ -4609,8 +4614,8 @@ fun NocturnePlayerScreen(
                         }
                     }
                     .padding(
-                        start = bottomHudHorizontalPadDp,
-                        end = bottomHudHorizontalPadDp,
+                        start = if (isEdgeAlignedLandscape) 0.dp else bottomHudHorizontalPadDp,
+                        end = if (isEdgeAlignedLandscape) 0.dp else bottomHudHorizontalPadDp,
                         top = 18.dp,
                         bottom = bottomControlsPaddingDp
                     )
@@ -4631,6 +4636,20 @@ fun NocturnePlayerScreen(
                 ) {
                 // Point 1A: Standalone leaf composable IsolatedBottomTimelineBar so ONLY the bottom slider bar
                 // reads timelineClock.positionMs and recomposes during playback!
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (isEdgeAlignedLandscape) {
+                                Modifier.padding(
+                                    start = edgeAlignedPads.first,
+                                    end = edgeAlignedPads.second
+                                )
+                            } else {
+                                Modifier
+                            }
+                        )
+                ) {
                 IsolatedBottomTimelineBar(
                     timelineClock = timelineClock,
                     isUserScrubbing = isAnyScrubbing,
@@ -4742,6 +4761,7 @@ fun NocturnePlayerScreen(
                         playerEngine.resolveEffectiveSeekTargetMs(targetMs)
                     }
                 )
+                }
 
                 Spacer(modifier = Modifier.height(6.dp))
 
@@ -4934,13 +4954,15 @@ fun NocturnePlayerScreen(
                         isCompactLandscape -> 6.dp
                         else -> 14.dp
                     }
-                    Box(
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
+                    LandscapeBottomControlsLayout(
+                        edgeAligned = isEdgeAlignedLandscape,
+                        useCompactRowFallback = containerW < 520.dp,
+                        startEdgePad = edgeAlignedPads.first,
+                        endEdgePad = edgeAlignedPads.second,
+                        leftContent = {
                         // Left Slot (Alignment.CenterStart): Screen Lock button (standalone borderless 42.dp circle in M3E)
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.align(Alignment.CenterStart)
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             if (globalSettings.showScreenLockButton || isHudCustomizeMode) {
                                 val bottomLeftItem = effectiveHudSlots[HudSlotPosition.BOTTOM_LEFT_SLOT]
@@ -5005,38 +5027,34 @@ fun NocturnePlayerScreen(
                                 Spacer(modifier = Modifier.size(landscapeSlotButtonSize))
                             }
                         }
-
-                        // Center Transport Cluster: Strictly Modifier.align(Alignment.Center) with 7 PlayerControlsTheme styles
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.align(Alignment.Center)
-                        ) {
-                            ThemedTransportCluster(
-                                theme = globalSettings.playerControlsTheme,
-                                isPlaying = displayedIsPlaying,
-                                isPortrait = false,
-                                accentColor = onyxTheme.cinemaSafeAccent,
-                                onPrevious = {
-                                    controlsInteractionNonce++
-                                    playerEngine.playPrevious()
-                                },
-                                onPlayPause = {
-                                    isSeekBarScrubbing = false
-                                    isHorizontalSwipeSeeking = false
-                                    isTouchingSeekbar = false
-                                    controlsInteractionNonce++
-                                    playerEngine.togglePlayPause()
-                                },
-                                onNext = {
-                                    controlsInteractionNonce++
-                                    playerEngine.playNext()
-                                }
-                            )
-                        }
-
+                        },
+                        centerContent = {
+                        // Center Transport Cluster: Strictly Modifier.align(Alignment.Center) with 9 PlayerControlsTheme styles
+                        ThemedTransportCluster(
+                            theme = globalSettings.playerControlsTheme,
+                            isPlaying = displayedIsPlaying,
+                            isPortrait = false,
+                            accentColor = onyxTheme.cinemaSafeAccent,
+                            onPrevious = {
+                                controlsInteractionNonce++
+                                playerEngine.playPrevious()
+                            },
+                            onPlayPause = {
+                                isSeekBarScrubbing = false
+                                isHorizontalSwipeSeeking = false
+                                isTouchingSeekbar = false
+                                controlsInteractionNonce++
+                                playerEngine.togglePlayPause()
+                            },
+                            onNext = {
+                                controlsInteractionNonce++
+                                playerEngine.playNext()
+                            }
+                        )
+                        },
+                        rightContent = {
                         // Spec 8: Right Slot (Alignment.CenterEnd): 3 borderless solo controls in M3E (no outer pill wrapper)
                         Row(
-                            modifier = Modifier.align(Alignment.CenterEnd),
                             horizontalArrangement = Arrangement.spacedBy(landscapeRightSlotSpacing),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -5108,7 +5126,8 @@ fun NocturnePlayerScreen(
                                 )
                             }
                         }
-                    }
+                        }
+                    )
                 }
                 }
                 }
@@ -11015,4 +11034,87 @@ private fun AbPillActionChip(
     }
 }
 
+/**
+ * Pure helper computing side horizontal padding for landscape HUD controls when
+ * `edgeAlignedLandscapeHud` is enabled, clearing display cutouts, waterfall edges,
+ * and 3-button navigation bars on Android 7-16+.
+ */
+internal fun resolveEdgeAlignedHorizontalPadding(
+    cutoutStart: Dp,
+    cutoutEnd: Dp,
+    waterfallStart: Dp,
+    waterfallEnd: Dp,
+    navBarStart: Dp,
+    navBarEnd: Dp
+): Pair<Dp, Dp> {
+    val startEdgePad = maxOf(cutoutStart + 4.dp, waterfallStart + 6.dp, navBarStart + 6.dp, 10.dp)
+    val endEdgePad = maxOf(cutoutEnd + 4.dp, waterfallEnd + 6.dp, navBarEnd + 6.dp, 10.dp)
+    return startEdgePad to endEdgePad
+}
 
+@Composable
+private fun rememberEdgeAlignedLandscapePadding(): Pair<Dp, Dp> {
+    val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
+    val cutout = WindowInsets.displayCutout
+    val waterfall = WindowInsets.waterfall
+    val navBars = WindowInsets.navigationBars
+    return with(density) {
+        resolveEdgeAlignedHorizontalPadding(
+            cutoutStart = cutout.getLeft(this, layoutDirection).toDp(),
+            cutoutEnd = cutout.getRight(this, layoutDirection).toDp(),
+            waterfallStart = waterfall.getLeft(this, layoutDirection).toDp(),
+            waterfallEnd = waterfall.getRight(this, layoutDirection).toDp(),
+            navBarStart = navBars.getLeft(this, layoutDirection).toDp(),
+            navBarEnd = navBars.getRight(this, layoutDirection).toDp()
+        )
+    }
+}
+
+@Composable
+private fun LandscapeBottomControlsLayout(
+    edgeAligned: Boolean,
+    useCompactRowFallback: Boolean,
+    startEdgePad: Dp,
+    endEdgePad: Dp,
+    leftContent: @Composable () -> Unit,
+    centerContent: @Composable () -> Unit,
+    rightContent: @Composable () -> Unit
+) {
+    if (edgeAligned && useCompactRowFallback) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = startEdgePad, end = endEdgePad),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            leftContent()
+            centerContent()
+            rightContent()
+        }
+    } else {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .then(if (edgeAligned) Modifier.padding(start = startEdgePad) else Modifier)
+            ) {
+                leftContent()
+            }
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.align(Alignment.Center)
+            ) {
+                centerContent()
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .then(if (edgeAligned) Modifier.padding(end = endEdgePad) else Modifier)
+            ) {
+                rightContent()
+            }
+        }
+    }
+}

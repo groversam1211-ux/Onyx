@@ -4165,6 +4165,17 @@ private fun PlayerSettingsSubScreen(
                     testTag = "setting_show_lock_button"
                 )
                 SettingsCheckboxRow(
+                    title = "Edge-to-Edge Landscape HUD",
+                    subtitle = "Move landscape controls closer to the screen sides while clearing camera cutouts and keeping center buttons centered.",
+                    checked = settings.edgeAlignedLandscapeHud,
+                    accentColor = accentColor,
+                    isHighlighted = highlightedSettingId == "player_edge_aligned_landscape_hud",
+                    onCheckedChange = { checked ->
+                        onUpdate { it.copy(edgeAlignedLandscapeHud = checked) }
+                    },
+                    testTag = "setting_edge_aligned_landscape_hud"
+                )
+                SettingsCheckboxRow(
                     title = "Double-tap the back button",
                     subtitle = "Close the player screen by double-tapping the back button",
                     checked = doubleTapBackToExit,

@@ -1895,6 +1895,7 @@ class NocturnePrefs(context: Context) {
                     ?: DefaultOrientationOption.AUTO_VIDEO_ASPECT,
                 cutoutMode = CutoutMode.entries.find { it.name == cutoutRaw } ?: CutoutMode.EXTEND_INTO_CUTOUT,
                 hideStatusBarInPlayerControls = prefs.getBoolean("onyx_hide_status_bar_in_player", false),
+                edgeAlignedLandscapeHud = prefs.getBoolean("edge_aligned_landscape_hud", false),
                 showScreenLockButton = prefs.getBoolean("stage3_set_show_lock_btn", true),
                 rememberBrightnessAcrossSessions = prefs.getBoolean("onyx_rem_state_screen_brightness", false),
                 fastKeyframeScrubbing = true,
@@ -2032,6 +2033,7 @@ class NocturnePrefs(context: Context) {
                 .putString("stage3_set_orientation", value.defaultOrientation.name)
                 .putString("stage3_set_cutout", value.cutoutMode.name)
                 .putBoolean("onyx_hide_status_bar_in_player", value.hideStatusBarInPlayerControls)
+                .putBoolean("edge_aligned_landscape_hud", value.edgeAlignedLandscapeHud)
                 .putBoolean("stage3_set_show_lock_btn", value.showScreenLockButton)
                 .putBoolean("stage3_set_rem_brightness", rem.screenBrightness)
                 .putBoolean("onyx_rem_state_loop_mode", rem.loopMode)
