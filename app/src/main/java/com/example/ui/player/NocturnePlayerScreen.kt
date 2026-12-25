@@ -904,7 +904,11 @@ fun NocturnePlayerScreen(
         }
     }
 
+    var lastAspectModeForZoomReset by remember { mutableStateOf(aspectRatioMode) }
     LaunchedEffect(aspectRatioMode) {
+        val changed = aspectRatioMode != lastAspectModeForZoomReset
+        lastAspectModeForZoomReset = aspectRatioMode
+        if (!changed) return@LaunchedEffect
         if (suppressNextAspectModeReset) {
             suppressNextAspectModeReset = false
         } else {
@@ -1022,7 +1026,12 @@ fun NocturnePlayerScreen(
 
     // 1. SeekBar Slider Scrubbing Pipeline: Full-Screen Native Media3 Live Scrubbing
     val seekBarLastHwDispatchRef = remember { java.util.concurrent.atomic.AtomicLong(0L) }
+    val seekBarPendingTargetRef = remember { java.util.concurrent.atomic.AtomicLong(-1L) }
+    val seekBarTrailingJobRef = remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }
     val handleSeekBarScrubStart: (Long) -> Unit = { startMs ->
+        seekBarTrailingJobRef[0]?.cancel()
+        seekBarTrailingJobRef[0] = null
+        seekBarPendingTargetRef.set(-1L)
         val resolvedStartMs = playerEngine.resolveEffectiveSeekTargetMs(startMs)
         val livePlayer = playerEngine.exoPlayerFlow.value
         val preDragPosMs = (livePlayer?.currentPosition?.takeIf { it >= 0L }
@@ -1046,15 +1055,36 @@ fun NocturnePlayerScreen(
         }
         scrubPreviewPositionMsState.longValue = resolvedTargetMs
         if (shouldDispatchSeek) {
+            val isLiveScrub = playerEngine.exoPlayerFlow.value?.isScrubbingModeEnabled == true
+            val minIntervalMs = if (isLiveScrub) 16L else 45L
             val nowMs = android.os.SystemClock.elapsedRealtime()
-            val lastDispatchMs = seekBarLastHwDispatchRef.get()
-            if (nowMs - lastDispatchMs >= 45L) {
+            val elapsedMs = nowMs - seekBarLastHwDispatchRef.get()
+            if (elapsedMs >= minIntervalMs) {
+                seekBarTrailingJobRef[0]?.cancel()
+                seekBarTrailingJobRef[0] = null
+                seekBarPendingTargetRef.set(-1L)
                 seekBarLastHwDispatchRef.set(nowMs)
                 playerEngine.updateScrubbing(resolvedTargetMs)
+            } else if (isLiveScrub) {
+                seekBarPendingTargetRef.set(resolvedTargetMs)
+                if (seekBarTrailingJobRef[0]?.isActive != true) {
+                    val waitMs = (minIntervalMs - elapsedMs).coerceAtLeast(1L)
+                    seekBarTrailingJobRef[0] = uiScope.launch {
+                        delay(waitMs)
+                        val pending = seekBarPendingTargetRef.getAndSet(-1L)
+                        if (pending >= 0L && isSeekBarScrubbing) {
+                            seekBarLastHwDispatchRef.set(android.os.SystemClock.elapsedRealtime())
+                            playerEngine.updateScrubbing(pending)
+                        }
+                    }
+                }
             }
         }
     }
     val handleSeekBarScrubEnd: (Long, Boolean) -> Unit = { finalMs, canceled ->
+        seekBarTrailingJobRef[0]?.cancel()
+        seekBarTrailingJobRef[0] = null
+        seekBarPendingTargetRef.set(-1L)
         val wasScrubbing = isSeekBarScrubbing
         val engineScrubbing = playerEngine.exoPlayerFlow.value?.isScrubbingModeEnabled == true
         isSeekBarScrubbing = false
@@ -1082,9 +1112,14 @@ fun NocturnePlayerScreen(
     }
 
     // 2. Horizontal Screen Swipe Pipeline: Live Media3 ScrubbingMode preview during drag
-    // (120Hz–144Hz HUD pill + 45ms/200ms deduplicated frame updates + clean exit-first stopScrubbing).
+    // (120Hz–144Hz HUD pill + 16ms live frame pacing + trailing-update flush + clean stopScrubbing).
     val swipePacingRef = remember { SwipeSeekPacingRef() }
+    val swipePendingTargetRef = remember { java.util.concurrent.atomic.AtomicLong(-1L) }
+    val swipeTrailingJobRef = remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }
     val handleHorizontalSwipeScrubStart: (Long, Float) -> Unit = { initialPos, _ ->
+        swipeTrailingJobRef[0]?.cancel()
+        swipeTrailingJobRef[0] = null
+        swipePendingTargetRef.set(-1L)
         val resolvedInitialPos = playerEngine.resolveEffectiveSeekTargetMs(initialPos.coerceAtLeast(0L))
         dragStartPosMs = resolvedInitialPos
         frozenPlayStateDuringScrub = playerEngine.exoPlayerFlow.value?.let { !Util.shouldShowPlayButton(it) }
@@ -1110,8 +1145,33 @@ fun NocturnePlayerScreen(
             isHorizontalSwipeSeeking = true
         }
         scrubPreviewPositionMsState.longValue = resolvedTargetPos
+        val isLiveScrub = playerEngine.exoPlayerFlow.value?.isScrubbingModeEnabled == true
         val nowMs = android.os.SystemClock.elapsedRealtime()
-        if ((nowMs - swipePacingRef.lastHwSeekRealtimeMs) >= 45L &&
+        val elapsedMs = nowMs - swipePacingRef.lastHwSeekRealtimeMs
+        if (isLiveScrub) {
+            if (elapsedMs >= 16L) {
+                swipeTrailingJobRef[0]?.cancel()
+                swipeTrailingJobRef[0] = null
+                swipePendingTargetRef.set(-1L)
+                swipePacingRef.lastHwSeekRealtimeMs = nowMs
+                swipePacingRef.lastHwTargetMs = resolvedTargetPos
+                playerEngine.updateScrubbing(resolvedTargetPos)
+            } else {
+                swipePendingTargetRef.set(resolvedTargetPos)
+                if (swipeTrailingJobRef[0]?.isActive != true) {
+                    val waitMs = (16L - elapsedMs).coerceAtLeast(1L)
+                    swipeTrailingJobRef[0] = uiScope.launch {
+                        delay(waitMs)
+                        val pending = swipePendingTargetRef.getAndSet(-1L)
+                        if (pending >= 0L && isHorizontalSwipeSeeking) {
+                            swipePacingRef.lastHwSeekRealtimeMs = android.os.SystemClock.elapsedRealtime()
+                            swipePacingRef.lastHwTargetMs = pending
+                            playerEngine.updateScrubbing(pending)
+                        }
+                    }
+                }
+            }
+        } else if (elapsedMs >= 45L &&
             kotlin.math.abs(resolvedTargetPos - swipePacingRef.lastHwTargetMs) >= 200L
         ) {
             swipePacingRef.lastHwSeekRealtimeMs = nowMs
@@ -1120,6 +1180,9 @@ fun NocturnePlayerScreen(
         }
     }
     val handleHorizontalSwipeScrubEnd: (Long, Boolean) -> Unit = { finalPos, canceled ->
+        swipeTrailingJobRef[0]?.cancel()
+        swipeTrailingJobRef[0] = null
+        swipePendingTargetRef.set(-1L)
         val wasSwiping = isHorizontalSwipeSeeking
         swipePacingRef.isLiveScrubbingActivated = false
         val engineScrubbing = playerEngine.exoPlayerFlow.value?.isScrubbingModeEnabled == true
@@ -1186,6 +1249,17 @@ fun NocturnePlayerScreen(
         timelineClock.positionMs = pos
         val dur = (exoPlayer?.duration?.takeIf { it > 0L } ?: durationMs).coerceAtLeast(1L)
         timelineClock.durationMs = dur
+        val restoredZoom = if (gestureConfig.pinchZoomEnabled && activeVid != null) {
+            viewModel.resolveInitialManualZoomScale(
+                uriString = activeVid.uri.toString(),
+                isVaultVideo = isPlayingFromVault
+            )
+        } else {
+            1.0f
+        }
+        zoomScale = restoredZoom.coerceIn(0.25f, 8.0f)
+        zoomOffsetX = 0f
+        zoomOffsetY = 0f
     }
 
     val isAspectRatioSheetOpen = false
@@ -3133,10 +3207,22 @@ fun NocturnePlayerScreen(
                     }
                 }
             },
+            onZoomEnd = { finalScale ->
+                viewModel.saveManualZoomScale(
+                    uriString = currentVideo?.uri?.toString(),
+                    scale = finalScale,
+                    isVaultVideo = isPlayingFromVaultState
+                )
+            },
             onResetZoom = {
                 zoomScale = 1.0f
                 zoomOffsetX = 0f
                 zoomOffsetY = 0f
+                viewModel.saveManualZoomScale(
+                    uriString = currentVideo?.uri?.toString(),
+                    scale = 1.0f,
+                    isVaultVideo = isPlayingFromVaultState
+                )
             },
             onToggleFitCropZoom = {
                 val next = if (aspectRatioMode == AspectRatioMode.FIT) {

@@ -1147,6 +1147,8 @@ data class NocturneGlobalSettings(
     val edgeAlignedLandscapeHud: Boolean = false,
     val showScreenLockButton: Boolean = true,
     val rememberBrightnessAcrossSessions: Boolean = false,
+    val rememberManualZoomAllVideos: Boolean = false,
+    val rememberManualZoomPerVideo: Boolean = false,
     val fastKeyframeScrubbing: Boolean = true,
     val useSeekPreviewCard: Boolean = true,
     val showChaptersOnPlayer: Boolean = true,

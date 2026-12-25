@@ -85,4 +85,106 @@ class OnyxLockedInvariantsTest {
     fun `edgeAlignedLandscapeHud defaults to false`() {
         assertFalse(NocturneGlobalSettings().edgeAlignedLandscapeHud)
     }
+
+    @Test
+    fun `rememberManualZoom defaults to false and enforces mutual exclusivity and LRU cap`() {
+        val defaults = NocturneGlobalSettings()
+        assertFalse(defaults.rememberManualZoomAllVideos)
+        assertFalse(defaults.rememberManualZoomPerVideo)
+
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val prefs = com.example.data.NocturnePrefs(context)
+        prefs.getSharedPreferencesForBackup().edit().clear().commit()
+
+        assertFalse(prefs.globalSettings.rememberManualZoomAllVideos)
+        assertFalse(prefs.globalSettings.rememberManualZoomPerVideo)
+
+        // Saving both true normalizes to mutual exclusivity (only All Videos stays active)
+        prefs.globalSettings = prefs.globalSettings.copy(
+            rememberManualZoomAllVideos = true,
+            rememberManualZoomPerVideo = true
+        )
+        assertFalse(
+            prefs.globalSettings.rememberManualZoomAllVideos &&
+                prefs.globalSettings.rememberManualZoomPerVideo
+        )
+
+        // Per-video map clamps scales, removes 1.0f resets, and enforces LRU cap
+        prefs.setVideoManualZoomScale("content://media/external/video/media/1", 12.0f)
+        assertEquals(8.0f, prefs.getVideoManualZoomScale("content://media/external/video/media/1"))
+        prefs.setVideoManualZoomScale("content://media/external/video/media/1", 1.0f)
+        assertNull(prefs.getVideoManualZoomScale("content://media/external/video/media/1"))
+
+        val overflow = LinkedHashMap<String, Float>()
+        for (i in 0 until com.example.data.NocturnePrefs.MAX_MANUAL_ZOOM_VIDEO_ENTRIES + 25) {
+            overflow["content://video/$i"] = 1.5f
+        }
+        prefs.videoManualZoomScales = overflow
+        assertEquals(
+            com.example.data.NocturnePrefs.MAX_MANUAL_ZOOM_VIDEO_ENTRIES,
+            prefs.videoManualZoomScales.size
+        )
+        assertNull(prefs.getVideoManualZoomScale("content://video/0"))
+        assertEquals(1.5f, prefs.getVideoManualZoomScale("content://video/${com.example.data.NocturnePrefs.MAX_MANUAL_ZOOM_VIDEO_ENTRIES + 24}"))
+    }
+
+    @Test
+    fun `rememberManualZoom round-trips in JSON backup and missing legacy keys default to false`() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val prefs = com.example.data.NocturnePrefs(context)
+        prefs.getSharedPreferencesForBackup().edit().clear().commit()
+
+        prefs.globalSettings = prefs.globalSettings.copy(
+            rememberManualZoomAllVideos = false,
+            rememberManualZoomPerVideo = true
+        )
+        prefs.globalManualZoomScale = 1.75f
+        prefs.setVideoManualZoomScale("content://video/42", 2.25f)
+
+        val exported = com.example.data.NocturneBackupManager.exportBackup(prefs)
+        val parsed = com.example.data.NocturneBackupManager.parseAndValidateBackup(exported.json).getOrThrow()
+
+        prefs.getSharedPreferencesForBackup().edit().clear().commit()
+        com.example.data.NocturneBackupManager.applyBackup(prefs, parsed, includeHistory = false)
+        assertFalse(prefs.globalSettings.rememberManualZoomAllVideos)
+        assertTrue(prefs.globalSettings.rememberManualZoomPerVideo)
+        assertEquals(1.75f, prefs.globalManualZoomScale)
+        assertEquals(2.25f, prefs.getVideoManualZoomScale("content://video/42"))
+
+        // Legacy backup missing manual zoom keys resets both flags to false
+        val legacyJson = """
+            {"app":"Onyx","schemaVersion":1,"exportedAtMs":1700000000000,"settings":{},"historyAndState":{}}
+        """.trimIndent()
+        val legacyParsed = com.example.data.NocturneBackupManager.parseAndValidateBackup(legacyJson).getOrThrow()
+        com.example.data.NocturneBackupManager.applyBackup(prefs, legacyParsed, includeHistory = false)
+        assertFalse(prefs.globalSettings.rememberManualZoomAllVideos)
+        assertFalse(prefs.globalSettings.rememberManualZoomPerVideo)
+        assertEquals(1.0f, prefs.globalManualZoomScale)
+        assertTrue(prefs.videoManualZoomScales.isEmpty())
+    }
+
+    @Test
+    fun `settings search returns tight actionable zoom results and exact edge-to-edge subtitle`() {
+        val zoomResults = com.example.ui.settings.searchSettingsRegistry("zoom")
+        val zoomTitles = zoomResults.map { it.title }
+        assertTrue(zoomTitles.contains("Pinch to Zoom"))
+        assertTrue(zoomTitles.contains("Zoom & Pan"))
+        assertTrue(zoomTitles.contains("Manual Zoom (All Videos)"))
+        assertTrue(zoomTitles.contains("Manual Zoom (Per Video)"))
+        assertTrue(zoomTitles.contains("Aspect Ratios"))
+
+        assertTrue(zoomResults.first { it.title == "Pinch to Zoom" }.isToggle)
+        assertTrue(zoomResults.first { it.title == "Zoom & Pan" }.isToggle)
+        assertTrue(zoomResults.first { it.title == "Manual Zoom (All Videos)" }.isToggle)
+        assertTrue(zoomResults.first { it.title == "Manual Zoom (Per Video)" }.isToggle)
+        assertFalse(zoomResults.first { it.title == "Aspect Ratios" }.isToggle)
+
+        val edgeItem = com.example.ui.settings.SETTINGS_SEARCH_REGISTRY
+            .first { it.id == "player_edge_aligned_landscape_hud" }
+        assertTrue(edgeItem.isToggle)
+        assertEquals(
+            "Push landscape controls closer to screen sides while clearing camera cutouts",
+            edgeItem.subtitle
+        )
+    }
 }

@@ -9,10 +9,12 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.annotation.OptIn
 import androidx.media3.common.C
+import androidx.media3.common.DataReader
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.Tracks
 import androidx.media3.common.text.Cue
+import androidx.media3.common.util.ParsableByteArray
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.NoSampleRenderer
 import androidx.media3.exoplayer.text.SubtitleDecoderFactory
@@ -603,7 +605,8 @@ internal class OnyxAssExtractorsFactory(
     private val delegate: ExtractorsFactory,
     assSubtitleParserFactory: AssSubtitleParserFactory,
     private val assHandler: AssHandler,
-    private val matroskaFlags: Int
+    private val matroskaFlags: Int,
+    private val isScrubbingActive: () -> Boolean = { false }
 ) : ExtractorsFactory {
 
     @Volatile
@@ -662,7 +665,11 @@ internal class OnyxAssExtractorsFactory(
                     assHandler,
                     rawFlags
                 )
-                extractors[i] = OnyxRawAssMatroskaExtractor(inner, parserFactory)
+                extractors[i] = OnyxRawAssMatroskaExtractor(
+                    delegate = inner,
+                    subtitleParserFactory = parserFactory,
+                    isScrubbingActive = isScrubbingActive
+                )
             }
         }
         return extractors
@@ -675,11 +682,15 @@ internal class OnyxAssExtractorsFactory(
  * once per embedded MKV ASS/SSA track (via [SubtitleParser.Factory.create]) even though Media3's
  * `SubtitleTranscodingExtractorOutput` is bypassed (fixing androidx/media#2667), so PGS/VobSub/
  * SRT/VTT tracks are never decoded on the extraction thread during open or seek.
+ *
+ * Also suppresses downstream text/ASS packet buffering and dispatch while [isScrubbingActive] is
+ * true so rapid scrubbing over 4K 10-bit HEVC MKVs never wastes work queueing subtitle samples.
  */
 @OptIn(UnstableApi::class)
 private class OnyxRawAssMatroskaExtractor(
     private val delegate: AssMatroskaExtractor,
-    private val subtitleParserFactory: SubtitleParser.Factory
+    private val subtitleParserFactory: SubtitleParser.Factory,
+    private val isScrubbingActive: () -> Boolean
 ) : Extractor by delegate {
 
     override fun init(output: ExtractorOutput) {
@@ -689,6 +700,7 @@ private class OnyxRawAssMatroskaExtractor(
                 if (type != C.TRACK_TYPE_TEXT) return raw
                 return object : TrackOutput by raw {
                     private var createdAssTrack = false
+                    private var scrubDiscardBuffer: ByteArray? = null
 
                     override fun format(format: Format) {
                         if (!createdAssTrack &&
@@ -699,6 +711,48 @@ private class OnyxRawAssMatroskaExtractor(
                             runCatching { subtitleParserFactory.create(format) }
                         }
                         raw.format(format)
+                    }
+
+                    override fun sampleData(
+                        input: DataReader,
+                        length: Int,
+                        allowEndOfInput: Boolean,
+                        sampleDataPart: Int
+                    ): Int {
+                        if (!isScrubbingActive()) {
+                            return raw.sampleData(input, length, allowEndOfInput, sampleDataPart)
+                        }
+                        val buf = scrubDiscardBuffer ?: ByteArray(4096).also { scrubDiscardBuffer = it }
+                        val toRead = length.coerceAtMost(buf.size)
+                        val bytesRead = input.read(buf, 0, toRead)
+                        if (bytesRead == C.RESULT_END_OF_INPUT) {
+                            if (allowEndOfInput) return C.RESULT_END_OF_INPUT
+                            throw java.io.EOFException()
+                        }
+                        return bytesRead
+                    }
+
+                    override fun sampleData(
+                        data: ParsableByteArray,
+                        length: Int,
+                        sampleDataPart: Int
+                    ) {
+                        if (!isScrubbingActive()) {
+                            raw.sampleData(data, length, sampleDataPart)
+                            return
+                        }
+                        data.skipBytes(length)
+                    }
+
+                    override fun sampleMetadata(
+                        timeUs: Long,
+                        flags: Int,
+                        size: Int,
+                        offset: Int,
+                        cryptoData: TrackOutput.CryptoData?
+                    ) {
+                        if (isScrubbingActive()) return
+                        raw.sampleMetadata(timeUs, flags, size, offset, cryptoData)
                     }
                 }
             }

@@ -2104,6 +2104,7 @@ fun NocturneLibraryScreen(
 
         OnyxSettingsSearchOverlay(
             isVisible = isSettingsSearchOpen,
+            viewModel = viewModel,
             onDismiss = { isSettingsSearchOpen = false },
             onSelectItem = { item ->
                 isSettingsSearchOpen = false

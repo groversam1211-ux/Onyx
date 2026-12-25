@@ -1568,6 +1568,8 @@ class PlayerEngineManager(
     private var preScrubPositionMs: Long = -1L
     private var playWhenReadyBeforeScrub: Boolean? = null
     private var activeScrubbingToleranceFraction: Double? = null
+    private var lastAppliedScrubbingParams: androidx.media3.exoplayer.ScrubbingModeParameters? = null
+    private var lastAppliedScrubbingPlayer: ExoPlayer? = null
     @Volatile
     private var fastKeyframeScrubbingEnabled: Boolean = prefs.globalSettings.fastKeyframeScrubbing
     private var lastAppliedVolumeStepInt: Int = -1
@@ -2437,6 +2439,9 @@ class PlayerEngineManager(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 forceEnableMediaCodecAsynchronousQueueing()
             }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                experimentalSetEnableMediaCodecBufferDecodeOnlyFlag(true)
+            }
             setMediaCodecSelector(buildOnyxMediaCodecSelector(forceSoftwareVideo))
         }
 
@@ -2779,7 +2784,8 @@ class PlayerEngineManager(
                 delegate = baseFactory,
                 assSubtitleParserFactory = assParserFactory,
                 assHandler = assHandler,
-                matroskaFlags = mkvFlags
+                matroskaFlags = mkvFlags,
+                isScrubbingActive = { isUserScrubbing }
             )
         } else {
             baseFactory
@@ -2995,7 +3001,9 @@ class PlayerEngineManager(
             .setSeekParameters(SeekParameters.PREVIOUS_SYNC)
             .build()
 
-        player.scrubbingModeParameters = buildScrubbingModeParameters(activeScrubbingToleranceFraction)
+        lastAppliedScrubbingParams = null
+        lastAppliedScrubbingPlayer = null
+        applyScrubbingModeParametersIfChanged(player, activeScrubbingToleranceFraction)
 
         player.videoChangeFrameRateStrategy = C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS
 
@@ -5104,7 +5112,7 @@ class PlayerEngineManager(
                 }
             }
             runCatching {
-                player.scrubbingModeParameters = buildScrubbingModeParameters(null)
+                applyScrubbingModeParametersIfChanged(player, null)
             }
         }
     }
@@ -5179,11 +5187,22 @@ class PlayerEngineManager(
     }
 
     @OptIn(UnstableApi::class)
+    private fun applyScrubbingModeParametersIfChanged(player: ExoPlayer, tolerance: Double?) {
+        val nextParams = buildScrubbingModeParameters(tolerance)
+        if (lastAppliedScrubbingPlayer === player && lastAppliedScrubbingParams == nextParams) {
+            return
+        }
+        player.scrubbingModeParameters = nextParams
+        lastAppliedScrubbingParams = nextParams
+        lastAppliedScrubbingPlayer = player
+    }
+
+    @OptIn(UnstableApi::class)
     fun setScrubbingToleranceFraction(tolerance: Double?) {
         val sanitized = tolerance?.takeIf { it.isFinite() }?.coerceIn(0.0, 1.0)
         activeScrubbingToleranceFraction = sanitized
         val player = _exoPlayerFlow.value ?: return
-        player.scrubbingModeParameters = buildScrubbingModeParameters(sanitized)
+        applyScrubbingModeParametersIfChanged(player, sanitized)
     }
 
     @OptIn(UnstableApi::class)

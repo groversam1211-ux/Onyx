@@ -241,6 +241,7 @@ fun CrossScreenGestureLayer(
     zoomOffsetY: Float,
     onBeginPinchZoom: () -> Float = { zoomScale },
     onZoomChange: (scale: Float, offsetX: Float, offsetY: Float) -> Unit,
+    onZoomEnd: (scale: Float) -> Unit = {},
     onResetZoom: () -> Unit,
     onToggleFitCropZoom: () -> Unit,
     onQuickLockScreen: () -> Unit,
@@ -280,6 +281,7 @@ fun CrossScreenGestureLayer(
     val fitVideoDisplayWidthPxState by rememberUpdatedState(fitVideoDisplayWidthPx)
     val fitVideoDisplayHeightPxState by rememberUpdatedState(fitVideoDisplayHeightPx)
     val zoomScaleState by rememberUpdatedState(zoomScale)
+    val onZoomEndState by rememberUpdatedState(onZoomEnd)
     val zoomOffsetXState by rememberUpdatedState(zoomOffsetX)
     val zoomOffsetYState by rememberUpdatedState(zoomOffsetY)
     val onBeginPinchZoomState by rememberUpdatedState(onBeginPinchZoom)
@@ -818,6 +820,9 @@ fun CrossScreenGestureLayer(
                         }
 
                         GestureState.ZOOM_PAN -> {
+                            if (didPinch) {
+                                onZoomEndState(localScale)
+                            }
                             if (didPinch && localScale > 1.01f) {
                                 zoomPillHideJob?.cancel()
                                 showZoomPill = true

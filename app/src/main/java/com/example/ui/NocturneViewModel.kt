@@ -6818,6 +6818,47 @@ class NocturneViewModel @JvmOverloads constructor(
         }
     }
 
+    fun setRememberManualZoomAllVideos(enabled: Boolean) {
+        updateGlobalSettings { current ->
+            current.copy(
+                rememberManualZoomAllVideos = enabled,
+                rememberManualZoomPerVideo = if (enabled) false else current.rememberManualZoomPerVideo
+            )
+        }
+    }
+
+    fun setRememberManualZoomPerVideo(enabled: Boolean) {
+        updateGlobalSettings { current ->
+            current.copy(
+                rememberManualZoomPerVideo = enabled,
+                rememberManualZoomAllVideos = if (enabled) false else current.rememberManualZoomAllVideos
+            )
+        }
+    }
+
+    fun resolveInitialManualZoomScale(uriString: String?, isVaultVideo: Boolean): Float {
+        val settings = _globalSettings.value
+        if (settings.rememberManualZoomPerVideo && !isVaultVideo && !uriString.isNullOrBlank()) {
+            return prefs.getVideoManualZoomScale(uriString) ?: 1.0f
+        }
+        if (settings.rememberManualZoomAllVideos) {
+            return prefs.globalManualZoomScale
+        }
+        return 1.0f
+    }
+
+    fun saveManualZoomScale(uriString: String?, scale: Float, isVaultVideo: Boolean) {
+        // Strict privacy guard: NEVER persist Private Vault filenames, URIs, or per-video zoom scales.
+        if (isVaultVideo) return
+        val clamped = if (scale.isFinite()) scale.coerceIn(0.25f, 8.0f) else 1.0f
+        val settings = _globalSettings.value
+        if (settings.rememberManualZoomPerVideo && !uriString.isNullOrBlank()) {
+            prefs.setVideoManualZoomScale(uriString, clamped)
+        } else if (settings.rememberManualZoomAllVideos) {
+            prefs.globalManualZoomScale = clamped
+        }
+    }
+
     fun toggleFolderHidden(bucketId: String) {
         val matchingFolder = _allDiscoveredFolders.value.find { it.bucketId == bucketId }
         val normalizedPath = matchingFolder?.path?.trim()?.trimEnd('/')?.takeIf { it.isNotEmpty() }

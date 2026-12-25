@@ -1028,8 +1028,12 @@ fun NocturneSettingsScreen(
     if (showRememberStateDialog) {
         RememberStateSelectionDialog(
             config = globalSettings.rememberState,
+            rememberManualZoomAllVideos = globalSettings.rememberManualZoomAllVideos,
+            rememberManualZoomPerVideo = globalSettings.rememberManualZoomPerVideo,
             highlightedSettingId = highlightedSettingId,
             onUpdateConfig = { transform -> viewModel.updateRememberState(transform) },
+            onSetRememberManualZoomAllVideos = { viewModel.setRememberManualZoomAllVideos(it) },
+            onSetRememberManualZoomPerVideo = { viewModel.setRememberManualZoomPerVideo(it) },
             onDismiss = { showRememberStateDialog = false }
         )
     }
@@ -4018,6 +4022,7 @@ private fun PlayerSettingsSubScreen(
                 highlightedSettingId == "player_hide_status_bar" -> 0
             highlightedSettingId in setOf(
                 "player_lock_button",
+                "player_edge_aligned_landscape_hud",
                 "player_remember_brightness",
                 "player_double_tap_back",
                 "player_show_chapters",
@@ -4166,7 +4171,7 @@ private fun PlayerSettingsSubScreen(
                 )
                 SettingsCheckboxRow(
                     title = "Edge-to-Edge Landscape HUD",
-                    subtitle = "Move landscape controls closer to the screen sides while clearing camera cutouts and keeping center buttons centered.",
+                    subtitle = "Push landscape controls closer to screen sides while clearing camera cutouts",
                     checked = settings.edgeAlignedLandscapeHud,
                     accentColor = accentColor,
                     isHighlighted = highlightedSettingId == "player_edge_aligned_landscape_hud",
@@ -8330,8 +8335,12 @@ private data class RememberStateSectionGroup(
 @Composable
 private fun RememberStateSelectionDialog(
     config: RememberStateConfig,
+    rememberManualZoomAllVideos: Boolean,
+    rememberManualZoomPerVideo: Boolean,
     highlightedSettingId: String? = null,
     onUpdateConfig: ((RememberStateConfig) -> RememberStateConfig) -> Unit,
+    onSetRememberManualZoomAllVideos: (Boolean) -> Unit,
+    onSetRememberManualZoomPerVideo: (Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
     val sections = listOf(
@@ -8373,6 +8382,30 @@ private fun RememberStateSelectionDialog(
                             playbackSpeedAllVideos = if (enabled) false else cur.playbackSpeedAllVideos,
                             playbackSpeedPerFolder = if (enabled) false else cur.playbackSpeedPerFolder
                         )
+                    }
+                )
+            )
+        ),
+        RememberStateSectionGroup(
+            title = "MANUAL ZOOM",
+            helperNote = "Only one zoom mode can be active at a time",
+            rows = listOf(
+                RememberStateToggleRow(
+                    key = "manual_zoom_all_videos",
+                    label = "Manual Zoom (All Videos)",
+                    checked = rememberManualZoomAllVideos,
+                    onToggle = { cur, enabled ->
+                        onSetRememberManualZoomAllVideos(enabled)
+                        cur
+                    }
+                ),
+                RememberStateToggleRow(
+                    key = "manual_zoom_per_video",
+                    label = "Manual Zoom (Per Video)",
+                    checked = rememberManualZoomPerVideo,
+                    onToggle = { cur, enabled ->
+                        onSetRememberManualZoomPerVideo(enabled)
+                        cur
                     }
                 )
             )
@@ -8512,6 +8545,13 @@ private fun RememberStateSelectionDialog(
                     }
                     section.rows.forEach { row ->
                         val isRowHighlighted = highlightedSettingId == "remember_state_${row.key}"
+                        val applyToggle: (Boolean) -> Unit = { enabled ->
+                            when (row.key) {
+                                "manual_zoom_all_videos" -> onSetRememberManualZoomAllVideos(enabled)
+                                "manual_zoom_per_video" -> onSetRememberManualZoomPerVideo(enabled)
+                                else -> onUpdateConfig { current -> row.onToggle(current, enabled) }
+                            }
+                        }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -8524,9 +8564,7 @@ private fun RememberStateSelectionDialog(
                                     accentColor = onyxTheme.accentColor,
                                     shape = RoundedCornerShape(14.dp)
                                 )
-                                .clickable {
-                                    onUpdateConfig { current -> row.onToggle(current, !row.checked) }
-                                }
+                                .clickable { applyToggle(!row.checked) }
                                 .padding(horizontal = 14.dp, vertical = 8.dp)
                                 .testTag("setting_remember_state_${row.key}")
                         ) {
@@ -8542,9 +8580,7 @@ private fun RememberStateSelectionDialog(
                             )
                             OnyxSwitch(
                                 checked = row.checked,
-                                onCheckedChange = { enabled ->
-                                    onUpdateConfig { current -> row.onToggle(current, enabled) }
-                                }
+                                onCheckedChange = applyToggle
                             )
                         }
                     }
@@ -9778,7 +9814,8 @@ data class SettingsSearchItem(
     val category: SettingsCategory,
     val keywords: List<String> = emptyList(),
     val dialog: SettingsSearchDialog? = null,
-    val action: SettingsSearchAction = SettingsSearchAction.NAVIGATE
+    val action: SettingsSearchAction = SettingsSearchAction.NAVIGATE,
+    val isToggle: Boolean = false
 )
 
 data class SettingsSearchResultSelection(
@@ -9788,798 +9825,11 @@ data class SettingsSearchResultSelection(
     val token: Int
 )
 
-private val SETTINGS_SEARCH_SUGGESTIONS = listOf(
-    "PiP",
-    "Language",
-    "Backup",
-    "Gestures",
-    "Brightness",
-    "Subtitles",
-    "Theme",
-    "Volume",
-    "Remember State",
-    "Vault"
-)
-
-private val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
-    // ── UI & THEMES ──────────────────────────────────────────────────────────
-    SettingsSearchItem(
-        id = "ui_theme_mode",
-        title = "App Theme Mode (AMOLED / Dark / Light)",
-        subtitle = "Switch between true OLED AMOLED black, soft Dark, or clean Light mode",
-        breadcrumb = "Settings › UI & Themes",
-        category = SettingsCategory.UI_THEMES,
-        keywords = listOf("amoled", "oled", "dark", "light", "mode", "appearance", "theme", "night")
-    ),
-    SettingsSearchItem(
-        id = "ui_app_theme",
-        title = "App Theme (7 Styles)",
-        subtitle = "Pure Onyx, Dynamic Cinema, Glass, Wireframe, and curated visual styles",
-        breadcrumb = "Settings › UI & Themes",
-        category = SettingsCategory.UI_THEMES,
-        keywords = listOf("theme", "style", "pure onyx", "cinema", "wireframe", "midnight", "obsidian")
-    ),
-    SettingsSearchItem(
-        id = "ui_navigation_bar",
-        title = "Navigation Bar",
-        subtitle = "Customize, reorder, add, or remove floating bottom navigation bar tabs",
-        breadcrumb = "Settings › UI & Themes › Navigation Bar",
-        category = SettingsCategory.NAVIGATION_BAR,
-        keywords = listOf("nav", "navigation", "bottom bar", "tabs", "dock", "reorder", "home", "history", "vault")
-    ),
-    SettingsSearchItem(
-        id = "ui_visual_styling",
-        title = "Visual Styling",
-        subtitle = "Accent palette, glass surface blur, player controls & timeline slider themes",
-        breadcrumb = "Settings › UI & Themes › Visual Styling",
-        category = SettingsCategory.VISUAL_STYLING,
-        keywords = listOf("visual", "styling", "accent", "color", "glass", "blur", "slider", "controls")
-    ),
-    SettingsSearchItem(
-        id = "ui_app_font",
-        title = "App Font",
-        subtitle = "Choose from 7 built-in fonts or import a custom .ttf / .otf typeface",
-        breadcrumb = "Settings › UI & Themes › App Font",
-        category = SettingsCategory.APP_FONT,
-        keywords = listOf("font", "typography", "typeface", "onyx dune", "inter", "sora", "mono", "ttf", "otf", "custom font", "licenses")
-    ),
-    SettingsSearchItem(
-        id = "ui_performance_effects",
-        title = "Performance & Effects",
-        subtitle = "Full, Balanced, or Lite presets for backdrop blur, dock animations & folder depth effects",
-        breadcrumb = "Settings › UI & Themes › Performance & Effects",
-        category = SettingsCategory.PERFORMANCE_EFFECTS,
-        keywords = listOf("performance", "effects", "lite", "balanced", "full", "blur", "glass", "glow", "animations", "dock", "nav bar", "folder", "bleed", "speed", "battery")
-    ),
-    SettingsSearchItem(
-        id = "visual_accent_palette",
-        title = "Curated Accent Palette",
-        subtitle = "Choose primary highlight and active indicator accent color",
-        breadcrumb = "Settings › UI & Themes › Visual Styling",
-        category = SettingsCategory.VISUAL_STYLING,
-        keywords = listOf("accent", "color", "palette", "tint", "monochrome", "cyan", "amber", "emerald")
-    ),
-    SettingsSearchItem(
-        id = "visual_glass_style",
-        title = "Glass Surface Style",
-        subtitle = "Translucent frosted glass, liquid glass, matte obsidian, and backdrop blur styles",
-        breadcrumb = "Settings › UI & Themes › Visual Styling",
-        category = SettingsCategory.VISUAL_STYLING,
-        keywords = listOf("glass", "frosted", "liquid", "blur", "haze", "translucent", "surface", "hud")
-    ),
-    SettingsSearchItem(
-        id = "visual_border_glow",
-        title = "Glass Border Glow Intensity",
-        subtitle = "Adjust glass card border rim highlight and edge sheen strength",
-        breadcrumb = "Settings › UI & Themes › Visual Styling",
-        category = SettingsCategory.VISUAL_STYLING,
-        keywords = listOf("glow", "border", "sheen", "edge", "intensity", "glass")
-    ),
-    SettingsSearchItem(
-        id = "visual_player_controls",
-        title = "Player Controls Theme",
-        subtitle = "Customize playback overlay button and icon styling",
-        breadcrumb = "Settings › UI & Themes › Visual Styling",
-        category = SettingsCategory.VISUAL_STYLING,
-        keywords = listOf("player", "controls", "overlay", "buttons", "hud", "theme")
-    ),
-    SettingsSearchItem(
-        id = "visual_timeline_slider",
-        title = "Player Timeline Slider",
-        subtitle = "Choose seekbar track style, thickness, and thumb appearance",
-        breadcrumb = "Settings › UI & Themes › Visual Styling",
-        category = SettingsCategory.VISUAL_STYLING,
-        keywords = listOf("timeline", "slider", "seekbar", "progress", "scrubber", "thumb", "bar")
-    ),
-    SettingsSearchItem(
-        id = "ui_thumbnail_corner",
-        title = "Thumbnail Corner Radius",
-        subtitle = "Adjust sharpness or roundness of video and folder thumbnail cards",
-        breadcrumb = "Settings › UI & Themes",
-        category = SettingsCategory.UI_THEMES,
-        keywords = listOf("thumbnail", "corner", "radius", "rounded", "sharp", "cards")
-    ),
-    SettingsSearchItem(
-        id = "ui_list_density",
-        title = "List Row Density",
-        subtitle = "Switch between compact, balanced, and spacious library list rows",
-        breadcrumb = "Settings › UI & Themes",
-        category = SettingsCategory.UI_THEMES,
-        keywords = listOf("density", "compact", "comfortable", "list", "rows", "spacing")
-    ),
-
-    // ── LIST & SCANNER ───────────────────────────────────────────────────────
-    SettingsSearchItem(
-        id = "list_last_media",
-        title = "Last media in each folder",
-        subtitle = "Distinguish last played media in each folder with a highlight badge",
-        breadcrumb = "Settings › List & Scanner",
-        category = SettingsCategory.LIST,
-        keywords = listOf("last", "played", "folder", "badge", "highlight", "recent")
-    ),
-    SettingsSearchItem(
-        id = "list_scroll_last",
-        title = "Scroll down to last media",
-        subtitle = "Automatically scroll to the last played video when opening a list",
-        breadcrumb = "Settings › List & Scanner",
-        category = SettingsCategory.LIST,
-        keywords = listOf("scroll", "last", "played", "auto scroll", "folder", "position")
-    ),
-    SettingsSearchItem(
-        id = "list_select_thumbnail",
-        title = "Select thumbnail",
-        subtitle = "Tap video thumbnail to select item for Multi-Select Batch Mode",
-        breadcrumb = "Settings › List & Scanner",
-        category = SettingsCategory.LIST,
-        keywords = listOf("select", "thumbnail", "multi select", "batch", "check")
-    ),
-    SettingsSearchItem(
-        id = "list_floating_resume",
-        title = "Floating Resume Button",
-        subtitle = "Show a floating button to resume your last played video",
-        breadcrumb = "Settings › List & Scanner",
-        category = SettingsCategory.LIST,
-        keywords = listOf("floating", "resume", "mini bar", "fab", "play button", "continue", "last played")
-    ),
-    SettingsSearchItem(
-        id = "list_subtitle_tag",
-        title = "Subtitle Tag",
-        subtitle = "Show SRT, ASS, or SUB badge on video thumbnails",
-        breadcrumb = "Settings › List & Scanner",
-        category = SettingsCategory.LIST,
-        keywords = listOf("subtitle", "tag", "badge", "srt", "ass", "vtt", "pgs", "sub", "thumbnail")
-    ),
-    SettingsSearchItem(
-        id = "list_new_period",
-        title = "Period Tagged as 'NEW'",
-        subtitle = "Choose how long newly added videos display the NEW badge",
-        breadcrumb = "Settings › List & Scanner",
-        category = SettingsCategory.LIST,
-        keywords = listOf("new", "tag", "badge", "days", "recent", "period")
-    ),
-    SettingsSearchItem(
-        id = "list_scan_folders",
-        title = "Folders",
-        subtitle = "Hide or whitelist specific device video folders from library scans",
-        breadcrumb = "Settings › List & Scanner",
-        category = SettingsCategory.LIST,
-        keywords = listOf("scan", "folders", "hide", "whitelist", "exclude", "directory", "scanner"),
-        dialog = SettingsSearchDialog.FOLDER_WHITELIST
-    ),
-    SettingsSearchItem(
-        id = "list_scan_extensions",
-        title = "File Extensions",
-        subtitle = "Select which video file extensions (.mkv, .mp4, .avi, etc.) are scanned",
-        breadcrumb = "Settings › List & Scanner",
-        category = SettingsCategory.LIST,
-        keywords = listOf("scan", "extensions", "mkv", "mp4", "avi", "mov", "webm", "format", "files"),
-        dialog = SettingsSearchDialog.FILE_EXTENSIONS
-    ),
-    SettingsSearchItem(
-        id = "list_show_hidden_folders",
-        title = "Show hidden folders",
-        subtitle = "Include folders starting with a dot (.) in library scans",
-        breadcrumb = "Settings › List & Scanner",
-        category = SettingsCategory.LIST,
-        keywords = listOf("hidden", "dot", "folders", "invisible", "scan", "visibility", "nomedia", "secret")
-    ),
-
-    // ── PLAYER & GESTURES ────────────────────────────────────────────────────
-    SettingsSearchItem(
-        id = "player_orientation",
-        title = "Default Screen Orientation",
-        subtitle = "Auto-rotate, Match Video aspect, Landscape, or Portrait default",
-        breadcrumb = "Settings › Player & Gestures",
-        category = SettingsCategory.PLAYER,
-        keywords = listOf("orientation", "rotation", "rotate", "landscape", "portrait", "sensor", "screen")
-    ),
-    SettingsSearchItem(
-        id = "player_cutout",
-        title = "Full Screen / Cutout Mode",
-        subtitle = "Control notch and punch-hole camera cutout rendering in full screen",
-        breadcrumb = "Settings › Player & Gestures",
-        category = SettingsCategory.PLAYER,
-        keywords = listOf("cutout", "notch", "punch hole", "full screen", "edge", "bezel")
-    ),
-    SettingsSearchItem(
-        id = "player_hide_status_bar",
-        title = "Hide Status Bar",
-        subtitle = "Keep time and battery hidden when controls open",
-        breadcrumb = "Settings › Player & Gestures",
-        category = SettingsCategory.PLAYER,
-        keywords = listOf("status bar", "hide", "clock", "time", "battery", "controls", "fullscreen", "immersive")
-    ),
-    SettingsSearchItem(
-        id = "player_lock_button",
-        title = "Show Screen Lock Button",
-        subtitle = "Display padlock icon on bottom-left of player HUD to lock touches",
-        breadcrumb = "Settings › Player & Gestures",
-        category = SettingsCategory.PLAYER,
-        keywords = listOf("lock", "screen lock", "padlock", "kids", "touch lock", "hud")
-    ),
-    SettingsSearchItem(
-        id = "player_remember_brightness",
-        title = "Remember Brightness Across Sessions",
-        subtitle = "Persist custom player brightness level across app launches",
-        breadcrumb = "Settings › Player & Gestures",
-        category = SettingsCategory.PLAYER,
-        keywords = listOf("brightness", "remember", "persist", "screen", "dim", "luminance")
-    ),
-    SettingsSearchItem(
-        id = "player_double_tap_back",
-        title = "Double-tap the back button",
-        subtitle = "Require double-tapping Back to close the video player screen",
-        breadcrumb = "Settings › Player & Gestures",
-        category = SettingsCategory.PLAYER,
-        keywords = listOf("double tap", "back", "exit", "close", "accidental", "confirm")
-    ),
-    SettingsSearchItem(
-        id = "player_show_chapters",
-        title = "Show Chapters on Player",
-        subtitle = "Display chapter tick marks on timeline slider and chapter switcher pill",
-        breadcrumb = "Settings › Player & Gestures",
-        category = SettingsCategory.PLAYER,
-        keywords = listOf("chapter", "chapters", "markers", "mkv", "timeline", "ticks")
-    ),
-    SettingsSearchItem(
-        id = "player_gesture_bar_size",
-        title = "Volume & Brightness Bar Size",
-        subtitle = "Resize expanded vertical volume and brightness bars (Default, Medium, Large)",
-        breadcrumb = "Settings › Player & Gestures",
-        category = SettingsCategory.PLAYER,
-        keywords = listOf("volume", "brightness", "bar", "size", "slider", "meter", "default", "medium", "large", "expanded")
-    ),
-    SettingsSearchItem(
-        id = "player_gesture_sensitivity",
-        title = "Gesture Sensitivity",
-        subtitle = "Tune horizontal seek, volume, brightness, double-tap skip, long-press & zoom",
-        breadcrumb = "Settings › Player & Gestures › Gesture Sensitivity",
-        category = SettingsCategory.GESTURE_SENSITIVITY,
-        keywords = listOf(
-            "gesture", "sensitivity", "swipe", "seek", "volume", "brightness",
-            "double tap", "skip", "10s", "long press", "2x", "speed", "pinch", "zoom", "edge", "dead zone"
-        )
-    ),
-    SettingsSearchItem(
-        id = "gesture_brightness_sensitivity",
-        title = "Brightness Swipe Sensitivity",
-        subtitle = "Adjust left-side vertical swipe responsiveness for screen brightness",
-        breadcrumb = "Settings › Player & Gestures › Gesture Sensitivity",
-        category = SettingsCategory.GESTURE_SENSITIVITY,
-        keywords = listOf("brightness", "swipe", "sensitivity", "gesture", "left")
-    ),
-    SettingsSearchItem(
-        id = "gesture_volume_sensitivity",
-        title = "Volume Swipe Sensitivity",
-        subtitle = "Adjust right-side vertical swipe responsiveness for player volume",
-        breadcrumb = "Settings › Player & Gestures › Gesture Sensitivity",
-        category = SettingsCategory.GESTURE_SENSITIVITY,
-        keywords = listOf("volume", "swipe", "sensitivity", "gesture", "right")
-    ),
-    SettingsSearchItem(
-        id = "gesture_double_tap_skip",
-        title = "Double-Tap Skip Interval & Long-Press Speed",
-        subtitle = "Configure double-tap seek seconds and hold-to-speed multiplier",
-        breadcrumb = "Settings › Player & Gestures › Gesture Sensitivity",
-        category = SettingsCategory.GESTURE_SENSITIVITY,
-        keywords = listOf("double tap", "skip", "seek", "seconds", "long press", "hold", "speed", "2x")
-    ),
-    SettingsSearchItem(
-        id = "player_gestures_hub",
-        title = "Controls & Gestures Hub",
-        subtitle = "Swipe zones, indicator layout, double-tap & long-press actions",
-        breadcrumb = "Settings › Player & Gestures",
-        category = SettingsCategory.PLAYER,
-        keywords = listOf(
-            "controls", "gestures", "hub", "swipe", "zones", "indicator", "layout",
-            "double tap", "long press", "brightness", "volume", "seek"
-        ),
-        dialog = SettingsSearchDialog.CONTROLS_GESTURES_HUB
-    ),
-    SettingsSearchItem(
-        id = "player_list_swipe_gestures",
-        title = "List Swipe Gestures",
-        subtitle = "Snap-back swipe actions for Video Lists, History, Vault & Home Folders",
-        breadcrumb = "Settings › Player & Gestures",
-        category = SettingsCategory.PLAYER,
-        keywords = listOf(
-            "swipe", "gestures", "list", "vault", "delete", "share", "rename",
-            "hide", "row", "history", "home", "folders", "snap", "info"
-        ),
-        dialog = SettingsSearchDialog.LIST_SWIPE_GESTURES
-    ),
-    SettingsSearchItem(
-        id = "player_hidden_folders",
-        title = "Hidden Folders",
-        subtitle = "Review and unhide folders hidden from the Home screen",
-        breadcrumb = "Settings › Player & Gestures",
-        category = SettingsCategory.PLAYER,
-        keywords = listOf("hidden", "folders", "unhide", "restore", "swipe", "hide"),
-        dialog = SettingsSearchDialog.LIST_SWIPE_GESTURES
-    ),
-    SettingsSearchItem(
-        id = "player_background_pip",
-        title = "Background & PiP",
-        subtitle = "Configure auto-switch on app exit, System PiP, Custom Popup & smooth fade",
-        breadcrumb = "Settings › Background & PiP",
-        category = SettingsCategory.BACKGROUND_PIP,
-        keywords = listOf("background", "pip", "picture in picture", "popup", "floating", "mini", "window")
-    ),
-    SettingsSearchItem(
-        id = "player_resume_mode",
-        title = "Resume Mode",
-        subtitle = "Always resume from last position, ask first, or start from beginning",
-        breadcrumb = "Settings › Player & Gestures",
-        category = SettingsCategory.PLAYER,
-        keywords = listOf("resume", "continue", "position", "restart", "start over", "playback")
-    ),
-    SettingsSearchItem(
-        id = "player_aspect_ratios",
-        title = "Aspect Ratios",
-        subtitle = "Choose which aspect ratios (Fit, Fill, Zoom, 16:9, 21:9) cycle in the player",
-        breadcrumb = "Settings › Player & Gestures",
-        category = SettingsCategory.PLAYER,
-        keywords = listOf("aspect", "ratio", "fit", "stretch", "fill", "crop", "zoom", "16:9", "21:9", "4:3"),
-        dialog = SettingsSearchDialog.ASPECT_RATIOS
-    ),
-    SettingsSearchItem(
-        id = "player_remember_state",
-        title = "Remember State",
-        subtitle = "Choose which player states (speed, loop, EQ, brightness, audio) persist",
-        breadcrumb = "Settings › Player & Gestures",
-        category = SettingsCategory.PLAYER,
-        keywords = listOf(
-            "remember",
-            "state",
-            "persist",
-            "save",
-            "speed",
-            "per-folder playback speed",
-            "folder speed",
-            "per folder",
-            "loop",
-            "equalizer",
-            "night mode"
-        ),
-        dialog = SettingsSearchDialog.REMEMBER_STATE
-    ),
-    SettingsSearchItem(
-        id = "remember_state_loop_mode",
-        title = "Remember State: Loop Mode",
-        subtitle = "Persist repeat / loop playback mode across sessions",
-        breadcrumb = "Settings › Player & Gestures › Remember State",
-        category = SettingsCategory.PLAYER,
-        keywords = listOf("remember", "loop", "repeat", "state"),
-        dialog = SettingsSearchDialog.REMEMBER_STATE
-    ),
-    SettingsSearchItem(
-        id = "remember_state_playback_speed_per_video",
-        title = "Remember State: Playback Speed",
-        subtitle = "Persist playback speed across all videos, per folder, or per video",
-        breadcrumb = "Settings › Player & Gestures › Remember State",
-        category = SettingsCategory.PLAYER,
-        keywords = listOf(
-            "remember",
-            "speed",
-            "playback speed",
-            "rate",
-            "per video",
-            "per folder",
-            "per-folder",
-            "per-folder playback speed",
-            "folder speed",
-            "all videos"
-        ),
-        dialog = SettingsSearchDialog.REMEMBER_STATE
-    ),
-    SettingsSearchItem(
-        id = "remember_state_equalizer",
-        title = "Remember State: Equalizer & Night Mode",
-        subtitle = "Persist equalizer preset and night mode audio processing",
-        breadcrumb = "Settings › Player & Gestures › Remember State",
-        category = SettingsCategory.PLAYER,
-        keywords = listOf("remember", "equalizer", "eq", "night mode", "audio"),
-        dialog = SettingsSearchDialog.REMEMBER_STATE
-    ),
-    SettingsSearchItem(
-        id = "remember_state_screen_brightness",
-        title = "Remember State: Screen Brightness",
-        subtitle = "Persist custom screen brightness state across restarts",
-        breadcrumb = "Settings › Player & Gestures › Remember State",
-        category = SettingsCategory.PLAYER,
-        keywords = listOf("remember", "brightness", "screen", "state"),
-        dialog = SettingsSearchDialog.REMEMBER_STATE
-    ),
-    SettingsSearchItem(
-        id = "remember_state_audio_track",
-        title = "Remember State: Audio Track",
-        subtitle = "Remember manually selected audio track per video",
-        breadcrumb = "Settings › Player & Gestures › Remember State",
-        category = SettingsCategory.PLAYER,
-        keywords = listOf("remember", "audio", "track", "language", "stream"),
-        dialog = SettingsSearchDialog.REMEMBER_STATE
-    ),
-
-    // ── BACKGROUND & PiP ─────────────────────────────────────────────────────
-    SettingsSearchItem(
-        id = "pip_auto_switch",
-        title = "Auto-Switch Behavior (On App Exit)",
-        subtitle = "Choose whether pressing Home enters PiP, Background Audio, or pauses",
-        breadcrumb = "Settings › Background & PiP",
-        category = SettingsCategory.BACKGROUND_PIP,
-        keywords = listOf("pip", "background", "auto switch", "home", "exit", "minimize", "audio only")
-    ),
-    SettingsSearchItem(
-        id = "pip_engine",
-        title = "Picture-in-Picture Engine",
-        subtitle = "Switch between Android System PiP and Onyx Custom Resizable Popup",
-        breadcrumb = "Settings › Background & PiP",
-        category = SettingsCategory.BACKGROUND_PIP,
-        keywords = listOf("pip", "engine", "system pip", "custom", "resizable", "popup", "floating", "overlay")
-    ),
-    SettingsSearchItem(
-        id = "pip_overlay_permission",
-        title = "Display Over Other Apps Permission",
-        subtitle = "Grant overlay permission required for the Custom Resizable Popup window",
-        breadcrumb = "Settings › Background & PiP",
-        category = SettingsCategory.BACKGROUND_PIP,
-        keywords = listOf("overlay", "permission", "display over", "popup", "floating", "pip")
-    ),
-    SettingsSearchItem(
-        id = "pip_smooth_switch",
-        title = "Smooth Switch Audio Fade",
-        subtitle = "Fade volume smoothly when switching playback modes",
-        breadcrumb = "Settings › Background & PiP",
-        category = SettingsCategory.BACKGROUND_PIP,
-        keywords = listOf("smooth", "fade", "audio", "switch", "pip", "transition")
-    ),
-    SettingsSearchItem(
-        id = "pip_pause_dismiss",
-        title = "Pause When PiP Dismissed",
-        subtitle = "Pause playback when closing floating PiP or keep playing in Background Audio",
-        breadcrumb = "Settings › Background & PiP",
-        category = SettingsCategory.BACKGROUND_PIP,
-        keywords = listOf("pause", "dismiss", "close", "pip", "background")
-    ),
-    SettingsSearchItem(
-        id = "pip_remember_bounds",
-        title = "Remember Popup Size & Position",
-        subtitle = "Restore Custom Resizable Popup window's last dragged position and size",
-        breadcrumb = "Settings › Background & PiP",
-        category = SettingsCategory.BACKGROUND_PIP,
-        keywords = listOf("remember", "popup", "size", "position", "bounds", "pip", "window")
-    ),
-    SettingsSearchItem(
-        id = "pip_reset_bounds",
-        title = "Reset Custom Popup Size & Position",
-        subtitle = "Restore default floating overlay dimensions and anchor",
-        breadcrumb = "Settings › Background & PiP",
-        category = SettingsCategory.BACKGROUND_PIP,
-        keywords = listOf("reset", "popup", "size", "position", "pip", "floating")
-    ),
-    SettingsSearchItem(
-        id = "pip_privacy_vault",
-        title = "Vault PiP Privacy Protection",
-        subtitle = "Private Vault videos always pause on exit and never enter PiP or Background",
-        breadcrumb = "Settings › Background & PiP",
-        category = SettingsCategory.BACKGROUND_PIP,
-        keywords = listOf("privacy", "vault", "pip", "shield", "protected")
-    ),
-
-    // ── AUDIO & VOLUME BOOST ─────────────────────────────────────────────────
-    SettingsSearchItem(
-        id = "audio_preferred_language",
-        title = "Preferred Audio Language",
-        subtitle = "Auto-select matching audio tracks (English, Japanese, Hindi, Spanish, etc.)",
-        breadcrumb = "Settings › Audio & Volume Boost",
-        category = SettingsCategory.AUDIO,
-        keywords = listOf(
-            "audio", "language", "preferred", "default", "track", "japanese", "anime",
-            "english", "hindi", "spanish", "korean", "dub", "original"
-        ),
-        dialog = SettingsSearchDialog.PREFERRED_AUDIO_LANG
-    ),
-    SettingsSearchItem(
-        id = "audio_volume_boost",
-        title = "Default Volume Boost Limit (200% Boost)",
-        subtitle = "Enable louder software audio amplification up to 200%",
-        breadcrumb = "Settings › Audio & Volume Boost",
-        category = SettingsCategory.AUDIO,
-        keywords = listOf("volume", "boost", "200%", "loud", "loudness", "gain", "audio", "amplify")
-    ),
-    SettingsSearchItem(
-        id = "audio_output_channels",
-        title = "Audio Output Channels",
-        subtitle = "Choose Stereo downmix, Mono, or Original channel layout",
-        breadcrumb = "Settings › Audio & Volume Boost",
-        category = SettingsCategory.AUDIO,
-        keywords = listOf("channels", "stereo", "mono", "surround", "5.1", "dolby", "ac3", "dts", "output", "audio")
-    ),
-    SettingsSearchItem(
-        id = "audio_focus_loss",
-        title = "Pause on Audio Focus Loss",
-        subtitle = "Automatically pause playback when another app or phone call plays audio",
-        breadcrumb = "Settings › Audio & Volume Boost",
-        category = SettingsCategory.AUDIO,
-        keywords = listOf("focus", "pause", "call", "interruption", "audio")
-    ),
-    SettingsSearchItem(
-        id = "audio_headphone_disconnect",
-        title = "Auto-Pause When Headphones Disconnected",
-        subtitle = "Immediately pause playback if wired or Bluetooth headphones disconnect",
-        breadcrumb = "Settings › Audio & Volume Boost",
-        category = SettingsCategory.AUDIO,
-        keywords = listOf("headphones", "bluetooth", "earbuds", "disconnect", "unplug", "pause", "audio")
-    ),
-
-    // ── SUBTITLES ────────────────────────────────────────────────────────────
-    SettingsSearchItem(
-        id = "sub_style_presets",
-        title = "Subtitle Styles",
-        subtitle = "Choose from 7 subtitle caption styles",
-        breadcrumb = "Settings › Subtitles",
-        category = SettingsCategory.SUBTITLE,
-        keywords = listOf("subtitle", "subtitles", "captions", "style", "preset", "theme")
-    ),
-    SettingsSearchItem(
-        id = "sub_font_size",
-        title = "Default Subtitle Font Size",
-        subtitle = "Adjust default caption text scale and typography",
-        breadcrumb = "Settings › Subtitles",
-        category = SettingsCategory.SUBTITLE,
-        keywords = listOf("subtitle", "font", "size", "scale", "text", "bigger", "smaller", "typography")
-    ),
-    SettingsSearchItem(
-        id = "sub_text_color",
-        title = "Default Subtitle Text Color",
-        subtitle = "Pick Pure White, Cinema Yellow, Cyan, or Soft Green caption text",
-        breadcrumb = "Settings › Subtitles",
-        category = SettingsCategory.SUBTITLE,
-        keywords = listOf("subtitle", "color", "yellow", "white", "cyan", "green", "swatch")
-    ),
-    SettingsSearchItem(
-        id = "sub_bg_opacity",
-        title = "Subtitle Background Box Opacity",
-        subtitle = "Control caption backdrop opacity behind subtitle text",
-        breadcrumb = "Settings › Subtitles",
-        category = SettingsCategory.SUBTITLE,
-        keywords = listOf("subtitle", "background", "box", "opacity", "transparent", "shadow")
-    ),
-    SettingsSearchItem(
-        id = "sub_bottom_margin",
-        title = "Subtitle Bottom Margin Elevation",
-        subtitle = "Raise or lower subtitle vertical position from the bottom edge",
-        breadcrumb = "Settings › Subtitles",
-        category = SettingsCategory.SUBTITLE,
-        keywords = listOf("subtitle", "margin", "position", "height", "elevation", "bottom")
-    ),
-    SettingsSearchItem(
-        id = "sub_preferred_language",
-        title = "Preferred Subtitle Language",
-        subtitle = "Choose default subtitle language or keep subtitles disabled by default",
-        breadcrumb = "Settings › Subtitles",
-        category = SettingsCategory.SUBTITLE,
-        keywords = listOf(
-            "subtitle", "language", "preferred", "default", "english", "japanese",
-            "hindi", "spanish", "off", "disabled", "captions"
-        ),
-        dialog = SettingsSearchDialog.PREFERRED_SUBTITLE_LANG
-    ),
-    SettingsSearchItem(
-        id = "sub_font_family",
-        title = "Subtitle Font",
-        subtitle = "Choose from 7 built-in fonts or saved custom .ttf / .otf fonts for SRT/VTT",
-        breadcrumb = "Settings › Subtitles › Subtitle Font",
-        category = SettingsCategory.SUBTITLE_FONT,
-        keywords = listOf("subtitle", "font", "typeface", "default", "device font", "inter", "onyx dune", "sora", "mono", "ttf", "otf", "custom", "srt", "vtt")
-    ),
-    SettingsSearchItem(
-        id = "sub_native_ass",
-        title = "Native ASS/SSA Styling",
-        subtitle = "Render anime signs, positioning & embedded fonts via libass",
-        breadcrumb = "Settings › Subtitles",
-        category = SettingsCategory.SUBTITLE,
-        keywords = listOf("ass", "ssa", "libass", "anime", "signs", "fonts", "native", "styling", "subtitle")
-    ),
-    SettingsSearchItem(
-        id = "sub_autoload_srt",
-        title = "Auto-Load matching .srt file in same folder",
-        subtitle = "Automatically detect and attach matching local subtitle files on launch",
-        breadcrumb = "Settings › Subtitles",
-        category = SettingsCategory.SUBTITLE,
-        keywords = listOf("srt", "ass", "vtt", "autoload", "auto load", "external", "folder", "subtitle")
-    ),
-    SettingsSearchItem(
-        id = "sub_opensubtitles",
-        title = "Online Subtitles (OpenSubtitles)",
-        subtitle = "Sign in to OpenSubtitles, manage credentials, and configure online downloads",
-        breadcrumb = "Settings › Subtitles",
-        category = SettingsCategory.SUBTITLE,
-        keywords = listOf("opensubtitles", "online", "download", "search", "login", "account", "api", "subtitle")
-    ),
-
-    // ── GENERAL & TOOLS ──────────────────────────────────────────────────────
-    SettingsSearchItem(
-        id = "gen_startup_animation",
-        title = "Startup Animation",
-        subtitle = "Play intro animation on app launch or turn off for instant startup",
-        breadcrumb = "Settings › General & Tools",
-        category = SettingsCategory.GENERAL,
-        keywords = listOf("startup", "launch", "splash", "intro", "animation", "instant", "fast")
-    ),
-    SettingsSearchItem(
-        id = "gen_network_stream",
-        title = "Network Stream (HTTP / HLS / DASH / RTSP)",
-        subtitle = "Open direct video URLs and manage recent network streams",
-        breadcrumb = "Settings › General & Tools",
-        category = SettingsCategory.GENERAL,
-        keywords = listOf("network", "stream", "url", "http", "hls", "m3u8", "dash", "rtsp", "link")
-    ),
-    SettingsSearchItem(
-        id = "gen_external_picker",
-        title = "External File Picker (SAF / USB OTG)",
-        subtitle = "Open unindexed local video files from any device folder or USB drive",
-        breadcrumb = "Settings › General & Tools",
-        category = SettingsCategory.GENERAL,
-        keywords = listOf("external", "file", "picker", "saf", "usb", "otg", "open", "browse")
-    ),
-    SettingsSearchItem(
-        id = "gen_telemetry_hud",
-        title = "Live Decoder & Frame Rate Debug Overlay",
-        subtitle = "Show live FPS, dropped frames, active decoder, bitrate & buffer in top-left of player",
-        breadcrumb = "Settings › General & Tools",
-        category = SettingsCategory.GENERAL,
-        keywords = listOf("fps", "debug", "diagnostics", "telemetry", "stats", "decoder", "mediacodec", "dropped", "overlay")
-    ),
-    SettingsSearchItem(
-        id = "gen_export_backup",
-        title = "Export Backup (JSON)",
-        subtitle = "Save all Onyx settings and watch history to a portable JSON backup file",
-        breadcrumb = "Settings › General & Tools",
-        category = SettingsCategory.GENERAL,
-        keywords = listOf("export", "backup", "json", "save", "settings", "history", "migrate")
-    ),
-    SettingsSearchItem(
-        id = "gen_import_backup",
-        title = "Import Backup (JSON)",
-        subtitle = "Restore Onyx settings and optionally watch history from a JSON backup",
-        breadcrumb = "Settings › General & Tools",
-        category = SettingsCategory.GENERAL,
-        keywords = listOf("import", "restore", "backup", "json", "settings", "history")
-    ),
-    SettingsSearchItem(
-        id = "gen_clear_history",
-        title = "Clear Watch History & Playback Positions",
-        subtitle = "Wipe saved resume timestamps, watch counts, and recent history",
-        breadcrumb = "Settings › General & Tools",
-        category = SettingsCategory.GENERAL,
-        keywords = listOf("clear", "wipe", "delete", "history", "watch history", "positions", "timestamps")
-    ),
-    SettingsSearchItem(
-        id = "gen_factory_reset",
-        title = "Reset All Settings to Factory Defaults",
-        subtitle = "Restore all library, player, audio & subtitle settings to defaults",
-        breadcrumb = "Settings › General & Tools",
-        category = SettingsCategory.GENERAL,
-        keywords = listOf("reset", "factory", "defaults", "restore", "wipe", "settings")
-    ),
-
-    // ── ABOUT & PRIVACY ──────────────────────────────────────────────────────
-    SettingsSearchItem(
-        id = "about_version",
-        title = "Onyx Version & Device Info",
-        subtitle = "View Onyx app version, build number, and Android OS details",
-        breadcrumb = "Settings › About",
-        category = SettingsCategory.ABOUT,
-        keywords = listOf("about", "version", "build", "android", "info", "onyx")
-    ),
-    SettingsSearchItem(
-        id = "about_updates",
-        title = "Check for Updates & Notices",
-        subtitle = "Manually check for Onyx updates or toggle 12-hour auto-check",
-        breadcrumb = "Settings › About",
-        category = SettingsCategory.ABOUT,
-        keywords = listOf("update", "updates", "upgrade", "release", "changelog", "notice", "announcement", "check")
-    ),
-    SettingsSearchItem(
-        id = "about_engine",
-        title = "Engine & Architecture",
-        subtitle = "AndroidX Media3, NextLib FFmpeg audio pipeline, and subtitle capabilities",
-        breadcrumb = "Settings › About",
-        category = SettingsCategory.ABOUT,
-        keywords = listOf("engine", "media3", "exoplayer", "ffmpeg", "nextlib", "hardware", "decoder", "architecture")
-    ),
-    SettingsSearchItem(
-        id = "about_licenses",
-        title = "Open-Source Licenses & Credits",
-        subtitle = "GNU GPL v3.0 license and credits for Media3, NextLib, FFmpeg, Compose & Haze",
-        breadcrumb = "Settings › About",
-        category = SettingsCategory.ABOUT,
-        keywords = listOf("license", "licenses", "open source", "credits", "gpl", "gplv3", "gnu", "apache", "lgpl")
-    ),
-    SettingsSearchItem(
-        id = "about_diagnostics",
-        title = "Diagnostics & Crash Log",
-        subtitle = "Inspect, copy, or clear local Onyx crash logs for troubleshooting",
-        breadcrumb = "Settings › About",
-        category = SettingsCategory.ABOUT,
-        keywords = listOf("crash", "log", "diagnostics", "bug", "error", "report", "troubleshoot")
-    ),
-    SettingsSearchItem(
-        id = "vault_private",
-        title = "Private Vault (PIN & Hidden Videos)",
-        subtitle = "Open the PIN-protected Private Vault to lock, unlock, or manage hidden videos",
-        breadcrumb = "Library › Private Vault",
-        category = SettingsCategory.ROOT,
-        keywords = listOf("vault", "private", "pin", "lock", "hide", "hidden", "secret", "password", "recovery"),
-        action = SettingsSearchAction.OPEN_VAULT
-    )
-)
-
-private fun scoreSettingsSearchMatch(item: SettingsSearchItem, rawQuery: String): Int {
-    val q = rawQuery.trim().lowercase(Locale.ROOT)
-    if (q.isEmpty()) return 0
-
-    val titleLower = item.title.lowercase(Locale.ROOT)
-    val subtitleLower = item.subtitle.lowercase(Locale.ROOT)
-    val breadcrumbLower = item.breadcrumb.lowercase(Locale.ROOT)
-    val keywordsLower = item.keywords.map { it.lowercase(Locale.ROOT) }
-
-    var score = 0
-    when {
-        titleLower == q -> score = 120
-        titleLower.startsWith(q) -> score = 100
-        titleLower.contains(q) -> score = 80
-        keywordsLower.any { it == q } -> score = 70
-        keywordsLower.any { it.startsWith(q) } -> score = 60
-        keywordsLower.any { it.contains(q) } -> score = 50
-        breadcrumbLower.contains(q) -> score = 45
-        subtitleLower.contains(q) -> score = 40
-    }
-
-    if (score > 0) return score
-
-    val tokens = q.split(Regex("\\s+")).filter { it.isNotBlank() }
-    if (tokens.size > 1) {
-        val haystack = buildString {
-            append(titleLower).append(' ')
-            append(subtitleLower).append(' ')
-            append(breadcrumbLower).append(' ')
-            keywordsLower.forEach { append(it).append(' ') }
-        }
-        if (tokens.all { token -> haystack.contains(token) }) {
-            val titleHits = tokens.count { titleLower.contains(it) }
-            return 25 + titleHits * 8
-        }
-    }
-
-    return 0
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun OnyxSettingsSearchOverlay(
     isVisible: Boolean,
+    viewModel: NocturneViewModel,
     onDismiss: () -> Unit,
     onSelectItem: (SettingsSearchItem) -> Unit
 ) {
@@ -10590,6 +9840,12 @@ fun OnyxSettingsSearchOverlay(
     ) {
         val context = LocalContext.current
         val prefs = remember(context) { NocturnePrefs(context.applicationContext) }
+        val globalSettings by viewModel.globalSettings.collectAsState()
+        val gestureConfig by viewModel.gestureConfig.collectAsState()
+        val subtitleCustomization by viewModel.subtitleCustomization.collectAsState()
+        val volumeBoostEnabled by viewModel.playerEngine.isVolumeBoostEnabled.collectAsState()
+        val showHiddenFolders by viewModel.showHiddenFolders.collectAsState()
+        val autoCheckUpdates by viewModel.autoCheckUpdates.collectAsState()
         val onyxTheme = LocalOnyxThemeState.current
         val accentColor = onyxTheme.accentColor
         val isLight = onyxTheme.isLightTheme
@@ -10607,20 +9863,7 @@ fun OnyxSettingsSearchOverlay(
         }
 
         val results = remember(query) {
-            if (query.isBlank()) {
-                emptyList()
-            } else {
-                SETTINGS_SEARCH_REGISTRY
-                    .mapNotNull { item ->
-                        val score = scoreSettingsSearchMatch(item, query)
-                        if (score > 0) item to score else null
-                    }
-                    .sortedWith(
-                        compareByDescending<Pair<SettingsSearchItem, Int>> { it.second }
-                            .thenBy { it.first.title.length }
-                    )
-                    .map { it.first }
-            }
+            searchSettingsRegistry(query)
         }
 
         LaunchedEffect(isVisible) {
@@ -11013,6 +10256,20 @@ fun OnyxSettingsSearchOverlay(
                             key = { it.second },
                             contentType = { "settings_search_result_row" }
                         ) { (item, _) ->
+                            val toggleBinding = if (item.isToggle) {
+                                resolveSettingsSearchToggleBinding(
+                                    itemId = item.id,
+                                    viewModel = viewModel,
+                                    globalSettings = globalSettings,
+                                    gestureConfig = gestureConfig,
+                                    subtitleCustomization = subtitleCustomization,
+                                    volumeBoostEnabled = volumeBoostEnabled,
+                                    showHiddenFolders = showHiddenFolders,
+                                    autoCheckUpdates = autoCheckUpdates
+                                )
+                            } else {
+                                null
+                            }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -11024,7 +10281,10 @@ fun OnyxSettingsSearchOverlay(
                                         useLiveBackdropBlur = false
                                     )
                                     .clickable {
-                                        if (!hasDismissedOrSelected) {
+                                        if (toggleBinding != null) {
+                                            recordRecentSearch(query)
+                                            toggleBinding.onToggle(!toggleBinding.checked)
+                                        } else if (!hasDismissedOrSelected) {
                                             hasDismissedOrSelected = true
                                             recordRecentSearch(query)
                                             keyboardController?.hide()
@@ -11066,12 +10326,23 @@ fun OnyxSettingsSearchOverlay(
                                     )
                                 }
                                 Spacer(modifier = Modifier.width(10.dp))
-                                Icon(
-                                    imageVector = Icons.Default.ChevronRight,
-                                    contentDescription = null,
-                                    tint = TextMuted,
-                                    modifier = Modifier.size(20.dp)
-                                )
+                                if (toggleBinding != null) {
+                                    OnyxSwitch(
+                                        checked = toggleBinding.checked,
+                                        onCheckedChange = { enabled ->
+                                            recordRecentSearch(query)
+                                            toggleBinding.onToggle(enabled)
+                                        },
+                                        modifier = Modifier.testTag("settings_search_toggle_${item.id}")
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Default.ChevronRight,
+                                        contentDescription = null,
+                                        tint = TextMuted,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
                             }
                         }
                     }

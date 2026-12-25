@@ -300,6 +300,18 @@ object NocturneBackupManager {
         if ("edge_aligned_landscape_hud" !in backup.settingsEntries) {
             editor.remove("edge_aligned_landscape_hud")
         }
+        if (NocturnePrefs.KEY_REM_MANUAL_ZOOM_ALL_VIDEOS !in backup.settingsEntries) {
+            editor.remove(NocturnePrefs.KEY_REM_MANUAL_ZOOM_ALL_VIDEOS)
+        }
+        if (NocturnePrefs.KEY_REM_MANUAL_ZOOM_PER_VIDEO !in backup.settingsEntries) {
+            editor.remove(NocturnePrefs.KEY_REM_MANUAL_ZOOM_PER_VIDEO)
+        }
+        if (NocturnePrefs.KEY_MANUAL_ZOOM_GLOBAL_SCALE !in backup.settingsEntries) {
+            editor.remove(NocturnePrefs.KEY_MANUAL_ZOOM_GLOBAL_SCALE)
+        }
+        if (NocturnePrefs.KEY_MANUAL_ZOOM_VIDEO_SCALES !in backup.settingsEntries) {
+            editor.remove(NocturnePrefs.KEY_MANUAL_ZOOM_VIDEO_SCALES)
+        }
         backup.settingsEntries.forEach { (key, typedVal) ->
             if (!isDenylistedBackupKey(key)) {
                 writeTypedValue(editor, key, typedVal)

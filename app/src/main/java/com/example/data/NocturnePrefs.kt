@@ -626,6 +626,69 @@ class NocturnePrefs(context: Context) {
         folderPlaybackSpeeds = updated
     }
 
+    var globalManualZoomScale: Float
+        get() = prefs.getFloat(KEY_MANUAL_ZOOM_GLOBAL_SCALE, 1.0f).coerceIn(0.25f, 8.0f)
+        set(value) {
+            val clamped = if (value.isFinite()) value.coerceIn(0.25f, 8.0f) else 1.0f
+            prefs.edit().putFloat(KEY_MANUAL_ZOOM_GLOBAL_SCALE, clamped).apply()
+        }
+
+    var videoManualZoomScales: Map<String, Float>
+        get() {
+            val raw = prefs.getString(KEY_MANUAL_ZOOM_VIDEO_SCALES, null) ?: return emptyMap()
+            return try {
+                val obj = JSONObject(raw)
+                val result = LinkedHashMap<String, Float>()
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next().trim()
+                    if (key.isEmpty()) continue
+                    val parsed = obj.optDouble(key, Double.NaN)
+                    if (!parsed.isNaN() && parsed.isFinite()) {
+                        result[key] = parsed.toFloat().coerceIn(0.25f, 8.0f)
+                    }
+                }
+                result
+            } catch (_: Exception) {
+                emptyMap()
+            }
+        }
+        set(value) {
+            val trimmed = LinkedHashMap<String, Float>()
+            value.forEach { (rawKey, scale) ->
+                val key = rawKey.trim()
+                if (key.isNotEmpty() && scale.isFinite()) {
+                    trimmed.remove(key)
+                    trimmed[key] = scale.coerceIn(0.25f, 8.0f)
+                }
+            }
+            while (trimmed.size > MAX_MANUAL_ZOOM_VIDEO_ENTRIES) {
+                val firstKey = trimmed.keys.firstOrNull() ?: break
+                trimmed.remove(firstKey)
+            }
+            val obj = JSONObject()
+            trimmed.forEach { (key, scale) -> obj.put(key, scale.toDouble()) }
+            prefs.edit().putString(KEY_MANUAL_ZOOM_VIDEO_SCALES, obj.toString()).apply()
+        }
+
+    fun getVideoManualZoomScale(uriString: String): Float? {
+        val normalized = uriString.trim()
+        if (normalized.isEmpty()) return null
+        return videoManualZoomScales[normalized]?.coerceIn(0.25f, 8.0f)
+    }
+
+    fun setVideoManualZoomScale(uriString: String, scale: Float) {
+        val normalized = uriString.trim()
+        if (normalized.isEmpty()) return
+        val clamped = if (scale.isFinite()) scale.coerceIn(0.25f, 8.0f) else 1.0f
+        val updated = LinkedHashMap(videoManualZoomScales)
+        updated.remove(normalized)
+        if (kotlin.math.abs(clamped - 1.0f) > 0.01f) {
+            updated[normalized] = clamped
+        }
+        videoManualZoomScales = updated
+    }
+
     var savedShuffleEnabled: Boolean
         get() = prefs.getBoolean("onyx_saved_shuffle_enabled", false)
         set(value) {
@@ -1898,6 +1961,12 @@ class NocturnePrefs(context: Context) {
                 edgeAlignedLandscapeHud = prefs.getBoolean("edge_aligned_landscape_hud", false),
                 showScreenLockButton = prefs.getBoolean("stage3_set_show_lock_btn", true),
                 rememberBrightnessAcrossSessions = prefs.getBoolean("onyx_rem_state_screen_brightness", false),
+                rememberManualZoomAllVideos = prefs.getBoolean(KEY_REM_MANUAL_ZOOM_ALL_VIDEOS, false),
+                rememberManualZoomPerVideo = if (prefs.getBoolean(KEY_REM_MANUAL_ZOOM_ALL_VIDEOS, false)) {
+                    false
+                } else {
+                    prefs.getBoolean(KEY_REM_MANUAL_ZOOM_PER_VIDEO, false)
+                },
                 fastKeyframeScrubbing = true,
                 useSeekPreviewCard = true,
                 showChaptersOnPlayer = prefs.getBoolean("onyx_show_chapters_on_player", true),
@@ -2036,6 +2105,14 @@ class NocturnePrefs(context: Context) {
                 .putBoolean("edge_aligned_landscape_hud", value.edgeAlignedLandscapeHud)
                 .putBoolean("stage3_set_show_lock_btn", value.showScreenLockButton)
                 .putBoolean("stage3_set_rem_brightness", rem.screenBrightness)
+                .putBoolean(
+                    KEY_REM_MANUAL_ZOOM_ALL_VIDEOS,
+                    value.rememberManualZoomAllVideos && !value.rememberManualZoomPerVideo
+                )
+                .putBoolean(
+                    KEY_REM_MANUAL_ZOOM_PER_VIDEO,
+                    value.rememberManualZoomPerVideo && !value.rememberManualZoomAllVideos
+                )
                 .putBoolean("onyx_rem_state_loop_mode", rem.loopMode)
                 .putBoolean("onyx_rem_state_speed_per_video", normalizedSpeedPer)
                 .putBoolean("onyx_rem_state_aspect_ratio", rem.aspectRatio)
@@ -2813,6 +2890,11 @@ class NocturnePrefs(context: Context) {
         private const val KEY_VAULT_LAYOUT_MODE = "onyx_vault_layout_mode_v1"
         private const val KEY_VAULT_LAYOUT_MODE_V2 = "onyx_vault_layout_mode_v2"
         internal const val MAX_EXTERNAL_FALLBACK_POSITIONS = 50
+        internal const val MAX_MANUAL_ZOOM_VIDEO_ENTRIES = 150
+        internal const val KEY_REM_MANUAL_ZOOM_ALL_VIDEOS = "onyx_rem_manual_zoom_all_videos"
+        internal const val KEY_REM_MANUAL_ZOOM_PER_VIDEO = "onyx_rem_manual_zoom_per_video"
+        internal const val KEY_MANUAL_ZOOM_GLOBAL_SCALE = "manual_zoom_scale_global"
+        internal const val KEY_MANUAL_ZOOM_VIDEO_SCALES = "onyx_manual_zoom_video_scales_v1"
         private const val MAX_RECENT_SETTINGS_SEARCHES = 6
 
         fun isStartupAnimationEnabled(context: Context): Boolean {
