@@ -261,6 +261,7 @@ import com.example.model.VideoDisplaySettings
 import com.example.model.formatDuration
 import com.example.player.PlayerEngineManager
 import com.example.player.resolveLanguageName
+import com.example.player.resolveScrubFractionalSeekTolerance
 import kotlin.math.PI
 import kotlin.math.sin
 import com.example.ui.NocturneViewModel
@@ -955,30 +956,8 @@ fun NocturnePlayerScreen(
     val scrubPreviewPositionMsState = remember { mutableLongStateOf(0L) }
     val calibrationOffsetMs = (globalSettings.calibratePlaybackPositionSec * 1000f).roundToInt().toLong()
 
-    val screenDensity = LocalDensity.current
-    val twoDpPx = with(screenDensity) { 2.dp.toPx() }
-    val safeDurationMsForTolerance = maxOf(durationMs, timelineClock.durationMs)
-    val seekBarToleranceFraction: Double? = remember(
-        sliderWidthPx,
-        twoDpPx,
-        globalSettings.fastKeyframeScrubbing,
-        safeDurationMsForTolerance
-    ) {
-        if (!globalSettings.fastKeyframeScrubbing) {
-            null
-        } else if (safeDurationMsForTolerance > 0L) {
-            val existingThumbTolerance = if (sliderWidthPx > 0) {
-                (twoDpPx.toDouble() / sliderWidthPx.toDouble()).coerceIn(0.0, 1.0)
-            } else {
-                0.0
-            }
-            val gopWindowTolerance = 10_000.0 / safeDurationMsForTolerance.toDouble()
-            maxOf(existingThumbTolerance, gopWindowTolerance).coerceIn(0.001, 0.035)
-        } else if (sliderWidthPx > 0) {
-            (twoDpPx.toDouble() / sliderWidthPx.toDouble()).coerceIn(0.0, 1.0)
-        } else {
-            null
-        }
+    val seekBarToleranceFraction: Double? = remember(globalSettings.fastKeyframeScrubbing) {
+        resolveScrubFractionalSeekTolerance(globalSettings.fastKeyframeScrubbing)
     }
 
     // Safety cleanup: always disable scrubbing mode and clear tolerance on backgrounding or screen dispose
@@ -1118,13 +1097,8 @@ fun NocturnePlayerScreen(
         swipePacingRef.isLiveScrubbingActivated = true
         swipePacingRef.lastHwSeekRealtimeMs = nowMs
         swipePacingRef.lastHwTargetMs = resolvedInitialPos
-        val safeDurationMs = maxOf(durationMs, timelineClock.durationMs)
         val horizontalSwipeToleranceFraction: Double? =
-            if (globalSettings.fastKeyframeScrubbing && safeDurationMs > 0L) {
-                (6_000.0 / safeDurationMs.toDouble()).coerceIn(0.0005, 0.025)
-            } else {
-                null
-            }
+            resolveScrubFractionalSeekTolerance(globalSettings.fastKeyframeScrubbing)
         playerEngine.startScrubbing(
             positionMs = resolvedInitialPos,
             fractionalTolerance = horizontalSwipeToleranceFraction

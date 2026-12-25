@@ -328,6 +328,35 @@ internal class OnyxQueueShuffleTracker {
 internal const val LOCAL_BUFFER_FOR_PLAYBACK_MS = 250
 internal const val LOCAL_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 500
 
+internal data class LocalLoadControlConfig(
+    val minBufferMs: Int,
+    val maxBufferMs: Int,
+    val bufferForPlaybackMs: Int,
+    val bufferForPlaybackAfterRebufferMs: Int,
+    val backBufferDurationMs: Int,
+    val retainBackBufferFromKeyframe: Boolean,
+    val prioritizeTimeOverSizeThresholds: Boolean,
+    val targetBufferBytes: Int
+)
+
+internal fun resolveLocalLoadControlConfig(
+    isLowRam: Boolean,
+    isHighRam: Boolean
+): LocalLoadControlConfig = LocalLoadControlConfig(
+    minBufferMs = if (isLowRam) 3_000 else 5_000,
+    maxBufferMs = if (isLowRam) 10_000 else 20_000,
+    bufferForPlaybackMs = LOCAL_BUFFER_FOR_PLAYBACK_MS,
+    bufferForPlaybackAfterRebufferMs = LOCAL_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS,
+    backBufferDurationMs = if (isLowRam) 4_000 else 8_000,
+    retainBackBufferFromKeyframe = true,
+    prioritizeTimeOverSizeThresholds = !isLowRam,
+    targetBufferBytes = when {
+        isLowRam -> 24 * 1024 * 1024
+        isHighRam -> 128 * 1024 * 1024
+        else -> 64 * 1024 * 1024
+    }
+)
+
 /**
  * Adaptive RAM-aware local-storage DefaultLoadControl tuned for high-bitrate 4K UHD Blu-ray
  * Remuxes (60-120+ Mbps) on flagship/mid-range devices while staying OOM-safe on low-RAM devices:
@@ -335,6 +364,7 @@ internal const val LOCAL_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 500
  * - Mid-RAM (4-6 GB):   5s/20s/250ms/500ms, 8s back-buffer, prioritizeTimeOverSize = true, 64 MB
  * - Low-RAM (< 4 GB or isLowRamDevice): 3s/10s/250ms/500ms, 4s back-buffer, prioritizeTimeOverSize = false, 24 MB
  */
+// LOCKED INVARIANT (DO NOT MODIFY WITHOUT EXPLICIT USER APPROVAL)
 @OptIn(UnstableApi::class)
 internal fun buildFastLocalLoadControl(context: Context? = null): DefaultLoadControl {
     val am = context?.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
@@ -355,31 +385,46 @@ internal fun buildFastLocalLoadControl(context: Context? = null): DefaultLoadCon
         totalRamBytes >= 6L * gbBytes ||
             (totalRamBytes <= 0L && (am?.memoryClass ?: 0) >= 384)
         )
-
-    val minBufferMs = if (isLowRam) 3_000 else 5_000
-    val maxBufferMs = if (isLowRam) 10_000 else 20_000
-    val backBufferDurationMs = if (isLowRam) 4_000 else 8_000
-    val prioritizeTime = !isLowRam
-    val targetBufferBytes = when {
-        isLowRam -> 24 * 1024 * 1024
-        isHighRam -> 128 * 1024 * 1024
-        else -> 64 * 1024 * 1024
-    }
+    val config = resolveLocalLoadControlConfig(isLowRam = isLowRam, isHighRam = isHighRam)
 
     return DefaultLoadControl.Builder()
         .setAllocator(DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE))
         .setBackBuffer(
-            /* backBufferDurationMs = */ backBufferDurationMs,
-            /* retainBackBufferFromKeyframe = */ true
+            /* backBufferDurationMs = */ config.backBufferDurationMs,
+            /* retainBackBufferFromKeyframe = */ config.retainBackBufferFromKeyframe
         )
         .setBufferDurationsMs(
-            /* minBufferMs = */ minBufferMs,
-            /* maxBufferMs = */ maxBufferMs,
-            /* bufferForPlaybackMs = */ LOCAL_BUFFER_FOR_PLAYBACK_MS,
-            /* bufferForPlaybackAfterRebufferMs = */ LOCAL_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS
+            /* minBufferMs = */ config.minBufferMs,
+            /* maxBufferMs = */ config.maxBufferMs,
+            /* bufferForPlaybackMs = */ config.bufferForPlaybackMs,
+            /* bufferForPlaybackAfterRebufferMs = */ config.bufferForPlaybackAfterRebufferMs
         )
-        .setPrioritizeTimeOverSizeThresholds(prioritizeTime)
-        .setTargetBufferBytes(targetBufferBytes)
+        .setPrioritizeTimeOverSizeThresholds(config.prioritizeTimeOverSizeThresholds)
+        .setTargetBufferBytes(config.targetBufferBytes)
+        .build()
+}
+
+// LOCKED INVARIANT (DO NOT MODIFY WITHOUT EXPLICIT USER APPROVAL)
+internal fun resolveScrubFractionalSeekTolerance(fastKeyframeScrubbing: Boolean): Double? =
+    if (fastKeyframeScrubbing) 1.0 else null
+
+// LOCKED INVARIANT (DO NOT MODIFY WITHOUT EXPLICIT USER APPROVAL)
+@OptIn(UnstableApi::class)
+internal fun buildScrubbingModeParameters(tolerance: Double?): ScrubbingModeParameters {
+    val sanitized = tolerance?.takeIf { it.isFinite() }?.coerceIn(0.0, 1.0)
+    return ScrubbingModeParameters.DEFAULT
+        .buildUpon()
+        .setDisabledTrackTypes(
+            setOf(
+                C.TRACK_TYPE_AUDIO,
+                C.TRACK_TYPE_METADATA,
+                C.TRACK_TYPE_TEXT
+            )
+        )
+        .setFractionalSeekTolerance(sanitized, sanitized)
+        .setShouldIncreaseCodecOperatingRate(true)
+        .setAllowSkippingMediaCodecFlush(true)
+        .setShouldEnableDynamicScheduling(true)
         .build()
 }
 
@@ -2388,6 +2433,7 @@ class PlayerEngineManager(
             }
             setExtensionRendererMode(extMode)
             setEnableDecoderFallback(true)
+            // LOCKED INVARIANT (DO NOT MODIFY WITHOUT EXPLICIT USER APPROVAL)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 forceEnableMediaCodecAsynchronousQueueing()
             }
@@ -2949,7 +2995,7 @@ class PlayerEngineManager(
             .setSeekParameters(SeekParameters.PREVIOUS_SYNC)
             .build()
 
-        player.scrubbingModeParameters = buildOnyxScrubbingModeParameters(activeScrubbingToleranceFraction)
+        player.scrubbingModeParameters = buildScrubbingModeParameters(activeScrubbingToleranceFraction)
 
         player.videoChangeFrameRateStrategy = C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS
 
@@ -5058,7 +5104,7 @@ class PlayerEngineManager(
                 }
             }
             runCatching {
-                player.scrubbingModeParameters = buildOnyxScrubbingModeParameters(null)
+                player.scrubbingModeParameters = buildScrubbingModeParameters(null)
             }
         }
     }
@@ -5133,29 +5179,11 @@ class PlayerEngineManager(
     }
 
     @OptIn(UnstableApi::class)
-    private fun buildOnyxScrubbingModeParameters(tolerance: Double?): ScrubbingModeParameters {
-        val sanitized = tolerance?.takeIf { it.isFinite() }?.coerceIn(0.0, 1.0)
-        return ScrubbingModeParameters.DEFAULT
-            .buildUpon()
-            .setDisabledTrackTypes(
-                setOf(
-                    C.TRACK_TYPE_AUDIO,
-                    C.TRACK_TYPE_METADATA,
-                    C.TRACK_TYPE_TEXT
-                )
-            )
-            .setFractionalSeekTolerance(sanitized, sanitized)
-            .setShouldIncreaseCodecOperatingRate(true)
-            .setAllowSkippingMediaCodecFlush(true)
-            .build()
-    }
-
-    @OptIn(UnstableApi::class)
     fun setScrubbingToleranceFraction(tolerance: Double?) {
         val sanitized = tolerance?.takeIf { it.isFinite() }?.coerceIn(0.0, 1.0)
         activeScrubbingToleranceFraction = sanitized
         val player = _exoPlayerFlow.value ?: return
-        player.scrubbingModeParameters = buildOnyxScrubbingModeParameters(sanitized)
+        player.scrubbingModeParameters = buildScrubbingModeParameters(sanitized)
     }
 
     @OptIn(UnstableApi::class)
@@ -5175,6 +5203,9 @@ class PlayerEngineManager(
             _isPlaying.value = frozenPlaying
             syncExternalAudioPlayState(play = false)
 
+            // Sync non-scrub SeekParameters before entering scrubbing mode so scrubbing right
+            // after playback init never gets stuck on initial PREVIOUS_SYNC.
+            player.setSeekParameters(preferredNonScrubSeekParameters())
             setScrubbingToleranceFraction(fractionalTolerance)
             val liveSupported = canUseLiveFullScreenScrubbing()
             isLiveScrubbingModeActive = liveSupported
@@ -5218,6 +5249,7 @@ class PlayerEngineManager(
         val player = _exoPlayerFlow.value
         val wasLiveScrubbing = isLiveScrubbingModeActive || (player?.isScrubbingModeEnabled == true)
         val prePos = preScrubPositionMs
+        val prevDispatchedScrubMs = lastDispatchedScrubMs
         val wasPlayingBefore = playWhenReadyBeforeScrub ?: player?.playWhenReady ?: _playWhenReady.value
         resetScrubTrackingFields()
 
@@ -5236,19 +5268,31 @@ class PlayerEngineManager(
                     if (abActive) {
                         lastAbLoopJumpRealtimeMs = android.os.SystemClock.elapsedRealtime()
                     }
-                    // Exit scrubbing mode FIRST with non-scrub seek parameters so AUDIO/TEXT re-attach
-                    // cleanly, then issue one keyframe-aligned seekTo to flush V/A/S together in sync.
-                    player.setSeekParameters(preferredNonScrubSeekParameters())
-                    if (player.isScrubbingModeEnabled) {
-                        player.setScrubbingModeEnabled(false)
+                    if (fastKeyframeScrubbingEnabled) {
+                        // Keep ScrubbingMode active through the final seek ONLY if finalPos was not
+                        // already dispatched, then restore non-scrub SeekParameters and exit scrubbing
+                        // mode so 4K playback resumes without a redundant decoder flush or jump.
+                        if (finalPos != prevDispatchedScrubMs) {
+                            player.seekTo(finalPos)
+                        }
+                        player.setSeekParameters(preferredNonScrubSeekParameters())
+                        if (player.isScrubbingModeEnabled) {
+                            player.setScrubbingModeEnabled(false)
+                        }
+                    } else {
+                        player.setSeekParameters(preferredNonScrubSeekParameters())
+                        if (player.isScrubbingModeEnabled) {
+                            player.setScrubbingModeEnabled(false)
+                        }
+                        player.seekTo(finalPos)
                     }
-                    player.seekTo(finalPos)
                 } else {
-                    if (player.isScrubbingModeEnabled) {
-                        player.setScrubbingModeEnabled(false)
-                    }
+                    player.setSeekParameters(preferredNonScrubSeekParameters())
                     if (restorePos >= 0L) {
                         player.seekTo(restorePos)
+                    }
+                    if (player.isScrubbingModeEnabled) {
+                        player.setScrubbingModeEnabled(false)
                     }
                 }
             } else if (!canceled) {
