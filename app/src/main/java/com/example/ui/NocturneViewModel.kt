@@ -660,6 +660,13 @@ class NocturneViewModel @JvmOverloads constructor(
     private val _activeSubScreen = MutableStateFlow(LibrarySubScreen.NONE)
     val activeSubScreen: StateFlow<LibrarySubScreen> = _activeSubScreen.asStateFlow()
 
+    private val _snapVaultExitTransition = MutableStateFlow(false)
+    val snapVaultExitTransition: StateFlow<Boolean> = _snapVaultExitTransition.asStateFlow()
+
+    fun consumeSnapVaultExitTransition() {
+        _snapVaultExitTransition.value = false
+    }
+
     private val _activeSettingsCategory = MutableStateFlow(SettingsCategory.ROOT)
     val activeSettingsCategory: StateFlow<SettingsCategory> = _activeSettingsCategory.asStateFlow()
 
@@ -2660,6 +2667,9 @@ class NocturneViewModel @JvmOverloads constructor(
         if (tab == BottomTab.VAULT) {
             _isVaultPinConfigured.value = prefs.isVaultPinConfigured
         }
+        if (shouldLockVault) {
+            _snapVaultExitTransition.value = true
+        }
         // Switch destination BEFORE locking Vault so exiting overlay never sees
         // isVaultUnlocked == false while Vault is still the active destination.
         // Point 6: Preserve remembered Home selectedFolder and Settings activeSettingsCategory across tab switches
@@ -2780,6 +2790,9 @@ class NocturneViewModel @JvmOverloads constructor(
         if (subScreen == LibrarySubScreen.PRIVATE_VAULT) {
             _isVaultPinConfigured.value = prefs.isVaultPinConfigured
         }
+        if (shouldLockVault) {
+            _snapVaultExitTransition.value = true
+        }
         // Switch destination BEFORE locking Vault so exiting overlay never flashes PIN/biometric prompt.
         _activeSubScreen.value = subScreen
         // Spec 7.3: Exiting Private Vault to any other subScreen locks the Vault immediately
@@ -2791,6 +2804,7 @@ class NocturneViewModel @JvmOverloads constructor(
     }
 
     fun onExitVaultScreen() {
+        _snapVaultExitTransition.value = true
         clearVaultMediaIfLoaded()
         com.example.data.OnyxThumbnailLoader.clearVaultMemoryCache()
         _activeSubScreen.value = LibrarySubScreen.NONE
@@ -2818,6 +2832,7 @@ class NocturneViewModel @JvmOverloads constructor(
                 _isPlayerFullScreenOpen.value = false
             }
         }
+        _snapVaultExitTransition.value = true
         com.example.data.OnyxThumbnailLoader.clearVaultMemoryCache()
         _activeSubScreen.value = LibrarySubScreen.NONE
         _selectedFolder.value = null
@@ -3175,6 +3190,9 @@ class NocturneViewModel @JvmOverloads constructor(
             }
             if (_activeTab.value != BottomTab.SETTINGS) {
                 val shouldLockVault = isVaultContextOpen()
+                if (shouldLockVault) {
+                    _snapVaultExitTransition.value = true
+                }
                 _activeTab.value = BottomTab.SETTINGS
                 _activeSubScreen.value = LibrarySubScreen.NONE
                 if (shouldLockVault) {

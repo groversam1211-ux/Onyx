@@ -71,7 +71,6 @@ import com.example.model.formatDuration
 import com.example.model.withUniqueLazyKeys
 import com.example.ui.components.OnyxAutoHideScrollStateSync
 import com.example.ui.library.OnyxThumbnailProgressBar
-import com.example.ui.library.OnyxThumbnailWatchedBadge
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalNocturneAccent
 import com.example.ui.theme.LocalOnyxDockBottomClearance
@@ -421,7 +420,6 @@ fun VideoPlaylistsScreen(
                                 .background(NocturneCardElevated)
                         ) {
                             thumbnailContent(video, Modifier.fillMaxSize())
-                            OnyxThumbnailWatchedBadge(video = video, paddingDp = 4.dp)
                             OnyxThumbnailProgressBar(video = video)
                         }
 
@@ -433,7 +431,7 @@ fun VideoPlaylistsScreen(
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontWeight = FontWeight.Normal,
                                 fontSize = 13.sp,
-                                color = if (video.watchStatus == WatchStatus.WATCHED) TextPrimary.copy(alpha = 0.74f) else TextPrimary,
+                                color = TextPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )

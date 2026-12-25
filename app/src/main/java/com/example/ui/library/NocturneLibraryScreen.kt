@@ -508,6 +508,14 @@ fun NocturneLibraryScreen(
     val selectedFolder by viewModel.selectedFolder.collectAsState()
     val activeTab by viewModel.activeTab.collectAsState()
     val activeSubScreen by viewModel.activeSubScreen.collectAsState()
+    val snapVaultExitTransition by viewModel.snapVaultExitTransition.collectAsState()
+    LaunchedEffect(snapVaultExitTransition) {
+        if (snapVaultExitTransition) {
+            androidx.compose.runtime.withFrameNanos { }
+            androidx.compose.runtime.withFrameNanos { }
+            viewModel.consumeSnapVaultExitTransition()
+        }
+    }
     val activeSettingsCategory by viewModel.activeSettingsCategory.collectAsState()
     val tabScrollToTopTick by viewModel.tabScrollToTopTick.collectAsState()
     val viewMode by viewModel.viewMode.collectAsState()
@@ -1746,6 +1754,7 @@ fun NocturneLibraryScreen(
                     }
                 },
                 backEnabled = isSubScreenBackEnabled,
+                snapTransition = snapVaultExitTransition,
                 isBlockedByOverlay = { topOverflowMenuState.expanded },
                 modifier = Modifier.fillMaxSize(),
                 backgroundContent = {
@@ -1767,6 +1776,7 @@ fun NocturneLibraryScreen(
                             }
                         },
                         backEnabled = isSecondaryTabBackEnabled,
+                        snapTransition = snapVaultExitTransition,
                         isBlockedByOverlay = { topOverflowMenuState.expanded },
                         modifier = Modifier.fillMaxSize(),
                         backgroundContent = {
@@ -7972,6 +7982,7 @@ internal fun OnyxBorderlessVideoRow(
             )
 
             // Compact bottom-left subtitle format badge ("SRT", "ASS", "VTT", "PGS", "SUB")
+            val hasProgressBar = resolveThumbnailDisplayProgress(video) > 0f
             val subtitleTag = if (globalSettings.showSubtitleTag) {
                 LocalOnyxSubtitleTagLookup.current(video)
             } else {
@@ -7981,7 +7992,12 @@ internal fun OnyxBorderlessVideoRow(
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
-                        .padding(4.dp)
+                        .padding(
+                            start = 4.dp,
+                            end = 4.dp,
+                            top = 4.dp,
+                            bottom = if (hasProgressBar) 7.dp else 4.dp
+                        )
                         .clip(OnyxListBadgeShape4Dp)
                         .background(Color(0xCC000000))
                         .padding(horizontal = 4.dp, vertical = 1.dp)
@@ -8002,7 +8018,12 @@ internal fun OnyxBorderlessVideoRow(
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(4.dp)
+                        .padding(
+                            start = 4.dp,
+                            end = 4.dp,
+                            top = 4.dp,
+                            bottom = if (hasProgressBar) 7.dp else 4.dp
+                        )
                         .clip(OnyxListBadgeShape4Dp)
                         .background(Color(0xCC000000))
                         .padding(horizontal = 4.dp, vertical = 1.dp)
@@ -8017,7 +8038,6 @@ internal fun OnyxBorderlessVideoRow(
                 }
             }
 
-            OnyxThumbnailWatchedBadge(video = video, paddingDp = 5.dp)
             OnyxThumbnailProgressBar(video = video)
         }
 
@@ -8029,8 +8049,6 @@ internal fun OnyxBorderlessVideoRow(
                 onyxTheme.m3OnSecondaryContainer
             } else {
                 titleColor
-            }.let { base ->
-                if (video.watchStatus == WatchStatus.WATCHED) base.copy(alpha = 0.74f) else base
             }
             Text(
                 text = video.title,
@@ -8360,6 +8378,7 @@ private fun OnyxCinemaGridCard(
                     .align(Alignment.TopStart)
                     .padding(6.dp)
             )
+            val hasGridProgressBar = resolveThumbnailDisplayProgress(video) > 0f
             val gridSubtitleTag = if (globalSettings.showSubtitleTag) {
                 LocalOnyxSubtitleTagLookup.current(video)
             } else {
@@ -8369,7 +8388,12 @@ private fun OnyxCinemaGridCard(
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
-                        .padding(6.dp)
+                        .padding(
+                            start = 6.dp,
+                            end = 6.dp,
+                            top = 6.dp,
+                            bottom = if (hasGridProgressBar) 9.dp else 6.dp
+                        )
                         .clip(OnyxListBadgeShape4Dp)
                         .background(Color(0xCC000000))
                         .padding(horizontal = 5.dp, vertical = 2.dp)
@@ -8387,7 +8411,12 @@ private fun OnyxCinemaGridCard(
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(6.dp)
+                        .padding(
+                            start = 6.dp,
+                            end = 6.dp,
+                            top = 6.dp,
+                            bottom = if (hasGridProgressBar) 9.dp else 6.dp
+                        )
                         .clip(OnyxListBadgeShape4Dp)
                         .background(Color(0xCC000000))
                         .padding(horizontal = 5.dp, vertical = 2.dp)
@@ -8400,7 +8429,6 @@ private fun OnyxCinemaGridCard(
                     )
                 }
             }
-            OnyxThumbnailWatchedBadge(video = video, paddingDp = 5.dp)
             OnyxThumbnailProgressBar(video = video)
         }
 
@@ -8416,7 +8444,7 @@ private fun OnyxCinemaGridCard(
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = titleWeight,
                     fontSize = 13.sp,
-                    color = if (video.watchStatus == WatchStatus.WATCHED) titleColor.copy(alpha = 0.74f) else titleColor,
+                    color = titleColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -9263,12 +9291,18 @@ private fun OnyxHistoryVideoRow(
                 video = video,
                 modifier = Modifier.fillMaxSize()
             )
+            val hasHistoryProgressBar = resolveThumbnailDisplayProgress(video) > 0f
             val historySubtitleTag = LocalOnyxSubtitleTagLookup.current(video)
             if (historySubtitleTag != null) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
-                        .padding(4.dp)
+                        .padding(
+                            start = 4.dp,
+                            end = 4.dp,
+                            top = 4.dp,
+                            bottom = if (hasHistoryProgressBar) 7.dp else 4.dp
+                        )
                         .clip(OnyxListBadgeShape4Dp)
                         .background(Color(0xCC000000))
                         .padding(horizontal = 4.dp, vertical = 1.dp)
@@ -9286,7 +9320,12 @@ private fun OnyxHistoryVideoRow(
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(4.dp)
+                        .padding(
+                            start = 4.dp,
+                            end = 4.dp,
+                            top = 4.dp,
+                            bottom = if (hasHistoryProgressBar) 7.dp else 4.dp
+                        )
                         .clip(OnyxListBadgeShape4Dp)
                         .background(Color(0xCC000000))
                         .padding(horizontal = 4.dp, vertical = 1.dp)
@@ -9299,16 +9338,13 @@ private fun OnyxHistoryVideoRow(
                     )
                 }
             }
-            OnyxThumbnailWatchedBadge(video = video, paddingDp = 5.dp)
             OnyxThumbnailProgressBar(video = video)
         }
 
         Spacer(modifier = Modifier.width(14.dp))
 
         Column(modifier = Modifier.weight(1f)) {
-            val historyTitleColor = MaterialTheme.colorScheme.onSurface.let { base ->
-                if (video.watchStatus == WatchStatus.WATCHED) base.copy(alpha = 0.74f) else base
-            }
+            val historyTitleColor = MaterialTheme.colorScheme.onSurface
             Text(
                 text = video.title,
                 fontFamily = SpaceGroteskFontFamily,
@@ -10438,68 +10474,70 @@ private fun SelectionWatchedActionPill(
     }
 }
 
+internal fun resolveThumbnailDisplayProgress(video: VideoItem): Float = when {
+    video.watchStatus == WatchStatus.WATCHED -> 1f
+    video.watchStatus == WatchStatus.IN_PROGRESS && video.progressFraction > 0.01f ->
+        video.progressFraction.coerceIn(0.02f, 0.99f)
+    else -> 0f
+}
+
 @Composable
 internal fun BoxScope.OnyxThumbnailProgressBar(video: VideoItem) {
-    if (video.watchStatus != WatchStatus.IN_PROGRESS || video.progressFraction <= 0.01f) return
+    val displayProgress = resolveThumbnailDisplayProgress(video)
+    if (displayProgress <= 0f) return
     val onyxTheme = LocalOnyxThemeState.current
     val isM3E = onyxTheme.isMaterialExpressive
-    val fraction = video.progressFraction.coerceIn(0f, 1f)
-    val fillShape = if (fraction < 0.99f) {
+    val rawAccent = if (isM3E) onyxTheme.m3Primary else onyxTheme.accentColor
+    val fillColor = if (onyxTheme.isLightTheme && rawAccent.luminance() < 0.42f) {
+        var lifted = rawAccent
+        var step = 0
+        while (lifted.luminance() < 0.42f && step < 12) {
+            lifted = lerp(lifted, Color.White, 0.22f)
+            step++
+        }
+        lifted
+    } else {
+        rawAccent
+    }
+    val fillShape = if (displayProgress < 0.99f) {
         RoundedCornerShape(topEnd = 1.5.dp, bottomEnd = 1.5.dp)
     } else {
-        RoundedCornerShape(0.dp)
+        androidx.compose.ui.graphics.RectangleShape
     }
     Box(
         modifier = Modifier
             .align(Alignment.BottomStart)
             .fillMaxWidth()
+            .height(8.dp)
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        Color.Black.copy(alpha = 0.55f)
+                    )
+                )
+            )
+    )
+    Box(
+        modifier = Modifier
+            .align(Alignment.BottomStart)
+            .fillMaxWidth()
             .height(3.dp)
-            .background(Color.Black.copy(alpha = 0.52f))
+            .then(
+                if (displayProgress < 1f) {
+                    Modifier.background(Color.White.copy(alpha = 0.34f))
+                } else {
+                    Modifier
+                }
+            )
             .testTag("video_thumbnail_progress_bar")
     ) {
         Box(
             modifier = Modifier
-                .align(Alignment.TopStart)
-                .fillMaxWidth()
-                .height(0.5.dp)
-                .background(Color.White.copy(alpha = 0.14f))
-        )
-        Box(
-            modifier = Modifier
                 .fillMaxHeight()
-                .fillMaxWidth(fraction)
+                .fillMaxWidth(displayProgress)
                 .clip(fillShape)
-                .background(if (isM3E) onyxTheme.m3Primary else onyxTheme.accentColor)
-        )
-    }
-}
-
-@Composable
-internal fun BoxScope.OnyxThumbnailWatchedBadge(
-    video: VideoItem,
-    paddingDp: Dp = 5.dp
-) {
-    if (video.watchStatus != WatchStatus.WATCHED) return
-    val onyxTheme = LocalOnyxThemeState.current
-    val isM3E = onyxTheme.isMaterialExpressive
-    val rawAccent = if (isM3E) onyxTheme.m3Primary else onyxTheme.accentColor
-    val checkTint = if (rawAccent.luminance() < 0.18f) Color.White else rawAccent
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .align(Alignment.TopEnd)
-            .padding(paddingDp)
-            .size(19.dp)
-            .clip(CircleShape)
-            .background(Color.Black.copy(alpha = 0.68f))
-            .border(0.75.dp, checkTint.copy(alpha = 0.72f), CircleShape)
-            .testTag("video_watched_badge")
-    ) {
-        Icon(
-            imageVector = Icons.Rounded.Check,
-            contentDescription = "Watched",
-            tint = checkTint,
-            modifier = Modifier.size(12.dp)
+                .background(fillColor)
         )
     }
 }
