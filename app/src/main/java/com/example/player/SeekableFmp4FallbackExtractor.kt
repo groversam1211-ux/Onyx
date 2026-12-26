@@ -50,7 +50,7 @@ class SeekableFmp4ExtractorsFactory(
         responseHeaders: Map<String, List<String>>
     ): Array<Extractor> {
         val extractors = delegate.createExtractors(uri, responseHeaders)
-        val scheme = uri.scheme?.lowercase()
+        val scheme = uri.scheme?.lowercase(java.util.Locale.ROOT)
         if (scheme != null && scheme != "content" && scheme != "file") {
             return extractors
         }

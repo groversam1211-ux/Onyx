@@ -41,7 +41,7 @@
     <string name="action_restore">Ripristina</string>
     <string name="action_hide">Nascondi</string>
     <string name="action_pin">Fissa</string>
-    <string name="action_unpin">Sblocca</string>
+    <string name="action_unpin">Sgancia</string>
     <string name="action_info">Info</string>
     <string name="action_restart">Riavvia</string>
     <string name="action_rescan">Riscansiona</string>
@@ -606,7 +606,7 @@
     <string name="eq_enable_label">Attiva equalizzatore</string>
     <string name="cd_reset_eq">Ripristina EQ</string>
     <string name="eq_bass_boost">Boost bassi</string>
-    <string name="eq_loudness_boost">Boost volume (100%–200%)</string>
+    <string name="eq_loudness_boost" formatted="false">Boost volume (100%–200%)</string>
     <string name="cd_close_overlay">Chiudi pannello</string>
     <string name="audio_disable_mute_track">Disattiva audio / Muto</string>
     <string name="audio_use_sw_decoder">Usa decoder audio SW</string>
@@ -676,7 +676,7 @@
     <string name="online_sub_searching">Ricerca su OpenSubtitles…</string>
     <string name="online_sub_empty_results">Nessun sottotitolo trovato per &quot;%1$s&quot;. Accorcia il titolo o cambia lingua.</string>
     <string name="online_sub_exact_match">Corrisp. esatta</string>
-    <string name="online_sub_dl_count_format">%1$s dl</string>
+    <string name="online_sub_dl_count_format">%1$s scar.</string>
     <string name="cd_download_subtitle">Scarica sottotitolo</string>
     <string name="telemetry_stats_header">STATS AVANZATE</string>
     <string name="cd_close_stats_for_nerds">Chiudi stats</string>
@@ -960,7 +960,7 @@
     <string name="pip_reset_bounds_title">Ripristina popup personalizzato</string>
     <string name="pip_reset_bounds_desc">Ripristina dimensioni e posizione predefinite</string>
     <string name="pip_reset_bounds_btn">Ripristina popup</string>
-    <string name="pip_reset_bounds_toast">Posizione e dimensioni popup ripristinate</string>
+    <string name="pip_reset_bounds_toast">Posizione e dim. popup reimpostate</string>
     <string name="pip_header_privacy">PROTEZIONE PRIVACY</string>
     <string name="pip_privacy_body">I video del Vault privato sono sempre protetti e vanno in pausa uscendo dall\'app. Non entrano mai in PiP, popup o audio in background.</string>
     <string name="decoder_header_pipeline">DECODER HW+ E FALLBACK</string>
@@ -1088,7 +1088,7 @@
     <string name="backup_restored_both">Ripristinate %1$d imp. e %2$d voci cronologia</string>
     <string name="backup_restore_failed">Ripristino backup non riuscito.</string>
     <string name="backup_restored_settings_only">Ripristinate %1$d impostazioni (cronologia invariata)</string>
-    <string name="backup_restore_settings_failed">Ripristino impostazioni non riuscito.</string>
+    <string name="backup_restore_settings_failed">Ripristino non riuscito.</string>
     <string name="backup_import_modal_title">Importa backup Onyx</string>
     <string name="backup_import_schema_date">Schema v%1$d • %2$s</string>
     <string name="backup_unknown_date">Data sconosciuta</string>
@@ -1099,7 +1099,7 @@
     <string name="backup_import_settings_only_btn">Solo impostazioni</string>
     <string name="about_version_info_label">Info versione Onyx</string>
     <string name="about_version_info_copied">Info versione copiate</string>
-    <string name="about_app_title">Onyx Video Player</string>
+    <string name="about_app_title">Onyx Lettore Video</string>
     <string name="about_version_build_format">Versione %1$s (Build %2$d)</string>
     <string name="about_tagline">Player video offline nativo e minimalista</string>
     <string name="about_android_api_format">Android %1$s • API %2$d</string>
@@ -1473,7 +1473,7 @@
     <string name="enum_layout_clean_list">Lista pulita</string>
     <string name="enum_layout_compact_list">Compatta</string>
     <string name="enum_layout_grid">Griglia</string>
-    <string name="enum_folder_glass_pockets">Glass Pockets</string>
+    <string name="enum_folder_glass_pockets">Tasche in vetro</string>
     <string name="enum_folder_folio">Folio</string>
     <string name="enum_clean_snug">Compatto</string>
     <string name="enum_clean_balanced">Bilanciato</string>
@@ -1494,7 +1494,7 @@
     <string name="enum_sort_video_count">N. video</string>
     <string name="enum_sort_status">Stato</string>
     <string name="enum_sort_resolution">Risoluzione</string>
-    <string name="enum_sort_frame_rate">Frame rate</string>
+    <string name="enum_sort_frame_rate">Frequenza fotogrammi</string>
     <string name="enum_order_desc">Decrescente</string>
     <string name="enum_order_asc">Crescente</string>
     <string name="enum_status_unwatched">Non visto</string>
@@ -1572,7 +1572,7 @@
     <string name="enum_indicator_cross_sub">Swipe dx = barra sx, sx = barra dx</string>
     <string name="enum_indicator_same">Stesso lato</string>
     <string name="enum_indicator_same_sub">Swipe dx = barra dx, sx = barra sx</string>
-    <string name="enum_scrub_fine_45">Fine (45s)</string>
+    <string name="enum_scrub_fine_45">Preciso (45s)</string>
     <string name="enum_scrub_balanced_90">Medio (90s)</string>
     <string name="enum_scrub_fast_180">Rapido (180s)</string>
     <string name="enum_size_default">Predefinito</string>
@@ -1590,7 +1590,7 @@
     <string name="enum_accent_gold">Oro ambrato</string>
     <string name="enum_accent_violet">Viola vivo</string>
     <string name="enum_accent_cyan">Ghiaccio ciano</string>
-    <string name="enum_accent_coral">Corallo tramonto</string>
+    <string name="enum_accent_coral">Corallo</string>
     <string name="enum_accent_copper">Bronzo rame</string>
     <string name="enum_glass_smoked">Carbone fumé</string>
     <string name="enum_glass_minimal">Opaco ultra-minimal</string>
@@ -1621,7 +1621,7 @@
     <string name="enum_ctrl_glow">Bagliore accento dinamico</string>
     <string name="enum_ctrl_glow_sub">Colore accento con alone radiale e bordi colorati</string>
     <string name="enum_ctrl_pure_glass_sub">Dischi in vetro ottico curvo con bordi speculari</string>
-    <string name="enum_ctrl_m3e">Material Expressive</string>
+    <string name="enum_ctrl_m3e">Material espressivo</string>
     <string name="enum_ctrl_m3e_sub">Pillole tonali e comandi mutaforma</string>
     <string name="enum_slider_default_sub">Traccia capsula 6dp con cursore verticale 4x18dp e punto</string>
     <string name="enum_slider_wavy">Ondulato</string>
@@ -1723,4 +1723,34 @@
     <string name="settings_hidden_count_badge">%1$d nascoste</string>
     <string name="settings_swipe_summary_format">Video: %1$s / %2$s • Cartelle: %3$s / %4$s</string>
     <string name="settings_folder_swipe_summary_format">Dx: %1$s • Sx: %2$s (1 colonna)</string>
+    <string name="gen_fp_enroll_first">Registra prima un\'impronta nelle Impostazioni Android</string>
+    <string name="cd_hold_compare_original">Tieni premuto: originale</string>
+    <string name="cd_drag_resize_popup">Trascina per ridimensionare</string>
+    <string name="cd_playback_error">Errore di riproduzione</string>
+    <string name="playback_error_code_format">Errore: %1$s</string>
+    <string name="inspector_no_active_media">Nessun file caricato.</string>
+    <string name="display_drawer_short_title">Schermo e colore</string>
+    <string name="display_rotate_canvas_short">Ruota video</string>
+    <string name="display_hud_telemetry_header">TELEMETRIA HUD</string>
+    <string name="display_battery_clock_short" formatted="false">Batteria % e orologio</string>
+    <string name="display_remaining_time_short">Tempo residuo sulla barra</string>
+    <string name="gesture_horiz_swipe_fine_desc">Secondi scorrimento (scalati dalla sensibilità)</string>
+    <string name="gesture_section_hud_lock_prefs">4. HUD E BLOCCO</string>
+    <string name="gesture_double_tap_back_exit">Doppio Indietro per uscire dal player</string>
+    <string name="update_downloading">Download in corso…</string>
+    <string name="update_downloaded_bytes_format">%1$s scaricati</string>
+    <string name="update_allow_install_hint">Consenti a Onyx di installare aggiornamenti nelle Impostazioni, poi torna e tocca Installa.</string>
+    <string name="update_ready_to_install_desc">Download completato. Pronto per installare %1$s.</string>
+    <string name="update_notice_default_title">Aggiornamento Onyx</string>
+    <string name="update_announcement_default_title">Avviso importante</string>
+    <string name="update_badge_important">IMPORTANTE</string>
+    <string name="update_section_whats_new">NOVITÀ</string>
+    <string name="update_section_details">DETTAGLI</string>
+    <string name="cd_update_version_to">a</string>
+    <string name="action_open_settings">Impostazioni</string>
+    <string name="action_install_now">Installa ora</string>
+    <string name="action_open_in_browser">Apri nel browser</string>
+    <string name="action_ignore">Ignora</string>
+    <string name="action_download">Scarica</string>
+    <string name="action_got_it">Ho capito</string>
 </resources>

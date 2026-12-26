@@ -27,6 +27,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
+import com.example.R
+import com.example.ui.components.OnyxAutoSizeText
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -1333,11 +1336,12 @@ internal fun FolioCompactStatusPills(
                     )
                     .padding(horizontal = horizontalPad, vertical = verticalPad)
             ) {
-                Text(
-                    text = "NEW",
+                OnyxAutoSizeText(
+                    text = stringResource(R.string.badge_new),
                     fontFamily = JetBrainsMonoFontFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 7.5.sp,
+                    maxFontSize = 7.5.sp,
+                    minFontSize = 5.sp,
                     letterSpacing = labelLetterSpacing,
                     lineHeight = labelLineHeight,
                     maxLines = 1,
@@ -1391,11 +1395,12 @@ internal fun FolioCompactStatusPills(
                     )
                     .padding(horizontal = horizontalPad, vertical = verticalPad)
             ) {
-                Text(
-                    text = "LAST",
+                OnyxAutoSizeText(
+                    text = stringResource(R.string.badge_last),
                     fontFamily = JetBrainsMonoFontFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 7.5.sp,
+                    maxFontSize = 7.5.sp,
+                    minFontSize = 5.sp,
                     letterSpacing = labelLetterSpacing,
                     lineHeight = labelLineHeight,
                     maxLines = 1,
@@ -1928,7 +1933,7 @@ internal fun OnyxFolioFolderCard(
                         Spacer(modifier = Modifier.width(if (isMini) 2.5.dp else 3.5.dp))
                         Icon(
                             imageVector = OnyxPinTopIcon,
-                            contentDescription = "Pinned",
+                            contentDescription = stringResource(R.string.cd_pinned),
                             tint = folioSubtitleColor.copy(alpha = 0.85f),
                             modifier = Modifier.size(pinSize)
                         )
@@ -1964,7 +1969,7 @@ internal fun OnyxFolioFolderCard(
             OnyxFolderOverlayCheckbox(
                 visible = isMultiSelectMode,
                 isSelected = isSelected,
-                contentDescription = "Select Folder",
+                contentDescription = stringResource(R.string.cd_select_folder),
                 accentColor = accentColor,
                 compact = isMini,
                 modifier = Modifier
@@ -2555,7 +2560,7 @@ internal fun OnyxGlassPocketUnboundCard(
                         Spacer(modifier = Modifier.width(3.5.dp))
                         Icon(
                             imageVector = OnyxPinTopIcon,
-                            contentDescription = "Pinned",
+                            contentDescription = stringResource(R.string.cd_pinned),
                             tint = subtitleColor.copy(alpha = 0.85f),
                             modifier = Modifier.size(if (isCompactSleeve) 11.dp else 12.dp)
                         )
@@ -2592,7 +2597,7 @@ internal fun OnyxGlassPocketUnboundCard(
         OnyxFolderOverlayCheckbox(
             visible = isMultiSelectMode,
             isSelected = isSelected,
-            contentDescription = "Select Folder",
+            contentDescription = stringResource(R.string.cd_select_folder),
             accentColor = accentColor,
             compact = isCompactSleeve,
             modifier = Modifier
@@ -3136,7 +3141,7 @@ private fun OnyxFolioUnboundCard(
                         Spacer(modifier = Modifier.width(3.5.dp))
                         Icon(
                             imageVector = OnyxPinTopIcon,
-                            contentDescription = "Pinned",
+                            contentDescription = stringResource(R.string.cd_pinned),
                             tint = folioUnboundSubtitleColor.copy(alpha = 0.85f),
                             modifier = Modifier.size(11.dp)
                         )
@@ -3173,7 +3178,7 @@ private fun OnyxFolioUnboundCard(
         OnyxFolderOverlayCheckbox(
             visible = isMultiSelectMode,
             isSelected = isSelected,
-            contentDescription = "Select Folder",
+            contentDescription = stringResource(R.string.cd_select_folder),
             accentColor = accentColor,
             compact = isCompactFolder,
             modifier = Modifier

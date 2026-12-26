@@ -33,6 +33,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import com.example.R
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -1278,8 +1281,9 @@ internal fun FrostedPocketFolderCard(
     val secondVideo = if (folder.videoCount >= 2) previewVideos.getOrNull(1) else null
     val thirdVideo = if (folder.videoCount >= 3) previewVideos.getOrNull(2) else null
 
+    val localizedCount = pluralStringResource(R.plurals.folder_video_count, folder.videoCount, folder.videoCount)
     val subtitleText = remember(
-        folder.videoCount,
+        localizedCount,
         folder.totalSizeBytes,
         globalSettings.showFolderVideoCount,
         globalSettings.showFolderTotalSize
@@ -1288,7 +1292,8 @@ internal fun FrostedPocketFolderCard(
             folder = folder,
             showVideoCount = globalSettings.showFolderVideoCount,
             showTotalSize = globalSettings.showFolderTotalSize,
-            compactUnits = false
+            compactUnits = false,
+            localizedVideoCountLabel = localizedCount
         )
     }
 
@@ -1539,7 +1544,7 @@ internal fun FrostedPocketFolderCard(
                         Spacer(modifier = Modifier.width(5.dp))
                         Icon(
                             imageVector = OnyxPinTopIcon,
-                            contentDescription = "Pinned",
+                            contentDescription = stringResource(R.string.cd_pinned),
                             tint = frostedSubtitleColor.copy(alpha = 0.85f),
                             modifier = Modifier.size(13.dp)
                         )
@@ -1573,7 +1578,7 @@ internal fun FrostedPocketFolderCard(
         OnyxFolderOverlayCheckbox(
             visible = isMultiSelectMode,
             isSelected = isSelected,
-            contentDescription = "Select Folder",
+            contentDescription = stringResource(R.string.cd_select_folder),
             accentColor = accentColor,
             compact = false,
             modifier = Modifier
@@ -2323,11 +2328,13 @@ internal fun TabbedPocketFolderCard(
     val thirdVideo = if (folder.videoCount >= 3) previewVideos.getOrNull(2) else null
     val glowBitmap = rememberFrostedBlurredThumbnail(frontVideo)
 
+    val localizedCount = pluralStringResource(R.plurals.folder_video_count, folder.videoCount, folder.videoCount)
     val subtitleText = formatFolderMetaSubtitle(
         folder = folder,
         showVideoCount = globalSettings.showFolderVideoCount,
         showTotalSize = globalSettings.showFolderTotalSize,
-        compactUnits = false
+        compactUnits = false,
+        localizedVideoCountLabel = localizedCount
     )
 
     val interactionSource = remember { MutableInteractionSource() }
@@ -2570,7 +2577,7 @@ internal fun TabbedPocketFolderCard(
                             Spacer(modifier = Modifier.width(4.dp))
                             Icon(
                                 imageVector = OnyxPinTopIcon,
-                                contentDescription = "Pinned",
+                                contentDescription = stringResource(R.string.cd_pinned),
                                 tint = tabSpec.subtitleColor.copy(alpha = 0.85f),
                                 modifier = Modifier.size(12.dp)
                             )
@@ -2916,18 +2923,22 @@ internal fun SleevePocketFolderCard(
     val frontVideo = previewVideos.firstOrNull()
     val secondVideo = if (folder.videoCount >= 2) previewVideos.getOrNull(1) else null
     val thirdVideo = if (folder.videoCount >= 3) previewVideos.getOrNull(2) else null
+    val localizedCount = pluralStringResource(R.plurals.folder_video_count, folder.videoCount, folder.videoCount)
+    val fallbackFolderLabel = stringResource(R.string.detail_label_folder)
     val subtitleText = remember(
-        folder.videoCount,
+        localizedCount,
         folder.totalSizeBytes,
         globalSettings.showFolderVideoCount,
-        globalSettings.showFolderTotalSize
+        globalSettings.showFolderTotalSize,
+        fallbackFolderLabel
     ) {
         formatFolderMetaSubtitle(
             folder = folder,
             showVideoCount = globalSettings.showFolderVideoCount,
             showTotalSize = globalSettings.showFolderTotalSize,
-            compactUnits = false
-        ).ifEmpty { "Folder" }
+            compactUnits = false,
+            localizedVideoCountLabel = localizedCount
+        ).ifEmpty { fallbackFolderLabel }
     }
     val showNew = globalSettings.showFolderNewTag && folder.newVideoCount > 0
     val showLast = globalSettings.highlightLastMediaInFolder && folder.containsLastPlayed
@@ -3284,7 +3295,7 @@ private fun SleevePocketFolderCardContent(
                 OnyxFolderOverlayCheckbox(
                     visible = isMultiSelectMode,
                     isSelected = isSelected,
-                    contentDescription = "Select Folder",
+                    contentDescription = stringResource(R.string.cd_select_folder),
                     accentColor = accentColor,
                     compact = false,
                     modifier = Modifier
@@ -3327,7 +3338,7 @@ private fun SleevePocketFolderCardContent(
                             Spacer(modifier = Modifier.width(4.dp))
                             Icon(
                                 imageVector = OnyxPinTopIcon,
-                                contentDescription = "Pinned",
+                                contentDescription = stringResource(R.string.cd_pinned),
                                 tint = sleeveSpec.subtitleColor.copy(alpha = 0.85f),
                                 modifier = Modifier.size(12.dp)
                             )
@@ -3422,7 +3433,7 @@ private fun SleevePocketFolderCardContent(
             OnyxFolderOverlayCheckbox(
                 visible = isMultiSelectMode,
                 isSelected = isSelected,
-                contentDescription = "Select Folder",
+                contentDescription = stringResource(R.string.cd_select_folder),
                 accentColor = accentColor,
                 compact = false,
                 modifier = Modifier
@@ -3465,7 +3476,7 @@ private fun SleevePocketFolderCardContent(
                         Spacer(modifier = Modifier.width(4.dp))
                         Icon(
                             imageVector = OnyxPinTopIcon,
-                            contentDescription = "Pinned",
+                            contentDescription = stringResource(R.string.cd_pinned),
                             tint = sleeveSubtitleColor.copy(alpha = 0.85f),
                             modifier = Modifier.size(12.dp)
                         )

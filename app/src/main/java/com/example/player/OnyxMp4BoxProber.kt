@@ -107,7 +107,7 @@ object OnyxMp4BoxProber {
     }
 
     fun probe(context: Context, uri: Uri): Mp4BoxProbeResult? {
-        val scheme = uri.scheme?.lowercase()
+        val scheme = uri.scheme?.lowercase(java.util.Locale.ROOT)
         if (scheme == null || scheme == "file") {
             val path = uri.path ?: return null
             return probe(File(path))

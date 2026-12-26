@@ -32,6 +32,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import com.example.R
 import com.example.data.NocturnePrefs
+import com.example.locale.OnyxLocaleManager
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -409,7 +410,8 @@ object OnyxFloatingPopupManager {
             setImageResource(R.drawable.ic_pip_resize)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
             alpha = 0.85f
-            contentDescription = "Drag to Resize Popup"
+            contentDescription = OnyxLocaleManager.getLocalizedContext(appContext)
+                .getString(R.string.cd_drag_resize_popup)
             val pad = (6f * density).roundToInt()
             setPadding(pad, pad, pad, pad)
             layoutParams = FrameLayout.LayoutParams(

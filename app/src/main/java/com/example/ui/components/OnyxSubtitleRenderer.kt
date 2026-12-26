@@ -631,7 +631,7 @@ fun parseSubtitleMarkupToAnnotatedString(markup: String): AnnotatedString {
                 append(markup.substring(cursor, match.range.first))
             }
             val isClose = match.groupValues[1] == "/"
-            when (match.groupValues[2].lowercase()) {
+            when (match.groupValues[2].lowercase(java.util.Locale.ROOT)) {
                 "i" -> {
                     if (!isClose) {
                         italicStack.addLast(length)

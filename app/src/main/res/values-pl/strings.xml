@@ -83,7 +83,7 @@
     <string name="section_favorite_videos">ULUBIONE WIDEO</string>
     <string name="section_matching_folders">PASUJĄCE FOLDERY</string>
     <string name="section_matching_local_videos">PASUJĄCE WIDEO</string>
-    <string name="badge_new">NEW</string>
+    <string name="badge_new">NOWE</string>
     <string name="badge_last">OST.</string>
     <string name="badge_pin">PIN</string>
     <string name="batch_fav">Ulub.</string>
@@ -107,7 +107,7 @@
     <string name="menu_file_details">Szczegóły pliku</string>
     <string name="menu_remove_from_history">Usuń z historii</string>
     <string name="action_unfavorite">Usuń ulub.</string>
-    <string name="limited_access_banner">Ograniczony dostęp • Zarządzaj</string>
+    <string name="limited_access_banner">Częściowy • Zarządzaj</string>
     <string name="cd_dismiss_limited_access">Zamknij powiadomienie</string>
     <string name="cd_video_library_permission">Uprawnienia biblioteki wideo</string>
     <string name="permission_video_access_title">Wymagany dostęp do wideo</string>
@@ -554,7 +554,7 @@
     <string name="cd_next_icons_page">Następna strona ikon</string>
     <string name="action_apply">Zastosuj</string>
     <string name="cd_active_on_hud">Aktywne na HUD</string>
-    <string name="cd_hold_to_drag">Przytrzymaj 0,5 s, aby przenieść</string>
+    <string name="cd_hold_to_drag">Przytrzymaj 0,5 s</string>
     <string name="hud_tile_hw_accel">Akcel. HW+</string>
     <string name="hud_tile_subtitles">Napisy</string>
     <string name="hud_tile_pip_window">Okno PiP</string>
@@ -638,7 +638,7 @@
     <string name="eq_enable_label">Włącz korektor</string>
     <string name="cd_reset_eq">Resetuj korektor</string>
     <string name="eq_bass_boost">Podbicie basu</string>
-    <string name="eq_loudness_boost">Głośność (100%–200%)</string>
+    <string name="eq_loudness_boost" formatted="false">Głośność (100%–200%)</string>
     <string name="cd_close_overlay">Zamknij panel</string>
     <string name="audio_disable_mute_track">Wyłącz / wycisz audio</string>
     <string name="audio_use_sw_decoder">Dekoder audio SW</string>
@@ -678,7 +678,7 @@
     <string name="subtitle_font_applied">Zastosowano czcionkę napisów: %1$s</string>
     <string name="subtitle_image_based_notice">Ścieżki PGS i VobSub są obrazkowe i zachowują wbudowany styl.</string>
     <string name="modal_playback_speed_title">Prędkość</string>
-    <string name="cd_close_playback_speed">Zamknij prędkość odtwarzania</string>
+    <string name="cd_close_playback_speed">Zamknij prędkość</string>
     <string name="cd_close_network_stream">Zamknij strumień sieciowy</string>
     <string name="modal_sleep_timer_title">Wyłącznik czasowy</string>
     <string name="cd_close_sleep_timer">Zamknij wyłącznik czasowy</string>
@@ -748,8 +748,8 @@
     <string name="gesture_volume_swipe">Gest regulacji głośności</string>
     <string name="gesture_brightness_swipe">Gest regulacji jasności</string>
     <string name="gesture_horizontal_seek">Przewijanie poziome</string>
-    <string name="gesture_pinch_zoom">Powiększanie szczypaniem</string>
-    <string name="gesture_zoom_pan">Powiększenie i przesuwanie</string>
+    <string name="gesture_pinch_zoom">Przybliż palcami</string>
+    <string name="gesture_zoom_pan">Zoom i ruch</string>
     <string name="gesture_section_hud_prefs">4. PREFERENCJE HUD</string>
     <string name="gesture_hud_auto_hide">Opóźnienie ukrywania HUD</string>
     <string name="settings_cat_root_subtitle">Globalna konfiguracja Onyx</string>
@@ -872,7 +872,7 @@
     <string name="list_scroll_last_desc">Automatycznie przewiń do ostatnio odtwarzanego wideo po otwarciu listy</string>
     <string name="list_select_thumb_title">Wybór przez miniaturę</string>
     <string name="list_select_thumb_desc">Dotknięcie miniatury zaznacza element w trybie zbiorczym zamiast odtwarzać</string>
-    <string name="list_floating_resume_title">Pływający przycisk wznawiania</string>
+    <string name="list_floating_resume_title">Pływający przycisk Wznów</string>
     <string name="list_floating_resume_desc">Pokaż pływający przycisk do wznowienia ostatniego wideo</string>
     <string name="list_smart_resume_title">Inteligentne wznawianie folderów</string>
     <string name="list_smart_resume_desc">Wznawiaj ostatnie wideo w otwartym folderze lub playliście zamiast globalnie</string>
@@ -1006,7 +1006,7 @@
     <string name="decoder_correct_aspect_desc">Uwzględniaj metadane DAR/SAR kontenera nawet przy różnicach strumienia</string>
     <string name="decoder_header_calibrate">KALIBRACJA POZYCJI ODTWARZANIA</string>
     <string name="decoder_av_calibration_title">Globalna kalibracja A/V</string>
-    <string name="decoder_reset_zero">Reset 0.00s</string>
+    <string name="decoder_reset_zero">Zeruj 0,00s</string>
     <string name="audio_header_preferred_lang">PREFEROWANY JĘZYK AUDIO</string>
     <string name="audio_preferred_lang_title">Preferowany język audio</string>
     <string name="audio_preferred_lang_desc">Automatycznie wybiera ścieżkę audio (Zapamiętanie stanu ma priorytet)</string>
@@ -1133,7 +1133,7 @@
     <string name="backup_import_settings_only_btn">Tylko ustawienia</string>
     <string name="about_version_info_label">Info o wersji Onyx</string>
     <string name="about_version_info_copied">Skopiowano info o wersji</string>
-    <string name="about_app_title">Onyx Video Player</string>
+    <string name="about_app_title">Odtwarzacz wideo Onyx</string>
     <string name="about_version_build_format">Wersja %1$s (Kompilacja %2$d)</string>
     <string name="about_tagline">Minimalistyczny natywny odtwarzacz wideo offline</string>
     <string name="about_android_api_format">Android %1$s • API %2$d</string>
@@ -1767,4 +1767,34 @@
     <string name="settings_hidden_count_badge">Ukryte: %1$d</string>
     <string name="settings_swipe_summary_format">Wideo: %1$s / %2$s • Foldery: %3$s / %4$s</string>
     <string name="settings_folder_swipe_summary_format">Prawo: %1$s • Lewo: %2$s (1 kolumna)</string>
+    <string name="gen_fp_enroll_first">Najpierw dodaj odcisk palca w Ustawieniach Androida</string>
+    <string name="cd_hold_compare_original">Przytrzymaj: oryginał</string>
+    <string name="cd_drag_resize_popup">Przeciągnij, by zmienić rozmiar</string>
+    <string name="cd_playback_error">Błąd odtwarzania</string>
+    <string name="playback_error_code_format">Błąd: %1$s</string>
+    <string name="inspector_no_active_media">Brak załadowanych mediów.</string>
+    <string name="display_drawer_short_title">Ekran i kolor</string>
+    <string name="display_rotate_canvas_short">Obróć obraz</string>
+    <string name="display_hud_telemetry_header">TELEMETRIA HUD</string>
+    <string name="display_battery_clock_short" formatted="false">Bateria % i zegar</string>
+    <string name="display_remaining_time_short">Pozostały czas na pasku</string>
+    <string name="gesture_horiz_swipe_fine_desc">Sekundy przesuwu (zależnie od suwaka)</string>
+    <string name="gesture_section_hud_lock_prefs">4. HUD I BLOKADA</string>
+    <string name="gesture_double_tap_back_exit">Podwójne Wstecz, aby wyjść z odtwarzacza</string>
+    <string name="update_downloading">Pobieranie aktualizacji…</string>
+    <string name="update_downloaded_bytes_format">Pobrano: %1$s</string>
+    <string name="update_allow_install_hint">Zezwól Onyx na instalację aktualizacji w Ustawieniach, a potem wróć i kliknij Zainstaluj.</string>
+    <string name="update_ready_to_install_desc">Pobieranie ukończone. Gotowe do instalacji %1$s.</string>
+    <string name="update_notice_default_title">Dostępna aktualizacja</string>
+    <string name="update_announcement_default_title">Ważna informacja</string>
+    <string name="update_badge_important">WAŻNE</string>
+    <string name="update_section_whats_new">CO NOWEGO</string>
+    <string name="update_section_details">SZCZEGÓŁY</string>
+    <string name="cd_update_version_to">na</string>
+    <string name="action_open_settings">Ustawienia</string>
+    <string name="action_install_now">Zainstaluj</string>
+    <string name="action_open_in_browser">Otwórz w przeglądarce</string>
+    <string name="action_ignore">Ignoruj</string>
+    <string name="action_download">Pobierz</string>
+    <string name="action_got_it">OK</string>
 </resources>

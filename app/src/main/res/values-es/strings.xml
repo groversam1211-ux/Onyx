@@ -107,7 +107,7 @@
     <string name="menu_file_details">Detalles</string>
     <string name="menu_remove_from_history">Quitar del historial</string>
     <string name="action_unfavorite">No favorito</string>
-    <string name="limited_access_banner">Acceso limitado • Gestionar</string>
+    <string name="limited_access_banner">Acceso parcial • Editar</string>
     <string name="cd_dismiss_limited_access">Descartar aviso de acceso limitado</string>
     <string name="cd_video_library_permission">Permiso de biblioteca de videos</string>
     <string name="permission_video_access_title">Acceso a videos requerido</string>
@@ -591,7 +591,7 @@
     <string name="inspector_title">Inspector de medios y códec</string>
     <string name="inspector_section_file_storage">ARCHIVO Y MEMORIA</string>
     <string name="inspector_label_filename">Archivo</string>
-    <string name="inspector_size_bytes_format">%1$s (%2$d bytes)</string>
+    <string name="inspector_size_bytes_format">%1$s (%2$d B)</string>
     <string name="inspector_label_full_path">Ruta completa</string>
     <string name="inspector_section_video_stream">PISTA DE VIDEO</string>
     <string name="inspector_label_active_engine">Motor activo</string>
@@ -606,7 +606,7 @@
     <string name="eq_enable_label">Activar ecualizador</string>
     <string name="cd_reset_eq">Restab. EQ</string>
     <string name="eq_bass_boost">Graves</string>
-    <string name="eq_loudness_boost">Volumen extra (100%–200%)</string>
+    <string name="eq_loudness_boost" formatted="false">Volumen extra (100%–200%)</string>
     <string name="cd_close_overlay">Cerrar panel</string>
     <string name="audio_disable_mute_track">Desactivar / Silenciar pista</string>
     <string name="audio_use_sw_decoder">Decodificador audio SW</string>
@@ -676,7 +676,7 @@
     <string name="online_sub_searching">Buscando en OpenSubtitles…</string>
     <string name="online_sub_empty_results">Sin subtítulos para &quot;%1$s&quot;. Acorta el título o cambia el idioma.</string>
     <string name="online_sub_exact_match">Coincidencia</string>
-    <string name="online_sub_dl_count_format">%1$s dl</string>
+    <string name="online_sub_dl_count_format">%1$s desc.</string>
     <string name="cd_download_subtitle">Bajar subtítulo</string>
     <string name="telemetry_stats_header">DATOS TÉCNICOS</string>
     <string name="cd_close_stats_for_nerds">Cerrar datos técnicos</string>
@@ -741,7 +741,7 @@
     <string name="settings_cat_audio_subtitle">Límite 200%, canales, enfoque y auriculares</string>
     <string name="settings_cat_subtitle_subtitle">Estilos, tamaño, posición y autocarga .srt</string>
     <string name="settings_cat_subtitle_font_title">Fuente subtítulos</string>
-    <string name="settings_cat_general_title">General y datos</string>
+    <string name="settings_cat_general_title">General y herram.</string>
     <string name="settings_cat_general_subtitle">Red, archivos externos, copias y diagnóstico</string>
     <string name="settings_cat_about_title">Acerca de</string>
     <string name="settings_cat_about_subtitle">Versión, motor, licencias y diagnóstico</string>
@@ -1081,7 +1081,7 @@
     <string name="backup_open_write_failed">No se pudo abrir el archivo destino para escribir.</string>
     <string name="backup_exported_counts">Copia exportada (%1$d ajustes, %2$d de historial)</string>
     <string name="backup_exported_ok">Copia exportada con éxito</string>
-    <string name="backup_export_failed">Error al exportar el archivo de copia.</string>
+    <string name="backup_export_failed">Error al exportar la copia.</string>
     <string name="backup_file_too_large">El archivo supera el tamaño máximo admitido.</string>
     <string name="backup_read_failed">No se pudo leer el archivo seleccionado.</string>
     <string name="backup_invalid_file">Archivo de copia Onyx inválido o dañado.</string>
@@ -1128,7 +1128,7 @@
     <string name="about_cd_collapse_diag">Contraer diagnóstico</string>
     <string name="about_cd_expand_diag">Expandir diagnóstico</string>
     <string name="about_no_crashes_device">No se han registrado fallos en este dispositivo.</string>
-    <string name="about_crash_log_label">Registro de fallos Onyx</string>
+    <string name="about_crash_log_label">Registro de fallos</string>
     <string name="about_crash_log_copied">Registro copiado</string>
     <string name="about_copy_log_btn">Copiar log</string>
     <string name="licenses_modal_native_title">Avisos de depend. nativas</string>
@@ -1194,7 +1194,7 @@
     <string name="search_bc_audio">Ajustes › Audio y volumen</string>
     <string name="search_bc_bg_pip">Ajustes › Segundo plano y PiP</string>
     <string name="search_bc_backup_data">Ajustes › Copias y datos</string>
-    <string name="search_bc_general_vault">Ajustes › General y datos › Bóveda</string>
+    <string name="search_bc_general_vault">Ajustes › General y herram. › Bóveda</string>
     <string name="search_bc_general">Ajustes › General y herram.</string>
     <string name="search_bc_language">Ajustes › General y herram. › Idioma</string>
     <string name="search_bc_list_scanner">Ajustes › Lista y escáner</string>
@@ -1463,7 +1463,7 @@
     <string name="enum_aspect_1_1">1:1 Cuadrado</string>
     <string name="enum_aspect_original_px">100% Píxeles originales</string>
     <string name="aspect_21_9_short">21:9 Cine</string>
-    <string name="aspect_18_9_short">18:9 FullVision</string>
+    <string name="aspect_18_9_short">18:9 Panorámica</string>
     <string name="enum_loop_off">Sin bucle</string>
     <string name="enum_loop_one">Repetir uno</string>
     <string name="enum_loop_folder">Repetir carp.</string>
@@ -1473,7 +1473,7 @@
     <string name="enum_layout_clean_list">Lista limpia</string>
     <string name="enum_layout_compact_list">Compacta</string>
     <string name="enum_layout_grid">Cuadrícula</string>
-    <string name="enum_folder_glass_pockets">Glass Pockets</string>
+    <string name="enum_folder_glass_pockets">Bolsillos de cristal</string>
     <string name="enum_folder_folio">Folio</string>
     <string name="enum_clean_snug">Ajustada</string>
     <string name="enum_clean_balanced">Equilibrada</string>
@@ -1621,7 +1621,7 @@
     <string name="enum_ctrl_glow">Brillo acento dinámico</string>
     <string name="enum_ctrl_glow_sub">Color de acento con halo radial suave y bordes tintados</string>
     <string name="enum_ctrl_pure_glass_sub">Discos ópticos translúcidos con reflejos direccionales</string>
-    <string name="enum_ctrl_m3e">Material Expressive</string>
+    <string name="enum_ctrl_m3e">Material expresivo</string>
     <string name="enum_ctrl_m3e_sub">Píldoras tonales y controles adaptables</string>
     <string name="enum_slider_default_sub">Pista cápsula 6dp con tirador vertical 4x18dp y punto final</string>
     <string name="enum_slider_wavy">Ondulado</string>
@@ -1723,4 +1723,34 @@
     <string name="settings_hidden_count_badge">%1$d ocultas</string>
     <string name="settings_swipe_summary_format">Vídeos: %1$s / %2$s • Carpetas: %3$s / %4$s</string>
     <string name="settings_folder_swipe_summary_format">Der.: %1$s • Izq.: %2$s (una columna)</string>
+    <string name="gen_fp_enroll_first">Registra primero una huella en Ajustes de Android</string>
+    <string name="cd_hold_compare_original">Mantén para ver original</string>
+    <string name="cd_drag_resize_popup">Arrastra para ajustar popup</string>
+    <string name="cd_playback_error">Error de reproducción</string>
+    <string name="playback_error_code_format">Error: %1$s</string>
+    <string name="inspector_no_active_media">No hay ningún medio cargado.</string>
+    <string name="display_drawer_short_title">Pantalla y color</string>
+    <string name="display_rotate_canvas_short">Girar vídeo</string>
+    <string name="display_hud_telemetry_header">TELEMETRÍA HUD</string>
+    <string name="display_battery_clock_short" formatted="false">Batería % y reloj local</string>
+    <string name="display_remaining_time_short">Tiempo restante en barra</string>
+    <string name="gesture_horiz_swipe_fine_desc">Segundos al deslizar (ajustado por sensibilidad)</string>
+    <string name="gesture_section_hud_lock_prefs">4. HUD Y BLOQUEO</string>
+    <string name="gesture_double_tap_back_exit">Doble toque Atrás para salir del reproductor</string>
+    <string name="update_downloading">Descargando act.…</string>
+    <string name="update_downloaded_bytes_format">%1$s descargados</string>
+    <string name="update_allow_install_hint">Permite a Onyx instalar actualizaciones una vez en Ajustes, luego vuelve y pulsa Instalar.</string>
+    <string name="update_ready_to_install_desc">Descarga completa. Listo para instalar %1$s.</string>
+    <string name="update_notice_default_title">Actualización disponible</string>
+    <string name="update_announcement_default_title">Aviso importante</string>
+    <string name="update_badge_important">IMPORTANTE</string>
+    <string name="update_section_whats_new">NOVEDADES</string>
+    <string name="update_section_details">DETALLES</string>
+    <string name="cd_update_version_to">a</string>
+    <string name="action_open_settings">Abrir Ajustes</string>
+    <string name="action_install_now">Instalar ahora</string>
+    <string name="action_open_in_browser">Abrir en navegador</string>
+    <string name="action_ignore">Ignorar</string>
+    <string name="action_download">Descargar</string>
+    <string name="action_got_it">Entendido</string>
 </resources>

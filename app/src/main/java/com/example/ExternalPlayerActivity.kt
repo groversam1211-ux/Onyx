@@ -163,7 +163,7 @@ class ExternalPlayerActivity : ComponentActivity() {
     }
 
     private fun isUriReadableSafely(uri: Uri): Boolean {
-        val scheme = uri.scheme?.lowercase().orEmpty()
+        val scheme = uri.scheme?.lowercase(java.util.Locale.ROOT).orEmpty()
         if (scheme == "http" || scheme == "https" || scheme == "rtsp") return true
         if (scheme == "file") {
             val path = uri.path ?: return false

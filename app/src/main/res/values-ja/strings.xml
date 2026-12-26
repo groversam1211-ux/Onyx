@@ -83,7 +83,7 @@
     <string name="section_favorite_videos">お気に入り動画</string>
     <string name="section_matching_folders">一致するフォルダ</string>
     <string name="section_matching_local_videos">一致する動画</string>
-    <string name="badge_new">NEW</string>
+    <string name="badge_new">新着</string>
     <string name="badge_last">前回</string>
     <string name="badge_pin">固定</string>
     <string name="batch_fav">お気入</string>
@@ -590,7 +590,7 @@
     <string name="eq_enable_label">イコライザーを有効化</string>
     <string name="cd_reset_eq">EQ をリセット</string>
     <string name="eq_bass_boost">低音ブースト</string>
-    <string name="eq_loudness_boost">ラウドネスブースト (100%–200%)</string>
+    <string name="eq_loudness_boost" formatted="false">ラウドネスブースト (100%–200%)</string>
     <string name="cd_close_overlay">オーバーレイを閉じる</string>
     <string name="audio_disable_mute_track">音声を無効 / ミュート</string>
     <string name="audio_use_sw_decoder">SW 音声デコーダーを使用</string>
@@ -673,7 +673,7 @@
     <string name="telemetry_bitrate_buf_ram">ビットレート: %1$d kbps | バッファ: %2$ds | RAM: %3$d MB</string>
     <string name="cd_previous_chapter">前のチャプター</string>
     <string name="chapters_title">チャプター</string>
-    <string name="chapter_pill_format">Ch. %1$d • %2$s</string>
+    <string name="chapter_pill_format">第%1$d章 • %2$s</string>
     <string name="cd_open_chapters_drawer">チャプターを開く</string>
     <string name="cd_next_chapter">次のチャプター</string>
     <string name="chapters_empty_body">この動画には埋め込みチャプターがありません</string>
@@ -1701,4 +1701,34 @@
     <string name="settings_hidden_count_badge">%1$d 件非表示</string>
     <string name="settings_swipe_summary_format">動画: %1$s / %2$s • フォルダ: %3$s / %4$s</string>
     <string name="settings_folder_swipe_summary_format">右: %1$s • 左: %2$s (1列表示)</string>
+    <string name="gen_fp_enroll_first">先に Android の設定で指紋を登録してください</string>
+    <string name="cd_hold_compare_original">長押しで元画像と比較</string>
+    <string name="cd_drag_resize_popup">ドラッグしてサイズ変更</string>
+    <string name="cd_playback_error">再生エラー</string>
+    <string name="playback_error_code_format">エラー: %1$s</string>
+    <string name="inspector_no_active_media">メディアが読み込まれていません。</string>
+    <string name="display_drawer_short_title">表示とカラー</string>
+    <string name="display_rotate_canvas_short">映像を回転</string>
+    <string name="display_hud_telemetry_header">HUD 統計</string>
+    <string name="display_battery_clock_short" formatted="false">電池 % と現在時刻</string>
+    <string name="display_remaining_time_short">残り時間を表示</string>
+    <string name="gesture_horiz_swipe_fine_desc">全画面スワイプ秒数（微調整で倍率変更）</string>
+    <string name="gesture_section_hud_lock_prefs">4. HUD とロック設定</string>
+    <string name="gesture_double_tap_back_exit">戻るボタン2回押しでプレーヤーを終了</string>
+    <string name="update_downloading">更新をダウンロード中…</string>
+    <string name="update_downloaded_bytes_format">%1$s ダウンロード済み</string>
+    <string name="update_allow_install_hint">設定で Onyx に更新のインストールを許可してから、ここに戻って「今すぐインストール」をタップしてください。</string>
+    <string name="update_ready_to_install_desc">ダウンロード完了。%1$s をインストールできます。</string>
+    <string name="update_notice_default_title">Onyx の更新があります</string>
+    <string name="update_announcement_default_title">重要なお知らせ</string>
+    <string name="update_badge_important">重要</string>
+    <string name="update_section_whats_new">更新内容</string>
+    <string name="update_section_details">詳細</string>
+    <string name="cd_update_version_to">から</string>
+    <string name="action_open_settings">設定を開く</string>
+    <string name="action_install_now">今すぐ更新</string>
+    <string name="action_open_in_browser">ブラウザで開く</string>
+    <string name="action_ignore">無視</string>
+    <string name="action_download">ダウンロード</string>
+    <string name="action_got_it">了解</string>
 </resources>

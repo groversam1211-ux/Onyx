@@ -2975,7 +2975,7 @@ class VideoLibraryScanner(
                 width = width,
                 height = height,
                 frameRate = 0f,
-                bucketId = folderName.lowercase().replace(" ", "_"),
+                bucketId = folderName.lowercase(java.util.Locale.ROOT).replace(" ", "_"),
                 bucketName = folderName,
                 path = uri.toString(),
                 mimeType = "video/mp4",

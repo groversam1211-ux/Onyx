@@ -49,12 +49,14 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.model.VideoDisplaySettings
 import com.example.model.VideoPicturePreset
 import com.example.ui.components.OnyxSwitch
@@ -100,8 +102,9 @@ fun OnyxDisplayFilterContent(
     val saturationText = "${settings.saturationPercent.roundToInt()}%"
     val warmthText = "${settings.warmthTint.roundToInt()}%"
 
+    val holdCompareOriginalCd = stringResource(R.string.cd_hold_compare_original)
     PlayerFloatingSideTile(
-        title = "Display & Color",
+        title = stringResource(R.string.display_drawer_short_title),
         onClose = onClose,
         useLazyContainer = true,
         headerTrailingContent = {
@@ -139,7 +142,7 @@ fun OnyxDisplayFilterContent(
                         )
                         .alpha(if (hasActiveColorGrading || isComparingOriginal) 1f else 0.42f)
                         .semantics {
-                            contentDescription = "Hold to compare Original"
+                            contentDescription = holdCompareOriginalCd
                         }
                         .pointerInput(Unit) {
                             awaitEachGesture {
@@ -195,7 +198,7 @@ fun OnyxDisplayFilterContent(
                         .testTag("reset_colors_button")
                 ) {
                     Text(
-                        text = "Reset",
+                        text = stringResource(R.string.action_reset),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 11.sp,
@@ -286,7 +289,7 @@ fun OnyxDisplayFilterContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 OnyxDisplayFilterSlider(
-                    label = "Brightness",
+                    label = stringResource(R.string.display_brightness),
                     valueText = brightnessText,
                     value = settings.brightnessOffset,
                     minValue = -50f,
@@ -302,7 +305,7 @@ fun OnyxDisplayFilterContent(
                 )
 
                 OnyxDisplayFilterSlider(
-                    label = "Contrast",
+                    label = stringResource(R.string.display_contrast),
                     valueText = contrastText,
                     value = settings.contrastPercent,
                     minValue = 50f,
@@ -318,7 +321,7 @@ fun OnyxDisplayFilterContent(
                 )
 
                 OnyxDisplayFilterSlider(
-                    label = "Saturation",
+                    label = stringResource(R.string.display_saturation),
                     valueText = saturationText,
                     value = settings.saturationPercent,
                     minValue = 0f,
@@ -334,7 +337,7 @@ fun OnyxDisplayFilterContent(
                 )
 
                 OnyxDisplayFilterSlider(
-                    label = "Warmth / Night Tint",
+                    label = stringResource(R.string.display_warmth_tint),
                     valueText = warmthText,
                     value = settings.warmthTint,
                     minValue = 0f,
@@ -358,7 +361,7 @@ fun OnyxDisplayFilterContent(
 
             // 2. Borderless Video Geometry controls
             Text(
-                text = "VIDEO GEOMETRY",
+                text = stringResource(R.string.display_section_video_geometry),
                 fontFamily = JetBrainsMonoFontFamily,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 11.sp,
@@ -375,7 +378,7 @@ fun OnyxDisplayFilterContent(
                     .padding(vertical = 4.dp)
             ) {
                 Text(
-                    text = "Mirror Horizontally",
+                    text = stringResource(R.string.display_mirror_horizontal),
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.Medium,
                     fontSize = 13.sp,
@@ -389,7 +392,7 @@ fun OnyxDisplayFilterContent(
 
             Spacer(modifier = Modifier.height(10.dp))
             Text(
-                text = "Rotate Canvas",
+                text = stringResource(R.string.display_rotate_canvas_short),
                 fontFamily = SpaceGroteskFontFamily,
                 fontWeight = FontWeight.Medium,
                 fontSize = 13.sp,
@@ -435,7 +438,7 @@ fun OnyxDisplayFilterContent(
 
             // 3. Borderless HUD Telemetry Visibility controls
             Text(
-                text = "HUD TELEMETRY",
+                text = stringResource(R.string.display_hud_telemetry_header),
                 fontFamily = JetBrainsMonoFontFamily,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 11.sp,
@@ -452,7 +455,7 @@ fun OnyxDisplayFilterContent(
                     .padding(vertical = 4.dp)
             ) {
                 Text(
-                    text = "Battery % & Local Clock",
+                    text = stringResource(R.string.display_battery_clock_short),
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.Medium,
                     fontSize = 13.sp,
@@ -473,7 +476,7 @@ fun OnyxDisplayFilterContent(
                     .padding(vertical = 4.dp)
             ) {
                 Text(
-                    text = "Remaining Time on Timeline",
+                    text = stringResource(R.string.display_remaining_time_short),
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.Medium,
                     fontSize = 13.sp,

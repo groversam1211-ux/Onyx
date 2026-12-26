@@ -78,7 +78,7 @@ class SeekableMkvExtractorsFactory(
         responseHeaders: Map<String, List<String>>
     ): Array<Extractor> {
         val extractors = delegate.createExtractors(uri, responseHeaders)
-        val scheme = uri.scheme?.lowercase()
+        val scheme = uri.scheme?.lowercase(java.util.Locale.ROOT)
         if (scheme != null && scheme != "content" && scheme != "file") {
             return extractors
         }
@@ -207,7 +207,7 @@ internal class SeekableMkvFallbackExtractor(
                     return
                 }
                 val durationUs = seekMap.durationUs
-                val scheme = uri.scheme?.lowercase()
+                val scheme = uri.scheme?.lowercase(java.util.Locale.ROOT)
                 if (scheme == null || scheme == "content" || scheme == "file") {
                     val effectiveVideoTrack = if (videoTrackNumber > 0) videoTrackNumber else 1
                     val fallbackSeekMap = PartialMkvSeekMap.tryBuildFallbackSeekMap(
@@ -1546,7 +1546,7 @@ internal class PartialMkvSeekMap(
         }
 
         internal fun openReadablePfd(context: Context, uri: Uri): ParcelFileDescriptor? {
-            val scheme = uri.scheme?.lowercase()
+            val scheme = uri.scheme?.lowercase(java.util.Locale.ROOT)
             if (scheme == "file" || scheme == null) {
                 val path = uri.path
                 if (!path.isNullOrBlank()) {

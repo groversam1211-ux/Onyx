@@ -3421,7 +3421,7 @@ private fun OnyxTopOverflowMenuOverlay(
                             state.close()
                             onSelectNavTab(tab)
                         },
-                        modifier = Modifier.testTag("capsule_menu_nav_${tab.name.lowercase()}")
+                        modifier = Modifier.testTag("capsule_menu_nav_${tab.name.lowercase(java.util.Locale.ROOT)}")
                     )
                 }
                 if (otherMenuItemCount > 0) {
@@ -5003,6 +5003,11 @@ internal fun OnyxHomeTabContent(
                         val pocketItemContentType = "folder_glass_pocket_${pocketStyle.name}"
                         @Composable
                         fun rememberGlassUnboundCardData(folder: VideoFolder): FolioCardData {
+                            val localizedVideoCount = pluralStringResource(
+                                R.plurals.folder_video_count,
+                                folder.videoCount,
+                                folder.videoCount
+                            )
                             return remember(
                                 folder.bucketId,
                                 folder.normalizedPath,
@@ -5016,14 +5021,16 @@ internal fun OnyxHomeTabContent(
                                 globalSettings.showFolderVideoCount,
                                 globalSettings.showFolderTotalSize,
                                 globalSettings.showFolderNewTag,
-                                globalSettings.highlightLastMediaInFolder
+                                globalSettings.highlightLastMediaInFolder,
+                                localizedVideoCount
                             ) {
                                 val previews = folder.previewVideos
                                 val subtitleText = formatFolderMetaSubtitle(
                                     folder = folder,
                                     showVideoCount = globalSettings.showFolderVideoCount,
                                     showTotalSize = globalSettings.showFolderTotalSize,
-                                    compactUnits = false
+                                    compactUnits = false,
+                                    localizedVideoCountLabel = localizedVideoCount
                                 )
                                 FolioCardData(
                                     bucketId = folder.bucketId,
@@ -5399,7 +5406,8 @@ internal fun OnyxHomeTabContent(
                                             folder = folder,
                                             showVideoCount = globalSettings.showFolderVideoCount,
                                             showTotalSize = globalSettings.showFolderTotalSize,
-                                            compactUnits = false
+                                            compactUnits = false,
+                                            localizedVideoCountLabel = localizedVideoCount
                                         )
                                     }
                                     FolioCardData(
@@ -9688,7 +9696,7 @@ private fun OnyxSearchTabContent(
                         )
                         .clickable { onPillToggle(pill) }
                         .padding(horizontal = 14.dp, vertical = 7.dp)
-                        .testTag("search_pill_${pill.name.lowercase()}")
+                        .testTag("search_pill_${pill.name.lowercase(java.util.Locale.ROOT)}")
                 ) {
                     Text(
                         text = pill.localizedLabel(),

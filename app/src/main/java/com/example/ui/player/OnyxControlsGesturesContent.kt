@@ -28,10 +28,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.model.CenterDoubleTapAction
 import com.example.model.GestureBarSize
 import com.example.model.GestureCustomizationConfig
@@ -60,7 +62,7 @@ fun OnyxControlsGesturesContent(
     onClose: () -> Unit
 ) {
     PlayerFloatingSideTile(
-        title = "Controls & Gestures",
+        title = stringResource(R.string.tool_controls_gestures),
         onClose = onClose,
         useLazyContainer = true,
         modifier = Modifier.testTag("controls_gestures_drawer")
@@ -73,9 +75,9 @@ fun OnyxControlsGesturesContent(
                 .padding(bottom = 14.dp)
         ) {
             // 1. QUICK-TAP CUSTOMIZATION
-            GesturesSectionHeading("1. QUICK-TAP CUSTOMIZATION")
+            GesturesSectionHeading(stringResource(R.string.gesture_section_quick_tap))
 
-            GesturesSubLabel("Double-Tap Skip Interval")
+            GesturesSubLabel(stringResource(R.string.gesture_double_tap_skip))
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -95,7 +97,7 @@ fun OnyxControlsGesturesContent(
             }
 
             Spacer(modifier = Modifier.height(12.dp))
-            GesturesSubLabel("Double-Tap Center Action")
+            GesturesSubLabel(stringResource(R.string.gesture_double_tap_center))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -111,13 +113,13 @@ fun OnyxControlsGesturesContent(
 
             Spacer(modifier = Modifier.height(10.dp))
             GesturesToggleRow(
-                label = "Double-Tap Left/Right Seek",
+                label = stringResource(R.string.gesture_double_tap_seek),
                 checked = config.doubleTapLeftRightSeekEnabled,
                 onCheckedChange = { v -> onUpdateConfig { it.copy(doubleTapLeftRightSeekEnabled = v) } }
             )
 
             Spacer(modifier = Modifier.height(10.dp))
-            GesturesSubLabel("Single-Tap Screen Action")
+            GesturesSubLabel(stringResource(R.string.gesture_single_tap_action))
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -135,9 +137,9 @@ fun OnyxControlsGesturesContent(
             GesturesSectionDivider()
 
             // 2. LONG-PRESS CUSTOMIZATION
-            GesturesSectionHeading("2. LONG-PRESS CUSTOMIZATION")
+            GesturesSectionHeading(stringResource(R.string.gesture_section_long_press))
 
-            GesturesSubLabel("Long-Press Action")
+            GesturesSubLabel(stringResource(R.string.gesture_long_press_action))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -152,7 +154,7 @@ fun OnyxControlsGesturesContent(
             }
 
             Spacer(modifier = Modifier.height(12.dp))
-            GesturesSubLabel("Long-Press Speed Multiplier")
+            GesturesSubLabel(stringResource(R.string.gesture_long_press_speed))
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -172,9 +174,9 @@ fun OnyxControlsGesturesContent(
             GesturesSectionDivider()
 
             // 3. SWIPE GESTURE TUNING
-            GesturesSectionHeading("3. SWIPE GESTURE TUNING")
+            GesturesSectionHeading(stringResource(R.string.gesture_section_swipe_tuning))
 
-            GesturesSubLabel("Indicator Side Layout")
+            GesturesSubLabel(stringResource(R.string.gesture_indicator_side))
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 IndicatorSideLayout.entries.forEach { layout ->
                     val active = config.indicatorSideLayout == layout
@@ -212,7 +214,7 @@ fun OnyxControlsGesturesContent(
             }
 
             Spacer(modifier = Modifier.height(12.dp))
-            GesturesSubLabel("Volume & Brightness Bar Size")
+            GesturesSubLabel(stringResource(R.string.player_gesture_bar_size_title))
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier
@@ -228,15 +230,15 @@ fun OnyxControlsGesturesContent(
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp)
-                            .testTag("drawer_gesture_bar_size_${barSize.name.lowercase()}")
+                            .testTag("drawer_gesture_bar_size_${barSize.name.lowercase(java.util.Locale.ROOT)}")
                     )
                 }
             }
 
             Spacer(modifier = Modifier.height(12.dp))
-            GesturesSubLabel("Horizontal Swipe Range")
+            GesturesSubLabel(stringResource(R.string.gesture_horizontal_swipe_range))
             Text(
-                text = "Full-screen swipe seconds (scaled by fine-tune slider)",
+                text = stringResource(R.string.gesture_horiz_swipe_fine_desc),
                 fontFamily = SpaceGroteskFontFamily,
                 fontSize = 10.5.sp,
                 color = Color.White.copy(alpha = 0.54f),
@@ -258,22 +260,22 @@ fun OnyxControlsGesturesContent(
 
             Spacer(modifier = Modifier.height(10.dp))
             GesturesToggleRow(
-                label = "Volume Swipe Gesture",
+                label = stringResource(R.string.gesture_volume_swipe),
                 checked = config.volumeSwipeEnabled,
                 onCheckedChange = { v -> onUpdateConfig { it.copy(volumeSwipeEnabled = v) } }
             )
             GesturesToggleRow(
-                label = "Brightness Swipe Gesture",
+                label = stringResource(R.string.gesture_brightness_swipe),
                 checked = config.brightnessSwipeEnabled,
                 onCheckedChange = { v -> onUpdateConfig { it.copy(brightnessSwipeEnabled = v) } }
             )
             GesturesToggleRow(
-                label = "Horizontal Seek Scrubbing",
+                label = stringResource(R.string.gesture_horizontal_seek),
                 checked = config.horizontalSeekEnabled,
                 onCheckedChange = { v -> onUpdateConfig { it.copy(horizontalSeekEnabled = v) } }
             )
             GesturesToggleRow(
-                label = "Pinch to Zoom",
+                label = stringResource(R.string.gesture_pinch_zoom),
                 checked = config.pinchZoomEnabled,
                 testTag = "toggle_pinch_to_zoom",
                 onCheckedChange = { enabled ->
@@ -290,7 +292,7 @@ fun OnyxControlsGesturesContent(
                 }
             )
             GesturesToggleRow(
-                label = "Zoom & Pan",
+                label = stringResource(R.string.gesture_zoom_pan),
                 checked = config.pinchZoomEnabled && config.pinchZoomAndPanEnabled,
                 testTag = "toggle_zoom_and_pan",
                 onCheckedChange = { enabled ->
@@ -310,9 +312,9 @@ fun OnyxControlsGesturesContent(
             GesturesSectionDivider()
 
             // 4. HUD & LOCK PREFERENCES
-            GesturesSectionHeading("4. HUD & LOCK PREFERENCES")
+            GesturesSectionHeading(stringResource(R.string.gesture_section_hud_lock_prefs))
 
-            GesturesSubLabel("HUD Auto-Hide Delay")
+            GesturesSubLabel(stringResource(R.string.gesture_hud_auto_hide))
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -330,7 +332,7 @@ fun OnyxControlsGesturesContent(
 
             Spacer(modifier = Modifier.height(10.dp))
             GesturesToggleRow(
-                label = "Double-Tap Back Button to Exit Player",
+                label = stringResource(R.string.gesture_double_tap_back_exit),
                 checked = config.doubleTapBackToExit,
                 onCheckedChange = { v -> onUpdateConfig { it.copy(doubleTapBackToExit = v) } }
             )

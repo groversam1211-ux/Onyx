@@ -5,8 +5,11 @@
     <string name="tab_search">Search</string>
     <string name="tab_settings">Settings</string>
     <string name="select_decoder_title">Select decoder</string>
+    <!-- max 14 chars: hardware GPU video decoder label -->
     <string name="decoder_hw">HW decoder</string>
+    <!-- max 14 chars: hybrid hardware+extension video decoder label -->
     <string name="decoder_hw_plus">HW+ decoder</string>
+    <!-- max 14 chars: software CPU video decoder label -->
     <string name="decoder_sw">SW decoder</string>
     <string name="switched_to_sw_toast">Switched to SW Decoder for compatibility</string>
     <string name="reset_zoom">Reset Zoom</string>
@@ -70,7 +73,7 @@
     <string name="action_restore">Restore</string>
     <!-- max 10 chars: hide action button -->
     <string name="action_hide">Hide</string>
-    <!-- max 10 chars: pin action button -->
+    <!-- max 10 chars: pin item to top of list (verb), NOT a numeric PIN code -->
     <string name="action_pin">Pin</string>
     <!-- max 10 chars: unpin action button -->
     <string name="action_unpin">Unpin</string>
@@ -128,7 +131,7 @@
     <string name="cd_back_to_playlists">Back to Playlists</string>
 
     <!-- Navigation & Tabs -->
-    <!-- max 10 chars: bottom nav tab -->
+    <!-- max 10 chars: bottom nav tab for private PIN-locked hidden videos folder -->
     <string name="tab_vault">Vault</string>
     <!-- max 10 chars: bottom nav tab -->
     <string name="tab_playlists">Playlists</string>
@@ -160,11 +163,11 @@
     <string name="section_matching_folders">MATCHING FOLDERS</string>
     <!-- max 28 chars: uppercase section header -->
     <string name="section_matching_local_videos">MATCHING LOCAL VIDEOS</string>
-    <!-- max 6 chars: tiny row badge -->
+    <!-- max 6 chars: tiny corner badge meaning recently added video/folder -->
     <string name="badge_new">NEW</string>
-    <!-- max 6 chars: tiny row badge -->
+    <!-- max 6 chars: tiny corner badge meaning most recently played (NOT final) -->
     <string name="badge_last">LAST</string>
-    <!-- max 6 chars: tiny row badge -->
+    <!-- max 6 chars: tiny corner badge meaning pinned to top (NOT a PIN code) -->
     <string name="badge_pin">PIN</string>
     <!-- max 10 chars: batch action button -->
     <string name="batch_fav">Fav</string>
@@ -180,7 +183,7 @@
     <string name="watched_ratio_format">%1$d/%2$d watched</string>
     <!-- max 14 chars: playlist/folder action pill -->
     <string name="action_play_all">Play All</string>
-    <!-- max 12 chars: playlist/folder action pill -->
+    <!-- max 12 chars: playlist/folder action pill meaning random playback order -->
     <string name="action_shuffle">Shuffle</string>
     <!-- max 16 chars: playlist/folder action pill -->
     <string name="action_shuffle_play">Shuffle Play</string>
@@ -486,6 +489,7 @@
     </plurals>
 
     <!-- Private Vault & Biometrics -->
+    <!-- max 12 chars: private PIN-locked hidden videos screen title -->
     <string name="vault_title">Vault</string>
     <string name="vault_folder_title">Private Folder Vault</string>
     <string name="vault_security_title">Vault Security</string>
@@ -700,13 +704,13 @@
     <string name="ribbon_bg_play">BG Play</string>
     <!-- max 8 chars: compact ribbon chip -->
     <string name="ribbon_rotate">Rotate</string>
-    <!-- max 8 chars: compact ribbon chip -->
+    <!-- max 8 chars: compact ribbon chip meaning repeat playback continuously -->
     <string name="ribbon_loop">Loop</string>
     <!-- max 8 chars: compact ribbon chip -->
     <string name="ribbon_night">Night</string>
     <!-- max 10 chars: compact ribbon chip -->
     <string name="ribbon_customize">Customize</string>
-    <!-- max 8 chars: compact ribbon chip -->
+    <!-- max 8 chars: compact ribbon chip meaning random playback order -->
     <string name="ribbon_shuffle">Shuffle</string>
     <!-- max 8 chars: compact ribbon chip -->
     <string name="ribbon_mute">Mute</string>
@@ -754,7 +758,7 @@
     <string name="cd_ab_repeat">A-B Repeat</string>
     <!-- max 28 chars: resume prompt title -->
     <string name="player_resume_from_prompt">Resume from %1$s?</string>
-    <!-- max 10 chars: resume prompt button -->
+    <!-- max 10 chars: resume playback button (continue where left off) -->
     <string name="action_resume">Resume</string>
     <!-- max 14 chars: resume prompt button -->
     <string name="action_start_over">Start Over</string>
@@ -806,7 +810,7 @@
     <string name="tools_switch_quick_ribbon">Quick Shortcuts Ribbon</string>
     <!-- max 18 chars: tools drawer switch label -->
     <string name="tools_switch_video_display">Video Display</string>
-    <!-- max 18 chars: tools drawer switch label -->
+    <!-- max 18 chars: tools drawer switch for technical playback telemetry overlay -->
     <string name="tools_switch_stats_nerds">Stats for Nerds</string>
     <!-- max 16 chars: uppercase hidden tools header -->
     <string name="tools_hidden_header">HIDDEN TOOLS</string>
@@ -1172,7 +1176,7 @@
     <string name="settings_cat_subtitle_subtitle">Subtitle styles, font size, position &amp; auto-load .srt</string>
     <!-- max 18 chars: settings category -->
     <string name="settings_cat_subtitle_font_title">Subtitle Font</string>
-    <!-- max 20 chars: settings category -->
+    <!-- max 20 chars: settings category ("Tools" means utilities/features, NOT Data) -->
     <string name="settings_cat_general_title">General &amp; Tools</string>
     <!-- max 66 chars: settings subtitle -->
     <string name="settings_cat_general_subtitle">Network stream, external file picker, backup &amp; diagnostics</string>
@@ -2010,7 +2014,7 @@ We need to move now.</string>
         <item quantity="one">%d result</item>
         <item quantity="other">%d results</item>
     </plurals>
-    <!-- Video count in folder list -->
+    <!-- Pluralized video count shown on folder cards -->
     <plurals name="folder_video_count">
         <item quantity="one">%d video</item>
         <item quantity="other">%d videos</item>
@@ -2990,4 +2994,66 @@ We need to move now.</string>
     <string name="settings_hidden_count_badge">%1$d hidden</string>
     <string name="settings_swipe_summary_format">Videos: %1$s / %2$s • Folders: %3$s / %4$s</string>
     <string name="settings_folder_swipe_summary_format">Right: %1$s • Left: %2$s (single-column)</string>
+
+    <!-- Global Localization Polish Extracted Keys -->
+    <!-- Settings subtitle when device has no enrolled fingerprint -->
+    <string name="gen_fp_enroll_first">Enroll a fingerprint in Android Settings first</string>
+    <!-- max 28 chars: accessibility label for hold-to-compare icon button -->
+    <string name="cd_hold_compare_original">Hold to compare Original</string>
+    <!-- max 26 chars: accessibility label for popup window corner resize grip -->
+    <string name="cd_drag_resize_popup">Drag to Resize Popup</string>
+    <!-- max 18 chars: accessibility label for playback error icon -->
+    <string name="cd_playback_error">Playback error</string>
+    <!-- Error code caption below playback error message -->
+    <string name="playback_error_code_format">Error: %1$s</string>
+    <!-- Empty state inside Media & Codec Inspector drawer -->
+    <string name="inspector_no_active_media">No active media loaded.</string>
+    <!-- max 18 chars: player display drawer section title -->
+    <string name="display_drawer_short_title">Display &amp; Color</string>
+    <!-- max 18 chars: compact label for video canvas rotation -->
+    <string name="display_rotate_canvas_short">Rotate Canvas</string>
+    <!-- max 18 chars: uppercase section header for HUD telemetry toggles -->
+    <string name="display_hud_telemetry_header">HUD TELEMETRY</string>
+    <!-- max 28 chars: compact toggle label for battery and clock HUD -->
+    <string name="display_battery_clock_short" formatted="false">Battery % &amp; Local Clock</string>
+    <!-- max 28 chars: compact toggle label for remaining time on timeline -->
+    <string name="display_remaining_time_short">Remaining Time on Timeline</string>
+    <!-- Helper subtitle under Horizontal Swipe Range slider -->
+    <string name="gesture_horiz_swipe_fine_desc">Full-screen swipe seconds (scaled by fine-tune slider)</string>
+    <!-- max 28 chars: uppercase section header in Controls & Gestures drawer -->
+    <string name="gesture_section_hud_lock_prefs">4. HUD &amp; LOCK PREFERENCES</string>
+    <!-- Toggle label in Controls & Gestures drawer -->
+    <string name="gesture_double_tap_back_exit">Double-Tap Back Button to Exit Player</string>
+    <!-- max 24 chars: in-app update dialog progress title -->
+    <string name="update_downloading">Downloading update…</string>
+    <!-- Downloaded bytes label when total APK size is unknown -->
+    <string name="update_downloaded_bytes_format">%1$s downloaded</string>
+    <!-- Guidance shown when install-unknown-apps permission is required -->
+    <string name="update_allow_install_hint">Allow Onyx to install updates once in Settings, then return here and tap Install Now.</string>
+    <!-- Ready-to-install status message with version string -->
+    <string name="update_ready_to_install_desc">Download complete. Ready to install %1$s.</string>
+    <!-- max 24 chars: default title for update notice dialog -->
+    <string name="update_notice_default_title">Onyx Update Available</string>
+    <!-- max 24 chars: default title for announcement dialog -->
+    <string name="update_announcement_default_title">Important Notice</string>
+    <!-- max 14 chars: uppercase badge for important announcements -->
+    <string name="update_badge_important">IMPORTANT</string>
+    <!-- max 16 chars: uppercase changelog header -->
+    <string name="update_section_whats_new">WHAT\'S NEW</string>
+    <!-- max 14 chars: uppercase announcement details header -->
+    <string name="update_section_details">DETAILS</string>
+    <!-- max 14 chars: accessibility label for version transition arrow -->
+    <string name="cd_update_version_to">to</string>
+    <!-- max 16 chars: button to open Android Settings -->
+    <string name="action_open_settings">Open Settings</string>
+    <!-- max 14 chars: button to launch APK installer -->
+    <string name="action_install_now">Install Now</string>
+    <!-- max 18 chars: link button to open download URL in browser -->
+    <string name="action_open_in_browser">Open in Browser</string>
+    <!-- max 12 chars: dismiss/ignore notice button -->
+    <string name="action_ignore">Ignore</string>
+    <!-- max 12 chars: download update button -->
+    <string name="action_download">Download</string>
+    <!-- max 12 chars: acknowledge notice button -->
+    <string name="action_got_it">Got it</string>
 </resources>

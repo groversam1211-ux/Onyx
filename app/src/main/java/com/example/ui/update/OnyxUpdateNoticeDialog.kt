@@ -41,8 +41,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -52,7 +54,9 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.R
 import com.example.model.AppBaseThemeMode
+import java.util.Locale
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalOnyxThemeState
@@ -190,7 +194,7 @@ fun OnyxUpdateNoticeDialog(
                         )
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                            contentDescription = "to",
+                            contentDescription = stringResource(R.string.cd_update_version_to),
                             tint = TextMuted,
                             modifier = Modifier.size(13.dp)
                         )
@@ -210,7 +214,10 @@ fun OnyxUpdateNoticeDialog(
                         }
                     }
                 } else {
-                    val badgeText = manifest.badge.ifBlank { "IMPORTANT" }
+                    val badgeText = manifest.badge.ifBlank { stringResource(R.string.update_badge_important) }
+                    val activeLocale = LocalConfiguration.current.locales.let {
+                        if (it.isEmpty) Locale.getDefault() else it[0]
+                    }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -232,7 +239,7 @@ fun OnyxUpdateNoticeDialog(
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
-                            text = badgeText.uppercase(),
+                            text = badgeText.uppercase(activeLocale),
                             fontFamily = JetBrainsMonoFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 10.5.sp,
@@ -246,7 +253,11 @@ fun OnyxUpdateNoticeDialog(
 
                 // 2. TITLE
                 val resolvedTitle = manifest.title.ifBlank {
-                    if (manifest.type == UpdateNoticeType.UPDATE) "Onyx Update Available" else "Important Notice"
+                    if (manifest.type == UpdateNoticeType.UPDATE) {
+                        stringResource(R.string.update_notice_default_title)
+                    } else {
+                        stringResource(R.string.update_announcement_default_title)
+                    }
                 }
                 Text(
                     text = resolvedTitle,
@@ -290,7 +301,11 @@ fun OnyxUpdateNoticeDialog(
                                     .padding(horizontal = 14.dp, vertical = 12.dp)
                             ) {
                                 Text(
-                                    text = if (manifest.type == UpdateNoticeType.UPDATE) "WHAT'S NEW" else "DETAILS",
+                                    text = if (manifest.type == UpdateNoticeType.UPDATE) {
+                                        stringResource(R.string.update_section_whats_new)
+                                    } else {
+                                        stringResource(R.string.update_section_details)
+                                    },
                                     fontFamily = JetBrainsMonoFontFamily,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 10.sp,
@@ -355,7 +370,10 @@ fun OnyxUpdateNoticeDialog(
                                 UpdateNoticeManager.formatDownloadBytes(downloadState.totalBytes)
                             }"
                         } else {
-                            "${UpdateNoticeManager.formatDownloadBytes(downloadState.bytesDownloaded)} downloaded"
+                            stringResource(
+                                R.string.update_downloaded_bytes_format,
+                                UpdateNoticeManager.formatDownloadBytes(downloadState.bytesDownloaded)
+                            )
                         }
 
                         Column(
@@ -373,7 +391,7 @@ fun OnyxUpdateNoticeDialog(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(
-                                    text = "Downloading update…",
+                                    text = stringResource(R.string.update_downloading),
                                     fontFamily = SpaceGroteskFontFamily,
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 13.sp,
@@ -423,7 +441,7 @@ fun OnyxUpdateNoticeDialog(
                                     color = TextSecondary
                                 )
                                 Text(
-                                    text = "Cancel",
+                                    text = stringResource(R.string.action_cancel),
                                     fontFamily = SpaceGroteskFontFamily,
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 12.5.sp,
@@ -468,9 +486,9 @@ fun OnyxUpdateNoticeDialog(
                                 )
                                 Text(
                                     text = if (needsPerm) {
-                                        "Allow Onyx to install updates once in Settings, then return here and tap Install Now."
+                                        stringResource(R.string.update_allow_install_hint)
                                     } else {
-                                        "Download complete. Ready to install $latestVersionLabel."
+                                        stringResource(R.string.update_ready_to_install_desc, latestVersionLabel)
                                     },
                                     fontFamily = InterFontFamily,
                                     fontSize = 12.5.sp,
@@ -486,7 +504,7 @@ fun OnyxUpdateNoticeDialog(
                             ) {
                                 if (needsPerm) {
                                     SecondaryDialogGlassButton(
-                                        label = "Open Settings",
+                                        label = stringResource(R.string.action_open_settings),
                                         surfaceBg = subtleSurfaceBg,
                                         borderColor = borderColor,
                                         onClick = onOpenInstallPermissionSettings,
@@ -496,7 +514,7 @@ fun OnyxUpdateNoticeDialog(
                                     )
                                 } else {
                                     SecondaryDialogGlassButton(
-                                        label = "Later",
+                                        label = stringResource(R.string.action_later),
                                         surfaceBg = subtleSurfaceBg,
                                         borderColor = borderColor,
                                         onClick = onDismiss,
@@ -518,7 +536,7 @@ fun OnyxUpdateNoticeDialog(
                                         .testTag("update_install_now_button")
                                 ) {
                                     Text(
-                                        text = "Install Now",
+                                        text = stringResource(R.string.action_install_now),
                                         fontFamily = SpaceGroteskFontFamily,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 14.sp,
@@ -570,7 +588,7 @@ fun OnyxUpdateNoticeDialog(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 SecondaryDialogGlassButton(
-                                    label = "Close",
+                                    label = stringResource(R.string.action_close),
                                     surfaceBg = subtleSurfaceBg,
                                     borderColor = borderColor,
                                     onClick = onDismiss,
@@ -591,7 +609,7 @@ fun OnyxUpdateNoticeDialog(
                                         .testTag("update_error_retry_button")
                                 ) {
                                     Text(
-                                        text = "Retry",
+                                        text = stringResource(R.string.action_retry),
                                         fontFamily = SpaceGroteskFontFamily,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 14.sp
@@ -619,7 +637,7 @@ fun OnyxUpdateNoticeDialog(
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = "Open in Browser",
+                                        text = stringResource(R.string.action_open_in_browser),
                                         fontFamily = SpaceGroteskFontFamily,
                                         fontWeight = FontWeight.SemiBold,
                                         fontSize = 12.5.sp,
@@ -652,7 +670,7 @@ private fun UpdateNoticeIdleActions(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 SecondaryDialogGlassButton(
-                    label = "Ignore",
+                    label = stringResource(R.string.action_ignore),
                     surfaceBg = subtleSurfaceBg,
                     borderColor = borderColor,
                     onClick = onIgnore,
@@ -679,7 +697,7 @@ private fun UpdateNoticeIdleActions(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Download",
+                        text = stringResource(R.string.action_download),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
@@ -697,7 +715,7 @@ private fun UpdateNoticeIdleActions(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     SecondaryDialogGlassButton(
-                        label = "Ignore",
+                        label = stringResource(R.string.action_ignore),
                         surfaceBg = subtleSurfaceBg,
                         borderColor = borderColor,
                         onClick = onIgnore,
@@ -718,7 +736,7 @@ private fun UpdateNoticeIdleActions(
                             .testTag("announcement_dialog_action_button")
                     ) {
                         Text(
-                            text = manifest.actionText.ifBlank { "Open" },
+                            text = manifest.actionText.ifBlank { stringResource(R.string.action_open) },
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp,
@@ -747,7 +765,7 @@ private fun UpdateNoticeIdleActions(
                         .testTag("announcement_dialog_got_it_button")
                 ) {
                     Text(
-                        text = "Got it",
+                        text = stringResource(R.string.action_got_it),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp

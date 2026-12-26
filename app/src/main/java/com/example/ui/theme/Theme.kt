@@ -2239,7 +2239,8 @@ fun MyApplicationTheme(
     val activeScriptProfile = remember(activeLocale?.language) {
         resolveActiveScriptProfile(activeLocale)
     }
-    val activeTypography = remember(effectiveFontPreset, activeCustomFamily, activeScriptProfile) {
+    val activeLocaleTag = activeLocale?.toLanguageTag().orEmpty()
+    val activeTypography = remember(effectiveFontPreset, activeCustomFamily, activeScriptProfile, activeLocaleTag) {
         val primaryFamily = resolveScriptSafePrimaryFont(
             preset = effectiveFontPreset,
             customFontFamily = activeCustomFamily,
@@ -2258,7 +2259,8 @@ fun MyApplicationTheme(
             primaryFamily = primaryFamily,
             monoFamily = monoFamily,
             displayFamily = displayFamily,
-            scriptProfile = activeScriptProfile
+            scriptProfile = activeScriptProfile,
+            languageTag = activeLocaleTag
         )
     }
     val view = LocalView.current

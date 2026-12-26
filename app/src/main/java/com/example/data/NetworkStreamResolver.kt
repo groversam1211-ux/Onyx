@@ -17,7 +17,7 @@ object NetworkStreamResolver {
     )
 
     fun isUnsupportedWebpageUrl(url: String): Boolean {
-        val lower = url.trim().lowercase()
+        val lower = url.trim().lowercase(java.util.Locale.ROOT)
         return lower.contains("youtube.com") ||
             lower.contains("youtu.be") ||
             lower.contains("instagram.com") ||
@@ -27,11 +27,11 @@ object NetworkStreamResolver {
     fun isDirectPlayableMediaUrl(url: String): Boolean {
         val trimmed = url.trim()
         if (trimmed.isBlank() || isUnsupportedWebpageUrl(trimmed)) return false
-        val pathOnly = trimmed.substringBefore('?').substringBefore('#').lowercase()
+        val pathOnly = trimmed.substringBefore('?').substringBefore('#').lowercase(java.util.Locale.ROOT)
         if (DIRECT_MEDIA_EXTENSIONS.any { pathOnly.endsWith(it) }) {
             return true
         }
-        val lower = trimmed.lowercase()
+        val lower = trimmed.lowercase(java.util.Locale.ROOT)
         return lower.startsWith("http://") ||
             lower.startsWith("https://") ||
             lower.startsWith("rtsp://") ||

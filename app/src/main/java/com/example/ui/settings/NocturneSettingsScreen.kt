@@ -859,7 +859,7 @@ fun NocturneSettingsScreen(
                     onUpdate = { viewModel.updateGlobalSettings(it) },
                     onResetPopupBounds = {
                         viewModel.prefs.clearSavedPopupWindowBounds()
-                        viewModel.playerEngine.showGlassToast("Popup Position & Size Reset")
+                        viewModel.playerEngine.showGlassToast(context.getString(R.string.pip_reset_bounds_toast))
                     }
                 )
             }
@@ -1297,7 +1297,7 @@ fun NocturneSettingsScreen(
                                 OnyxLocaleManager.applyLanguage(settingsContext, lang)
                             }
                             .padding(horizontal = 14.dp, vertical = 10.dp)
-                            .testTag("app_language_option_${lang.name.lowercase()}")
+                            .testTag("app_language_option_${lang.name.lowercase(java.util.Locale.ROOT)}")
                     ) {
                         Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                             Text(
@@ -1731,7 +1731,7 @@ private fun SettingsCategoryCard(
                 .background(m3eSettingsCardSurface(onyxTheme))
                 .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
                 .padding(horizontal = 16.dp, vertical = 15.dp)
-                .testTag("settings_category_${category.name.lowercase()}")
+                .testTag("settings_category_${category.name.lowercase(java.util.Locale.ROOT)}")
         ) {
             Box(
                 contentAlignment = Alignment.Center,
@@ -1782,7 +1782,7 @@ private fun SettingsCategoryCard(
             )
             .clickable(onClick = onClick)
             .padding(16.dp)
-            .testTag("settings_category_${category.name.lowercase()}")
+            .testTag("settings_category_${category.name.lowercase(java.util.Locale.ROOT)}")
     ) {
         Box(
             contentAlignment = Alignment.Center,
@@ -1925,7 +1925,7 @@ internal fun UiAndThemesSettingsSubScreen(
                                 )
                                 .clickable { onUpdate { it.copy(baseThemeMode = mode) } }
                                 .padding(vertical = 10.dp, horizontal = 6.dp)
-                                .testTag("base_theme_mode_${mode.name.lowercase()}")
+                                .testTag("base_theme_mode_${mode.name.lowercase(java.util.Locale.ROOT)}")
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -1998,7 +1998,7 @@ internal fun UiAndThemesSettingsSubScreen(
                             },
                             modifier = Modifier
                                 .weight(1f)
-                                .testTag("app_ui_theme_${theme.name.lowercase()}")
+                                .testTag("app_ui_theme_${theme.name.lowercase(java.util.Locale.ROOT)}")
                         )
                     }
                     if (rowItems.size == 1) {
@@ -2149,7 +2149,7 @@ internal fun UiAndThemesSettingsSubScreen(
                                 )
                                 .clickable { onUpdate { it.copy(thumbnailCornerStyle = corner) } }
                                 .padding(vertical = 9.dp, horizontal = 6.dp)
-                                .testTag("thumbnail_corner_${corner.name.lowercase()}")
+                                .testTag("thumbnail_corner_${corner.name.lowercase(java.util.Locale.ROOT)}")
                         ) {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -2236,7 +2236,7 @@ internal fun UiAndThemesSettingsSubScreen(
                                 )
                                 .clickable { onUpdate { it.copy(listRowDensity = density) } }
                                 .padding(vertical = 10.dp, horizontal = 6.dp)
-                                .testTag("list_density_${density.name.lowercase()}")
+                                .testTag("list_density_${density.name.lowercase(java.util.Locale.ROOT)}")
                         ) {
                             Text(
                                 text = density.localizedLabel().substringBefore(" ("),
@@ -2526,7 +2526,7 @@ internal fun PerformanceEffectsSettingsSubScreen(
                                 )
                                 .clickable { onApplyPreset(preset) }
                                 .padding(vertical = 10.dp, horizontal = 8.dp)
-                                .testTag("perf_preset_${preset.name.lowercase()}")
+                                .testTag("perf_preset_${preset.name.lowercase(java.util.Locale.ROOT)}")
                         ) {
                             Text(
                                 text = preset.localizedLabel(),
@@ -4256,7 +4256,7 @@ private fun ListSettingsSubScreen(
                                         )
                                         .clickable { onUpdate { it.copy(newTagPeriod = period) } }
                                         .padding(horizontal = 8.dp, vertical = 9.dp)
-                                        .testTag("setting_new_period_${period.name.lowercase()}")
+                                        .testTag("setting_new_period_${period.name.lowercase(java.util.Locale.ROOT)}")
                                 ) {
                                     Text(
                                         text = period.localizedLabel(),
@@ -4653,7 +4653,7 @@ private fun PlayerSettingsSubScreen(
                                         onUpdateGestureConfig { it.copy(gestureBarSize = sizeOption) }
                                     }
                                     .padding(horizontal = 8.dp, vertical = 8.dp)
-                                    .testTag("setting_gesture_bar_size_${sizeOption.name.lowercase()}")
+                                    .testTag("setting_gesture_bar_size_${sizeOption.name.lowercase(java.util.Locale.ROOT)}")
                             ) {
                                 OnyxAutoSizeText(
                                     text = sizeOption.localizedLabel(),
@@ -4732,7 +4732,7 @@ private fun PlayerSettingsSubScreen(
                             .clip(RoundedCornerShape(12.dp))
                             .clickable { onUpdate { it.copy(resumeMode = mode) } }
                             .padding(vertical = 6.dp)
-                            .testTag("setting_resume_mode_${mode.name.lowercase()}")
+                            .testTag("setting_resume_mode_${mode.name.lowercase(java.util.Locale.ROOT)}")
                     ) {
                         RadioButton(
                             selected = settings.resumeMode == mode,
@@ -4929,7 +4929,7 @@ private fun BackgroundPipSettingsSubScreen(
                             .clip(RoundedCornerShape(12.dp))
                             .clickable { onUpdate { it.copy(backgroundPipBehavior = behavior) } }
                             .padding(vertical = 6.dp)
-                            .testTag("setting_bg_pip_behavior_${behavior.name.lowercase()}")
+                            .testTag("setting_bg_pip_behavior_${behavior.name.lowercase(java.util.Locale.ROOT)}")
                     ) {
                         RadioButton(
                             selected = settings.backgroundPipBehavior == behavior,
@@ -4968,7 +4968,7 @@ private fun BackgroundPipSettingsSubScreen(
                             .clip(RoundedCornerShape(12.dp))
                             .clickable { onUpdate { it.copy(pipWindowMode = mode) } }
                             .padding(vertical = 6.dp)
-                            .testTag("setting_pip_window_mode_${mode.name.lowercase()}")
+                            .testTag("setting_pip_window_mode_${mode.name.lowercase(java.util.Locale.ROOT)}")
                     ) {
                         RadioButton(
                             selected = settings.pipWindowMode == mode,
@@ -5614,7 +5614,7 @@ private fun SubtitleSettingsSubScreen(
                             },
                             modifier = Modifier
                                 .width(128.dp)
-                                .testTag("subtitle_style_${style.name.lowercase()}")
+                                .testTag("subtitle_style_${style.name.lowercase(java.util.Locale.ROOT)}")
                         )
                     }
                 }
@@ -6513,9 +6513,9 @@ private fun GeneralSettingsSubScreen(
                             )
                             Text(
                                 text = if (isVaultPinConfigured) {
-                                    "Manage hidden videos, PIN, and Vault security"
+                                    stringResource(R.string.gen_open_vault_configured_desc)
                                 } else {
-                                    "Set up a 4-digit PIN to hide private videos"
+                                    stringResource(R.string.gen_open_vault_setup_desc)
                                 },
                                 fontFamily = InterFontFamily,
                                 fontSize = 11.5.sp,
@@ -6535,10 +6535,10 @@ private fun GeneralSettingsSubScreen(
                         isVaultPinConfigured && vaultBiometricStatus == VaultBiometricStatus.READY
                     )
                     val subtitleText = when {
-                        !isVaultPinConfigured -> "Set up a Vault PIN first to enable Fingerprint Unlock"
+                        !isVaultPinConfigured -> stringResource(R.string.gen_fp_need_pin_first)
                         vaultBiometricStatus == VaultBiometricStatus.NONE_ENROLLED && !isVaultBiometricEnabled ->
-                            "Enroll a fingerprint in Android Settings first"
-                        else -> "Use Class 3 biometrics to unlock your Vault (PIN remains fallback)"
+                            stringResource(R.string.gen_fp_enroll_first)
+                        else -> stringResource(R.string.gen_fp_class3_pin_fallback)
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     Row(
@@ -7019,7 +7019,7 @@ private fun VisualStylingSettingsSubScreen(
                                 )
                                 .clickable { onUpdate { it.copy(accentTheme = option) } }
                                 .padding(horizontal = 12.dp, vertical = 8.dp)
-                                .testTag("accent_swatch_${option.name.lowercase()}")
+                                .testTag("accent_swatch_${option.name.lowercase(java.util.Locale.ROOT)}")
                         ) {
                             Box(
                                 contentAlignment = Alignment.Center,
@@ -7117,7 +7117,7 @@ private fun VisualStylingSettingsSubScreen(
                                 )
                                 .clickable { onUpdate { it.copy(hudGlassStyle = style) } }
                                 .padding(horizontal = 12.dp, vertical = 10.dp)
-                                .testTag("glass_style_${style.name.lowercase()}")
+                                .testTag("glass_style_${style.name.lowercase(java.util.Locale.ROOT)}")
                         ) {
                             Text(
                                 text = style.localizedLabel(),
@@ -7218,7 +7218,7 @@ private fun VisualStylingSettingsSubScreen(
                             onClick = { onUpdate { it.copy(playerControlsTheme = style) } },
                             modifier = Modifier
                                 .weight(1f)
-                                .testTag("player_controls_theme_${style.name.lowercase()}")
+                                .testTag("player_controls_theme_${style.name.lowercase(java.util.Locale.ROOT)}")
                         )
                     }
                     if (rowItems.size == 1) {
@@ -7259,7 +7259,7 @@ private fun VisualStylingSettingsSubScreen(
                             onClick = { onUpdate { it.copy(playerSliderTheme = sliderStyle) } },
                             modifier = Modifier
                                 .weight(1f)
-                                .testTag("player_slider_theme_${sliderStyle.name.lowercase()}")
+                                .testTag("player_slider_theme_${sliderStyle.name.lowercase(java.util.Locale.ROOT)}")
                         )
                     }
                     if (rowItems.size == 1) {
@@ -8059,7 +8059,11 @@ private fun OpenSourceLicensesDialog(
                     modifier = Modifier.testTag("about_licenses_native_notices_button")
                 ) {
                     Text(
-                        text = if (showNativeNotices) "Credits" else "Native Notices",
+                        text = if (showNativeNotices) {
+                            stringResource(R.string.licenses_tab_credits)
+                        } else {
+                            stringResource(R.string.licenses_tab_native_notices)
+                        },
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 14.sp,
@@ -8071,7 +8075,7 @@ private fun OpenSourceLicensesDialog(
                     modifier = Modifier.testTag("about_licenses_close_button")
                 ) {
                     Text(
-                        text = "Done",
+                        text = stringResource(R.string.action_done),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.5.sp,
@@ -8107,14 +8111,14 @@ private fun OpenSourceLicensesDialog(
                             .padding(14.dp)
                     ) {
                         Text(
-                            text = "No bundled native notice files found",
+                            text = stringResource(R.string.licenses_no_native_files),
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp,
                             color = TextPrimary
                         )
                         Text(
-                            text = "Native dependency license notices are included when NextLib bundles them under assets/native-dependencies.",
+                            text = stringResource(R.string.licenses_no_native_files_desc),
                             fontFamily = InterFontFamily,
                             fontSize = 11.5.sp,
                             lineHeight = 15.5.sp,
@@ -8660,7 +8664,7 @@ internal fun FolderWhitelistDialog(
 ) {
     val onyxTheme = LocalOnyxThemeState.current
     val normalizedHiddenPaths = remember(hiddenFolderPaths) {
-        hiddenFolderPaths.map { it.trim().trimEnd('/').lowercase() }.filter { it.isNotEmpty() }.toSet()
+        hiddenFolderPaths.map { it.trim().trimEnd('/').lowercase(java.util.Locale.ROOT) }.filter { it.isNotEmpty() }.toSet()
     }
     OnyxSettingsModalDialog(
         title = stringResource(R.string.view_mode_folders),
@@ -8705,7 +8709,7 @@ internal fun FolderWhitelistDialog(
                     key = { it.second },
                     contentType = { "folder_whitelist_row" }
                 ) { (folder, _) ->
-                    val folderNormPath = folder.path.trim().trimEnd('/').lowercase()
+                    val folderNormPath = folder.path.trim().trimEnd('/').lowercase(java.util.Locale.ROOT)
                     val isVisible = folder.bucketId !in hiddenBucketIds &&
                         (folderNormPath.isEmpty() || folderNormPath !in normalizedHiddenPaths)
                     val countLabel = pluralStringResource(R.plurals.folder_video_count, folder.videoCount, folder.videoCount)
@@ -8867,7 +8871,7 @@ private fun AspectRatiosSelectionDialog(
                         .onyxModalRowSurface(shape = RoundedCornerShape(14.dp))
                         .clickable { onToggleAspectRatio(mode) }
                         .padding(horizontal = 14.dp, vertical = 8.dp)
-                        .testTag("setting_aspect_ratio_${mode.name.lowercase()}")
+                        .testTag("setting_aspect_ratio_${mode.name.lowercase(java.util.Locale.ROOT)}")
                 ) {
                     Text(
                         text = displayTitle,
@@ -9623,13 +9627,13 @@ private fun buildHiddenFolderDisplayEntries(
     val matchedBuckets = mutableSetOf<String>()
     val matchedNormalizedPaths = mutableSetOf<String>()
     val normalizedHiddenPaths = hiddenFolderPaths
-        .map { it.trim().trimEnd('/').lowercase() }
+        .map { it.trim().trimEnd('/').lowercase(java.util.Locale.ROOT) }
         .filter { it.isNotEmpty() }
         .toSet()
     val internalStorageLabel = context.getString(R.string.storage_internal_storage)
 
     discoveredFolders.forEach { folder ->
-        val normPath = folder.path.trim().trimEnd('/').lowercase()
+        val normPath = folder.path.trim().trimEnd('/').lowercase(java.util.Locale.ROOT)
         val isHidden = folder.bucketId in hiddenBucketIds ||
             (normPath.isNotEmpty() && normPath in normalizedHiddenPaths)
         if (isHidden) {
@@ -9656,7 +9660,7 @@ private fun buildHiddenFolderDisplayEntries(
 
     hiddenFolderPaths.forEach { rawPath ->
         val trimmed = rawPath.trim().trimEnd('/')
-        val norm = trimmed.lowercase()
+        val norm = trimmed.lowercase(java.util.Locale.ROOT)
         if (trimmed.isNotEmpty() && norm !in matchedNormalizedPaths) {
             matchedNormalizedPaths.add(norm)
             val leafName = trimmed.substringAfterLast('/').ifBlank { trimmed }
@@ -9686,7 +9690,7 @@ private fun buildHiddenFolderDisplayEntries(
         }
     }
 
-    return entries.sortedBy { it.title.lowercase() }
+    return entries.sortedBy { it.title.lowercase(java.util.Locale.getDefault()) }
 }
 
 @Composable
@@ -9743,7 +9747,7 @@ private fun ListSwipeActionPickerDialog(
                         )
                         .clickable { onSelect(action) }
                         .padding(horizontal = 14.dp, vertical = 12.dp)
-                        .testTag("list_swipe_option_${action.name.lowercase()}")
+                        .testTag("list_swipe_option_${action.name.lowercase(java.util.Locale.ROOT)}")
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -9828,7 +9832,7 @@ private fun FolderSwipeActionPickerDialog(
                         )
                         .clickable { onSelect(action) }
                         .padding(horizontal = 14.dp, vertical = 12.dp)
-                        .testTag("folder_swipe_option_${action.name.lowercase()}")
+                        .testTag("folder_swipe_option_${action.name.lowercase(java.util.Locale.ROOT)}")
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -10706,7 +10710,7 @@ fun OnyxSettingsSearchOverlay(
                                                         recordRecentSearch(recent)
                                                     }
                                                     .padding(horizontal = 14.dp, vertical = 9.dp)
-                                                    .testTag("settings_recent_chip_${recent.lowercase().replace(" ", "_")}")
+                                                    .testTag("settings_recent_chip_${recent.lowercase(java.util.Locale.ROOT).replace(" ", "_")}")
                                             ) {
                                                 Text(
                                                     text = recent,

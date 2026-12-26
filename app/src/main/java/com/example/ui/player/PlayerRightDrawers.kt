@@ -647,7 +647,7 @@ fun AudioTrackRightDrawer(
                                 .border(1.dp, Color.White.copy(alpha = if (active) 1f else 0.3f), CircleShape)
                                 .clickable { onSelectStereoMode(mode) }
                                 .padding(vertical = 7.dp)
-                                .testTag("stereo_mode_${mode.name.lowercase()}")
+                                .testTag("stereo_mode_${mode.name.lowercase(java.util.Locale.ROOT)}")
                         ) {
                             Text(
                                 text = mode.localizedLabel(),
@@ -1233,7 +1233,7 @@ fun SubtitleRightDrawer(
                                     onUpdateCustomization { it.copy(fontPreset = preset) }
                                 }
                                 .padding(horizontal = 12.dp, vertical = 7.dp)
-                                .testTag("player_sub_font_${preset.name.lowercase()}")
+                                .testTag("player_sub_font_${preset.name.lowercase(java.util.Locale.ROOT)}")
                         ) {
                             Text(
                                 text = preset.localizedLabel(),
@@ -1386,7 +1386,7 @@ fun SubtitleRightDrawer(
                                 .clickable {
                                     onUpdateCustomization { it.copy(textColorHex = colorOpt.hexColor) }
                                 }
-                                .testTag("sub_color_${colorOpt.name.lowercase()}")
+                                .testTag("sub_color_${colorOpt.name.lowercase(java.util.Locale.ROOT)}")
                         ) {
                             if (isSelected) {
                                 Icon(

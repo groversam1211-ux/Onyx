@@ -518,7 +518,7 @@ internal fun AppFontSettingsSubScreen(
                                 },
                                 modifier = Modifier
                                     .weight(1f)
-                                    .testTag("app_font_preset_${preset.name.lowercase()}")
+                                    .testTag("app_font_preset_${preset.name.lowercase(java.util.Locale.ROOT)}")
                             )
                         }
                     }
@@ -569,8 +569,11 @@ internal fun AppFontSettingsSubScreen(
                         .fillMaxWidth()
                         .padding(top = 4.dp)
                 ) {
+                    val activeLocale = androidx.compose.ui.platform.LocalConfiguration.current.locales.let {
+                        if (it.isEmpty) java.util.Locale.getDefault() else it[0]
+                    }
                     Text(
-                        text = stringResource(R.string.label_custom).uppercase(),
+                        text = stringResource(R.string.label_custom).uppercase(activeLocale),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.sp,

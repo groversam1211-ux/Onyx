@@ -43,7 +43,7 @@
     <string name="action_pin">पिन करें</string>
     <string name="action_unpin">अनपिन करें</string>
     <string name="action_info">जानकारी</string>
-    <string name="action_restart">पुनः आरंभ</string>
+    <string name="action_restart">रीस्टार्ट</string>
     <string name="action_rescan">पुनः स्कैन</string>
     <string name="action_listen">सुनें</string>
     <string name="action_more">अधिक</string>
@@ -84,7 +84,7 @@
     <string name="section_matching_folders">मिलते-जुलते फ़ोल्डर</string>
     <string name="section_matching_local_videos">मिलते-जुलते स्थानीय वीडियो</string>
     <string name="badge_new">नया</string>
-    <string name="badge_last">अंतिम</string>
+    <string name="badge_last">पिछला</string>
     <string name="badge_pin">पिन</string>
     <string name="batch_fav">पसंद</string>
     <string name="batch_playlist">प्लेलिस्ट</string>
@@ -312,7 +312,7 @@
     <string name="detail_label_title">शीर्षक</string>
     <string name="detail_label_resolution">रिज़ॉल्यूशन</string>
     <string name="detail_label_frame_rate">फ़्रेम दर</string>
-    <string name="detail_label_resume_point">पुनः आरंभ बिंदु</string>
+    <string name="detail_label_resume_point">रिज़्यूम पॉइंट</string>
     <string name="detail_label_status">स्थिति</string>
     <string name="detail_label_size">आकार</string>
     <string name="detail_label_format">प्रारूप</string>
@@ -488,8 +488,8 @@
     <string name="player_controls_unlocked">नियंत्रण अनलॉक हुए</string>
     <string name="player_screenshot_saved">स्क्रीनशॉट Pictures/Onyx में सहेजा गया</string>
     <string name="player_screenshot_captured">स्क्रीनशॉट लिया गया</string>
-    <string name="player_orientation_portrait">अभिविन्यास: पोर्ट्रेट</string>
-    <string name="player_orientation_landscape">अभिविन्यास: लैंडस्केप</string>
+    <string name="player_orientation_portrait">ओरिएंटेशन: पोर्ट्रेट</string>
+    <string name="player_orientation_landscape">ओरिएंटेशन: लैंडस्केप</string>
     <string name="player_overlay_permission_popup">पॉपअप के लिए \'अन्य ऐप्स के ऊपर दिखाएं\' चालू करें</string>
     <string name="cd_audio_only_mode">केवल ऑडियो मोड</string>
     <string name="player_audio_only_oled">केवल-ऑडियो OLED बैटरी सेवर</string>
@@ -606,7 +606,7 @@
     <string name="eq_enable_label">इक्वलाइज़र चालू करें</string>
     <string name="cd_reset_eq">EQ रीसेट</string>
     <string name="eq_bass_boost">बास बूस्ट</string>
-    <string name="eq_loudness_boost">लाउडनेस बूस्ट (100%–200%)</string>
+    <string name="eq_loudness_boost" formatted="false">लाउडनेस बूस्ट (100%–200%)</string>
     <string name="cd_close_overlay">ओवरले बंद करें</string>
     <string name="audio_disable_mute_track">ऑडियो बंद / ट्रैक म्यूट</string>
     <string name="audio_use_sw_decoder">SW ऑडियो डिकोडर</string>
@@ -676,7 +676,7 @@
     <string name="online_sub_searching">OpenSubtitles खोज रहे हैं…</string>
     <string name="online_sub_empty_results">&quot;%1$s&quot; के लिए कोई सबटाइटल नहीं मिला। नाम छोटा करें या भाषा बदलें।</string>
     <string name="online_sub_exact_match">सटीक मिलान</string>
-    <string name="online_sub_dl_count_format">%1$s dl</string>
+    <string name="online_sub_dl_count_format">%1$s डाउन.</string>
     <string name="cd_download_subtitle">सबटाइटल डाउनलोड</string>
     <string name="telemetry_stats_header">तकनीकी आँकड़े</string>
     <string name="cd_close_stats_for_nerds">तकनीकी आँकड़े बंद करें</string>
@@ -732,7 +732,7 @@
     <string name="settings_cat_list_title">सूची और स्कैनर</string>
     <string name="settings_cat_list_subtitle">मेटाडेटा बैज, फ़ोल्डर, नया टैग व स्कैनर एक्सटेंशन</string>
     <string name="settings_cat_player_title">प्लेयर व जेस्चर</string>
-    <string name="settings_cat_player_subtitle">अभिविन्यास, कटआउट, फिर चलाएं, जेस्चर व स्क्रबिंग</string>
+    <string name="settings_cat_player_subtitle">ओरिएंटेशन, कटआउट, रिज़्यूम, जेस्चर व स्क्रबिंग</string>
     <string name="settings_cat_bg_pip_title">बैकग्राउंड व PiP</string>
     <string name="settings_cat_bg_pip_subtitle">ऑटो-स्विच, सिस्टम PiP, पॉपअप और स्मूथ फ़ेड</string>
     <string name="settings_cat_gesture_sens_title">जेस्चर संवेदनशीलता</string>
@@ -742,9 +742,9 @@
     <string name="settings_cat_subtitle_subtitle">सबटाइटल शैली, आकार, स्थान व स्वतः .srt लोड</string>
     <string name="settings_cat_subtitle_font_title">सबटाइटल फ़ॉन्ट</string>
     <string name="settings_cat_general_title">सामान्य व टूल</string>
-    <string name="settings_cat_general_subtitle">नेटवर्क स्ट्रीम, बाहरी फ़ाइल, बैकअप व निदान</string>
+    <string name="settings_cat_general_subtitle">नेटवर्क स्ट्रीम, बाहरी फ़ाइल, बैकअप व डायग्नोस्टिक्स</string>
     <string name="settings_cat_about_title">परिचय</string>
-    <string name="settings_cat_about_subtitle">संस्करण, प्लेबैक इंजन, लाइसेंस व निदान</string>
+    <string name="settings_cat_about_subtitle">वर्शन, प्लेबैक इंजन, लाइसेंस व डायग्नोस्टिक्स</string>
     <string name="action_ok">ठीक</string>
     <string name="action_continue">जारी रखें</string>
     <string name="action_clear_all">सभी साफ़</string>
@@ -1058,7 +1058,7 @@
     <string name="gen_network_stream_desc">सीधे वीडियो URL खोलें और हाल की नेटवर्क स्ट्रीम प्रबंधित करें</string>
     <string name="gen_external_picker_title">बाहरी फ़ाइल पिकर (SAF / USB OTG)</string>
     <string name="gen_external_picker_desc">किसी भी डिवाइस फ़ोल्डर से अन-इंडेक्स्ड लोकल वीडियो खोलें</string>
-    <string name="gen_header_diagnostics">निदान</string>
+    <string name="gen_header_diagnostics">डायग्नोस्टिक्स</string>
     <string name="gen_telemetry_hud_title">लाइव डिकोडर और फ़्रेम दर डिबग ओवरले</string>
     <string name="gen_telemetry_hud_desc">प्लेयर के ऊपर-बाएँ लाइव FPS, ड्रॉप फ़्रेम, डिकोडर, बिटरेट व बफ़र दिखाएँ</string>
     <string name="gen_header_data_reset">डेटा और फ़ैक्टरी रीसेट</string>
@@ -1124,9 +1124,9 @@
     <string name="about_project_license_desc">GNU GPL v3.0 के तहत ओपन-सोर्स। AndroidX Media3, NextLib और FFmpeg से निर्मित।</string>
     <string name="about_no_crashes">कोई क्रैश दर्ज नहीं</string>
     <string name="about_last_crash_format">अंतिम क्रैश: %1$s</string>
-    <string name="about_diagnostics_title">निदान और क्रैश लॉग</string>
-    <string name="about_cd_collapse_diag">निदान समेटें</string>
-    <string name="about_cd_expand_diag">निदान खोलें</string>
+    <string name="about_diagnostics_title">डायग्नोस्टिक्स और क्रैश लॉग</string>
+    <string name="about_cd_collapse_diag">डायग्नोस्टिक्स समेटें</string>
+    <string name="about_cd_expand_diag">डायग्नोस्टिक्स खोलें</string>
     <string name="about_no_crashes_device">इस डिवाइस पर कोई क्रैश दर्ज नहीं हुआ है।</string>
     <string name="about_crash_log_label">Onyx क्रैश लॉग</string>
     <string name="about_crash_log_copied">क्रैश लॉग कॉपी हुआ</string>
@@ -1195,8 +1195,8 @@
     <string name="search_bc_bg_pip">सेटिंग › बैकग्राउंड व PiP</string>
     <string name="search_bc_backup_data">सेटिंग › बैकअप व डेटा</string>
     <string name="search_bc_general_vault">सेटिंग › सामान्य व डेटा › निजी वॉल्ट</string>
-    <string name="search_bc_general">सेटिंग › सामान्य व टूल</string>
-    <string name="search_bc_language">सेटिंग › सामान्य व टूल › भाषा</string>
+    <string name="search_bc_general">सेटिंग्स › सामान्य व टूल</string>
+    <string name="search_bc_language">सेटिंग्स › सामान्य व टूल › भाषा</string>
     <string name="search_bc_list_scanner">सेटिंग › सूची व स्कैनर</string>
     <string name="search_bc_player">सेटिंग › प्लेयर व जेस्चर</string>
     <string name="search_bc_gestures_hub">सेटिंग › प्लेयर व जेस्चर › नियंत्रण व जेस्चर हब</string>
@@ -1445,7 +1445,7 @@
     <string name="search_item_about_engine_subtitle">AndroidX Media3, NextLib FFmpeg ऑडियो व सबटाइटल क्षमताएँ</string>
     <string name="search_item_about_licenses_title">ओपन-सोर्स लाइसेंस व क्रेडिट</string>
     <string name="search_item_about_licenses_subtitle">GNU GPL v3.0 लाइसेंस और Media3, NextLib, FFmpeg, Compose व Haze श्रेय</string>
-    <string name="search_item_about_diagnostics_title">निदान और क्रैश लॉग</string>
+    <string name="search_item_about_diagnostics_title">डायग्नोस्टिक्स और क्रैश लॉग</string>
     <string name="search_item_about_diagnostics_subtitle">समस्या निवारण के लिए लोकल Onyx क्रैश लॉग देखें, कॉपी करें या मिटाएँ</string>
     <string name="search_item_gen_vault_fingerprint_title">वॉल्ट फ़िंगरप्रिंट अनलॉक</string>
     <string name="search_item_gen_vault_fingerprint_subtitle">वॉल्ट अनलॉक हेतु क्लास 3 बायोमेट्रिक उपयोग करें (PIN विकल्प रहेगा)</string>
@@ -1473,7 +1473,7 @@
     <string name="enum_layout_clean_list">साफ़ सूची</string>
     <string name="enum_layout_compact_list">सघन सूची</string>
     <string name="enum_layout_grid">ग्रिड</string>
-    <string name="enum_folder_glass_pockets">Glass Pockets</string>
+    <string name="enum_folder_glass_pockets">ग्लास पॉकेट्स</string>
     <string name="enum_folder_folio">Folio</string>
     <string name="enum_clean_snug">सटा हुआ</string>
     <string name="enum_clean_balanced">संतुलित</string>
@@ -1723,4 +1723,34 @@
     <string name="settings_hidden_count_badge">%1$d छिपे</string>
     <string name="settings_swipe_summary_format">वीडियो: %1$s / %2$s • फ़ोल्डर: %3$s / %4$s</string>
     <string name="settings_folder_swipe_summary_format">दाएँ: %1$s • बाएँ: %2$s (एक-स्तंभ)</string>
+    <string name="gen_fp_enroll_first">पहले Android सेटिंग्स में फ़िंगरप्रिंट जोड़ें</string>
+    <string name="cd_hold_compare_original">मूल से तुलना करने हेतु दबाए रखें</string>
+    <string name="cd_drag_resize_popup">पॉपअप आकार बदलने हेतु खींचें</string>
+    <string name="cd_playback_error">प्लेबैक त्रुटि</string>
+    <string name="playback_error_code_format">त्रुटि: %1$s</string>
+    <string name="inspector_no_active_media">कोई सक्रिय मीडिया लोड नहीं है।</string>
+    <string name="display_drawer_short_title">डिस्प्ले और रंग</string>
+    <string name="display_rotate_canvas_short">कैनवास घुमाएँ</string>
+    <string name="display_hud_telemetry_header">HUD टेलीमेट्री</string>
+    <string name="display_battery_clock_short" formatted="false">बैटरी % और घड़ी</string>
+    <string name="display_remaining_time_short">टाइमलाइन पर शेष समय</string>
+    <string name="gesture_horiz_swipe_fine_desc">फ़ुल-स्क्रीन स्वाइप सेकंड (फ़ाइन-ट्यून स्लाइडर अनुसार)</string>
+    <string name="gesture_section_hud_lock_prefs">4. HUD और लॉक विकल्प</string>
+    <string name="gesture_double_tap_back_exit">प्लेयर से बाहर जाने हेतु दो बार बैक दबाएँ</string>
+    <string name="update_downloading">अपडेट डाउनलोड हो रहा…</string>
+    <string name="update_downloaded_bytes_format">%1$s डाउनलोड हुआ</string>
+    <string name="update_allow_install_hint">सेटिंग्स में एक बार Onyx को अपडेट इंस्टॉल करने की अनुमति दें, फिर यहाँ लौटकर अभी इंस्टॉल करें दबाएँ।</string>
+    <string name="update_ready_to_install_desc">डाउनलोड पूरा। %1$s इंस्टॉल करने के लिए तैयार।</string>
+    <string name="update_notice_default_title">Onyx अपडेट उपलब्ध है</string>
+    <string name="update_announcement_default_title">महत्वपूर्ण सूचना</string>
+    <string name="update_badge_important">महत्वपूर्ण</string>
+    <string name="update_section_whats_new">नया क्या है</string>
+    <string name="update_section_details">विवरण</string>
+    <string name="cd_update_version_to">से</string>
+    <string name="action_open_settings">सेटिंग्स खोलें</string>
+    <string name="action_install_now">अभी इंस्टॉल</string>
+    <string name="action_open_in_browser">ब्राउज़र में खोलें</string>
+    <string name="action_ignore">अनदेखा करें</string>
+    <string name="action_download">डाउनलोड</string>
+    <string name="action_got_it">ठीक है</string>
 </resources>

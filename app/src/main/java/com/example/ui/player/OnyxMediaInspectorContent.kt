@@ -19,10 +19,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.model.DecoderMode
 import com.example.model.TrackItem
 import com.example.model.VideoItem
@@ -49,7 +51,7 @@ fun OnyxMediaInspectorContent(
     onClose: () -> Unit
 ) {
     PlayerFloatingSideTile(
-        title = "Media & Codec Inspector",
+        title = stringResource(R.string.inspector_title),
         onClose = onClose,
         useLazyContainer = true,
         modifier = Modifier.testTag("media_info_right_drawer")
@@ -66,11 +68,14 @@ fun OnyxMediaInspectorContent(
                 val ratioStr = "${videoWidth / divisor}:${videoHeight / divisor}"
                 val primaryAudio = audioTracks.firstOrNull { it.isSelected } ?: audioTracks.firstOrNull()
 
-                InspectorBorderlessSection(title = "FILE & STORAGE") {
-                    InspectorMetadataRow("Filename", video.displayName)
-                    InspectorMetadataRow("Folder", video.bucketName)
-                    InspectorMetadataRow("Size", "${formatFileSize(video.sizeBytes)} (${video.sizeBytes} bytes)")
-                    InspectorMetadataRow("Full Path", video.path)
+                InspectorBorderlessSection(title = stringResource(R.string.inspector_section_file_storage)) {
+                    InspectorMetadataRow(stringResource(R.string.inspector_label_filename), video.displayName)
+                    InspectorMetadataRow(stringResource(R.string.detail_label_folder), video.bucketName)
+                    InspectorMetadataRow(
+                        stringResource(R.string.detail_label_size),
+                        stringResource(R.string.inspector_size_bytes_format, formatFileSize(video.sizeBytes), video.sizeBytes)
+                    )
+                    InspectorMetadataRow(stringResource(R.string.inspector_label_full_path), video.path)
                 }
 
                 HorizontalDivider(
@@ -79,14 +84,14 @@ fun OnyxMediaInspectorContent(
                     modifier = Modifier.padding(vertical = 12.dp)
                 )
 
-                InspectorBorderlessSection(title = "VIDEO STREAM") {
-                    InspectorMetadataRow("Active Engine", "${activeDecoder.badge} (${activeDecoder.localizedLabel()})")
-                    InspectorMetadataRow("Video Decoder", videoDecoderDisplay.ifBlank { "--" })
-                    InspectorMetadataRow("Resolution", "$videoWidth × $videoHeight (${video.resolutionBadge})")
-                    InspectorMetadataRow("Aspect Ratio", ratioStr)
-                    InspectorMetadataRow("Frame Rate", "${video.frameRate.roundToInt()} fps")
-                    InspectorMetadataRow("Container", video.mimeType)
-                    InspectorMetadataRow("Duration", formatDuration(video.durationMs))
+                InspectorBorderlessSection(title = stringResource(R.string.inspector_section_video_stream)) {
+                    InspectorMetadataRow(stringResource(R.string.inspector_label_active_engine), "${activeDecoder.badge} (${activeDecoder.localizedLabel()})")
+                    InspectorMetadataRow(stringResource(R.string.inspector_label_video_decoder), videoDecoderDisplay.ifBlank { "--" })
+                    InspectorMetadataRow(stringResource(R.string.detail_label_resolution), "$videoWidth × $videoHeight (${video.resolutionBadge})")
+                    InspectorMetadataRow(stringResource(R.string.tool_aspect_ratio), ratioStr)
+                    InspectorMetadataRow(stringResource(R.string.detail_label_frame_rate), "${video.frameRate.roundToInt()} fps")
+                    InspectorMetadataRow(stringResource(R.string.inspector_label_container), video.mimeType)
+                    InspectorMetadataRow(stringResource(R.string.detail_label_duration), formatDuration(video.durationMs))
                 }
 
                 HorizontalDivider(
@@ -95,14 +100,17 @@ fun OnyxMediaInspectorContent(
                     modifier = Modifier.padding(vertical = 12.dp)
                 )
 
-                InspectorBorderlessSection(title = "AUDIO STREAM") {
-                    InspectorMetadataRow("Track", primaryAudio?.label ?: "Primary Embedded Stereo")
-                    InspectorMetadataRow("Audio Decoder", audioDecoderDisplay.ifBlank { "--" })
-                    InspectorMetadataRow("Codec / Channels", primaryAudio?.codecInfo ?: "AAC • Stereo 2.0 • 48kHz")
+                InspectorBorderlessSection(title = stringResource(R.string.inspector_section_audio_stream)) {
+                    InspectorMetadataRow(
+                        stringResource(R.string.inspector_label_track),
+                        primaryAudio?.label ?: stringResource(R.string.inspector_primary_embedded_stereo)
+                    )
+                    InspectorMetadataRow(stringResource(R.string.inspector_label_audio_decoder), audioDecoderDisplay.ifBlank { "--" })
+                    InspectorMetadataRow(stringResource(R.string.inspector_label_codec_channels), primaryAudio?.codecInfo ?: "AAC • Stereo 2.0 • 48kHz")
                 }
             } else {
                 Text(
-                    text = "No active media loaded.",
+                    text = stringResource(R.string.inspector_no_active_media),
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.Medium,
                     fontSize = 13.sp,

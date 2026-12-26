@@ -638,7 +638,7 @@
     <string name="eq_enable_label">Включить эквалайзер</string>
     <string name="cd_reset_eq">Сброс EQ</string>
     <string name="eq_bass_boost">Усиление баса</string>
-    <string name="eq_loudness_boost">Громкость (100%–200%)</string>
+    <string name="eq_loudness_boost" formatted="false">Громкость (100%–200%)</string>
     <string name="cd_close_overlay">Закрыть панель</string>
     <string name="audio_disable_mute_track">Откл. / Без звука</string>
     <string name="audio_use_sw_decoder">SW аудиодекодер</string>
@@ -807,7 +807,7 @@
     <string name="settings_custom_named_format">Свой • %1$s</string>
     <string name="settings_thumb_corner_radius">Скругление миниатюр</string>
     <string name="settings_list_row_density">Плотность строк списка</string>
-    <string name="settings_glass_surface_style">Стиль стеклянной поверхности</string>
+    <string name="settings_glass_surface_style">Стиль стекла</string>
     <string name="settings_glass_border_glow">Яркость свечения рамок</string>
     <string name="settings_perf_blur_title">Размытие фона и свечение</string>
     <string name="settings_perf_blur_desc">Живое размытие фона и свечение рамок на панели, карточках и окнах. Выключите для сплошных поверхностей и плавной прокрутки.</string>
@@ -1239,8 +1239,8 @@
     <string name="search_bc_bg_pip">Настройки › Фон и PiP</string>
     <string name="search_bc_backup_data">Настройки › Копии и данные</string>
     <string name="search_bc_general_vault">Настройки › Общие › Личный сейф</string>
-    <string name="search_bc_general">Настройки › Общие и инструменты</string>
-    <string name="search_bc_language">Настройки › Общие › Язык</string>
+    <string name="search_bc_general">Настройки › Общие и инстр.</string>
+    <string name="search_bc_language">Настройки › Общие и инстр. › Язык</string>
     <string name="search_bc_list_scanner">Настройки › Список и сканер</string>
     <string name="search_bc_player">Настройки › Плеер и жесты</string>
     <string name="search_bc_gestures_hub">Настройки › Плеер › Управление и жесты</string>
@@ -1507,7 +1507,7 @@
     <string name="enum_aspect_1_1">1:1 Квадрат</string>
     <string name="enum_aspect_original_px">100% Исходный размер</string>
     <string name="aspect_21_9_short">21:9 Кино</string>
-    <string name="aspect_18_9_short">18:9 FullVision</string>
+    <string name="aspect_18_9_short">18:9 Полный экран</string>
     <string name="enum_loop_off">Без повтора</string>
     <string name="enum_loop_one">Одно видео</string>
     <string name="enum_loop_folder">Всю папку</string>
@@ -1517,7 +1517,7 @@
     <string name="enum_layout_clean_list">Чистый список</string>
     <string name="enum_layout_compact_list">Компактный</string>
     <string name="enum_layout_grid">Сетка</string>
-    <string name="enum_folder_glass_pockets">Glass Pockets</string>
+    <string name="enum_folder_glass_pockets">Стеклянные карманы</string>
     <string name="enum_folder_folio">Folio</string>
     <string name="enum_clean_snug">Плотно</string>
     <string name="enum_clean_balanced">Баланс</string>
@@ -1665,7 +1665,7 @@
     <string name="enum_ctrl_glow">Динамич. свечение</string>
     <string name="enum_ctrl_glow_sub">Цвет акцента с мягким ореолом и тонированными рамками</string>
     <string name="enum_ctrl_pure_glass_sub">Оптические стеклянные диски с направленным бликом</string>
-    <string name="enum_ctrl_m3e">Material Expressive</string>
+    <string name="enum_ctrl_m3e">Material (выразит.)</string>
     <string name="enum_ctrl_m3e_sub">Тональные капсулы и живые кнопки</string>
     <string name="enum_slider_default_sub">Капсула 6dp с вертикальным бегунком 4x18dp и точкой</string>
     <string name="enum_slider_wavy">Волна</string>
@@ -1767,4 +1767,34 @@
     <string name="settings_hidden_count_badge">скрыто: %1$d</string>
     <string name="settings_swipe_summary_format">Видео: %1$s / %2$s • Папки: %3$s / %4$s</string>
     <string name="settings_folder_swipe_summary_format">Вправо: %1$s • Влево: %2$s (одна кол.)</string>
+    <string name="gen_fp_enroll_first">Сначала добавьте отпечаток в настройках Android</string>
+    <string name="cd_hold_compare_original">Удерживать: оригинал</string>
+    <string name="cd_drag_resize_popup">Изменить размер окна</string>
+    <string name="cd_playback_error">Ошибка воспроизведения</string>
+    <string name="playback_error_code_format">Ошибка: %1$s</string>
+    <string name="inspector_no_active_media">Нет загруженного медиафайла.</string>
+    <string name="display_drawer_short_title">Экран и цвет</string>
+    <string name="display_rotate_canvas_short">Поворот видео</string>
+    <string name="display_hud_telemetry_header">ТЕЛЕМЕТРИЯ HUD</string>
+    <string name="display_battery_clock_short" formatted="false">Батарея % и часы</string>
+    <string name="display_remaining_time_short">Оставшееся время</string>
+    <string name="gesture_horiz_swipe_fine_desc">Секунды свайпа (с учётом ползунка)</string>
+    <string name="gesture_section_hud_lock_prefs">4. HUD И БЛОКИРОВКА</string>
+    <string name="gesture_double_tap_back_exit">Двойное «Назад» для выхода из плеера</string>
+    <string name="update_downloading">Загрузка обновления…</string>
+    <string name="update_downloaded_bytes_format">Загружено: %1$s</string>
+    <string name="update_allow_install_hint">Разрешите Onyx установку обновлений в настройках, затем вернитесь и нажмите «Установить».</string>
+    <string name="update_ready_to_install_desc">Загрузка завершена. Готово к установке %1$s.</string>
+    <string name="update_notice_default_title">Доступно обновление</string>
+    <string name="update_announcement_default_title">Важное уведомление</string>
+    <string name="update_badge_important">ВАЖНО</string>
+    <string name="update_section_whats_new">ЧТО НОВОГО</string>
+    <string name="update_section_details">ПОДРОБНОСТИ</string>
+    <string name="cd_update_version_to">на</string>
+    <string name="action_open_settings">Настройки</string>
+    <string name="action_install_now">Установить</string>
+    <string name="action_open_in_browser">Открыть в браузере</string>
+    <string name="action_ignore">Пропустить</string>
+    <string name="action_download">Скачать</string>
+    <string name="action_got_it">Понятно</string>
 </resources>

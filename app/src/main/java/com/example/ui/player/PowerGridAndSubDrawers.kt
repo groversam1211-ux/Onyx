@@ -1650,7 +1650,7 @@ fun ProEqualizerRightDrawer(
                         .border(1.dp, if (selected) NocturneCyan else NocturneBorder, CircleShape)
                         .clickable { onSelectPreset(preset) }
                         .padding(horizontal = 14.dp, vertical = 7.dp)
-                        .testTag("eq_preset_${preset.name.lowercase()}")
+                        .testTag("eq_preset_${preset.name.lowercase(java.util.Locale.ROOT)}")
                 ) {
                     Text(
                         text = preset.localizedLabel(),

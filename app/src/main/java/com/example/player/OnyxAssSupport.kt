@@ -55,7 +55,7 @@ internal object OnyxAssSupport {
         if (trimmed.isEmpty()) return false
         val tokens = trimmed.split(WHITESPACE_SPLIT_REGEX)
         if (tokens.isEmpty()) return false
-        val firstCmd = tokens.first().lowercase()
+        val firstCmd = tokens.first().lowercase(java.util.Locale.ROOT)
         val validFirst = if (allowContinuationCommands) {
             firstCmd in ASS_VECTOR_ALL_COMMANDS
         } else {
@@ -66,7 +66,7 @@ internal object OnyxAssSupport {
         var commandCount = 0
         var numberCount = 0
         for (token in tokens) {
-            val lower = token.lowercase()
+            val lower = token.lowercase(java.util.Locale.ROOT)
             when {
                 lower in ASS_VECTOR_ALL_COMMANDS -> commandCount++
                 ASS_VECTOR_NUMBER_REGEX.matches(token) -> numberCount++
@@ -82,14 +82,14 @@ internal object OnyxAssSupport {
     private val ASS_LINE_BREAK_REGEX = Regex("\\\\[Nn]")
     private val ASS_HARD_SPACE_REGEX = Regex("\\\\h")
     private val ASS_SUBTITLE_MIMES = setOf(
-        MimeTypes.TEXT_SSA.lowercase(),
+        MimeTypes.TEXT_SSA.lowercase(java.util.Locale.ROOT),
         "text/x-ass",
         "application/x-ssa"
     )
     private val BITMAP_SUBTITLE_MIMES = setOf(
-        MimeTypes.APPLICATION_PGS.lowercase(),
-        MimeTypes.APPLICATION_VOBSUB.lowercase(),
-        MimeTypes.APPLICATION_DVBSUBS.lowercase()
+        MimeTypes.APPLICATION_PGS.lowercase(java.util.Locale.ROOT),
+        MimeTypes.APPLICATION_VOBSUB.lowercase(java.util.Locale.ROOT),
+        MimeTypes.APPLICATION_DVBSUBS.lowercase(java.util.Locale.ROOT)
     )
 
     fun sanitizeFallbackCueText(rawText: String?): String? {
@@ -124,7 +124,7 @@ internal object OnyxAssSupport {
             .replace(ASS_HARD_SPACE_REGEX, " ")
             .replace(NON_STYLE_HTML_TAG_REGEX, "")
             .replace(SAFE_STYLE_TAG_REGEX) { match ->
-                "<${match.groupValues[1]}${match.groupValues[2].lowercase()}>"
+                "<${match.groupValues[1]}${match.groupValues[2].lowercase(java.util.Locale.ROOT)}>"
             }
             .replace("\r\n", "\n")
             .replace('\r', '\n')

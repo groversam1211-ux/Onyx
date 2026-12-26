@@ -519,8 +519,8 @@ fun OnyxBottomNavigationPill(
                             )
                             .padding(horizontal = if (isDenseFiveTabLayout) 2.dp else 4.dp)
                             .testTag(
-                                if (isPreview) "preview_bottom_tab_${tab.name.lowercase()}"
-                                else "bottom_tab_${tab.name.lowercase()}"
+                                if (isPreview) "preview_bottom_tab_${tab.name.lowercase(java.util.Locale.ROOT)}"
+                                else "bottom_tab_${tab.name.lowercase(java.util.Locale.ROOT)}"
                             )
                     ) {
                         if (showLabels) {

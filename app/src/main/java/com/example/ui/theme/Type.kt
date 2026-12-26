@@ -9,11 +9,13 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.locale.ScriptProfile
 import com.example.model.AppFontPreset
+import java.util.Locale
 
 /**
  * Immutable bundled FontFamily instances mapped strictly 1:1 to their native static weights:
@@ -171,21 +173,31 @@ fun buildAppTypography(
     primaryFamily: FontFamily,
     monoFamily: FontFamily,
     displayFamily: FontFamily = primaryFamily,
-    scriptProfile: ScriptProfile = ScriptProfile.LATIN
+    scriptProfile: ScriptProfile = ScriptProfile.LATIN,
+    languageTag: String = ""
 ): Typography {
     // Give Onyx Dune generous vertical breathing room so ascenders/descenders never clip.
     val isOnyxDune = preset == AppFontPreset.ONYX_DUNE
     val needsTallDiacriticRoom =
         scriptProfile == ScriptProfile.DEVANAGARI ||
             scriptProfile == ScriptProfile.EXTENDED_DIACRITIC_LATIN
-    val zeroLetterSpacing =
-        scriptProfile == ScriptProfile.DEVANAGARI ||
-            scriptProfile == ScriptProfile.EXTENDED_DIACRITIC_LATIN ||
-            scriptProfile == ScriptProfile.CJK_HANGUL
-    val platformStyle = if (isOnyxDune || needsTallDiacriticRoom) {
+    val isCjkHangul = scriptProfile == ScriptProfile.CJK_HANGUL
+    val zeroLetterSpacing = needsTallDiacriticRoom || isCjkHangul
+    val platformStyle = if (isOnyxDune || needsTallDiacriticRoom || isCjkHangul) {
         PlatformTextStyle(includeFontPadding = true)
     } else {
         null
+    }
+    val baseLang = languageTag.substringBefore('-').substringBefore('_').lowercase(Locale.ROOT)
+    val usePhraseBreak = isCjkHangul && (baseLang == "ja" || baseLang == "ko")
+    val bodyLineBreak = if (usePhraseBreak) {
+        LineBreak(
+            strategy = LineBreak.Strategy.Simple,
+            strictness = LineBreak.Strictness.Normal,
+            wordBreak = LineBreak.WordBreak.Phrase
+        )
+    } else {
+        LineBreak.Unspecified
     }
     val baseLineBoost = if (isOnyxDune) 2 else 0
     val labelBodyBoost = baseLineBoost + if (needsTallDiacriticRoom) 2 else 0
@@ -280,7 +292,8 @@ fun buildAppTypography(
             fontSize = 14.sp,
             lineHeight = (19 + titleHeadlineBoost).sp,
             letterSpacing = if (zeroLetterSpacing) 0.sp else TextUnit.Unspecified,
-            platformStyle = platformStyle
+            platformStyle = platformStyle,
+            lineBreak = bodyLineBreak
         ),
         bodyLarge = TextStyle(
             fontFamily = primaryFamily,
@@ -288,7 +301,8 @@ fun buildAppTypography(
             fontSize = 15.sp,
             lineHeight = (22 + labelBodyBoost).sp,
             letterSpacing = if (zeroLetterSpacing) 0.sp else TextUnit.Unspecified,
-            platformStyle = platformStyle
+            platformStyle = platformStyle,
+            lineBreak = bodyLineBreak
         ),
         bodyMedium = TextStyle(
             fontFamily = primaryFamily,
@@ -296,7 +310,8 @@ fun buildAppTypography(
             fontSize = 13.sp,
             lineHeight = (18 + labelBodyBoost).sp,
             letterSpacing = if (zeroLetterSpacing) 0.sp else TextUnit.Unspecified,
-            platformStyle = platformStyle
+            platformStyle = platformStyle,
+            lineBreak = bodyLineBreak
         ),
         bodySmall = TextStyle(
             fontFamily = primaryFamily,
@@ -304,7 +319,8 @@ fun buildAppTypography(
             fontSize = 12.sp,
             lineHeight = (16 + labelBodyBoost).sp,
             letterSpacing = if (zeroLetterSpacing) 0.sp else TextUnit.Unspecified,
-            platformStyle = platformStyle
+            platformStyle = platformStyle,
+            lineBreak = bodyLineBreak
         ),
         labelLarge = TextStyle(
             fontFamily = primaryFamily,
@@ -312,7 +328,8 @@ fun buildAppTypography(
             fontSize = 13.sp,
             lineHeight = (16 + labelBodyBoost).sp,
             letterSpacing = if (zeroLetterSpacing) 0.sp else 0.1.sp,
-            platformStyle = platformStyle
+            platformStyle = platformStyle,
+            lineBreak = bodyLineBreak
         ),
         labelMedium = TextStyle(
             fontFamily = primaryFamily,
@@ -320,7 +337,8 @@ fun buildAppTypography(
             fontSize = 12.sp,
             lineHeight = (16 + labelBodyBoost).sp,
             letterSpacing = if (zeroLetterSpacing) 0.sp else 0.25.sp,
-            platformStyle = platformStyle
+            platformStyle = platformStyle,
+            lineBreak = bodyLineBreak
         ),
         labelSmall = TextStyle(
             fontFamily = monoFamily,
@@ -328,7 +346,8 @@ fun buildAppTypography(
             fontSize = 11.sp,
             lineHeight = (14 + labelBodyBoost).sp,
             letterSpacing = if (zeroLetterSpacing) 0.sp else 0.25.sp,
-            platformStyle = platformStyle
+            platformStyle = platformStyle,
+            lineBreak = bodyLineBreak
         )
     )
 }

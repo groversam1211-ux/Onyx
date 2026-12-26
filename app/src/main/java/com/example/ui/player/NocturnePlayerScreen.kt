@@ -9089,7 +9089,7 @@ private fun CustomizableHudSlotView(
         QuickActionItem.ASPECT_RATIO -> "aspect_ratio_button"
         QuickActionItem.PIP_MODE -> "pip_button"
         QuickActionItem.PLAYLISTS -> "playlists_hud_button"
-        null -> "empty_hud_slot_${slotPosition.name.lowercase()}"
+        null -> "empty_hud_slot_${slotPosition.name.lowercase(java.util.Locale.ROOT)}"
         else -> "hud_slot_${assignedItem.id}"
     }
 

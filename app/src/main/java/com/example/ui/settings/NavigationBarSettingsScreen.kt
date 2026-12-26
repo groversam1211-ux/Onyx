@@ -552,7 +552,7 @@ internal fun NavigationBarSettingsSubScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp)
-                        .testTag("nav_bar_active_row_${tab.name.lowercase()}")
+                        .testTag("nav_bar_active_row_${tab.name.lowercase(java.util.Locale.ROOT)}")
                 ) {
                     Box(
                         contentAlignment = Alignment.Center,
@@ -614,7 +614,7 @@ internal fun NavigationBarSettingsSubScreen(
                         enabled = canMoveUp,
                         modifier = Modifier
                             .alpha(if (canMoveUp) 1f else 0.28f)
-                            .testTag("nav_bar_move_up_${tab.name.lowercase()}")
+                            .testTag("nav_bar_move_up_${tab.name.lowercase(java.util.Locale.ROOT)}")
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.KeyboardArrowUp,
@@ -645,7 +645,7 @@ internal fun NavigationBarSettingsSubScreen(
                         enabled = canMoveDown,
                         modifier = Modifier
                             .alpha(if (canMoveDown) 1f else 0.28f)
-                            .testTag("nav_bar_move_down_${tab.name.lowercase()}")
+                            .testTag("nav_bar_move_down_${tab.name.lowercase(java.util.Locale.ROOT)}")
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.KeyboardArrowDown,
@@ -661,7 +661,7 @@ internal fun NavigationBarSettingsSubScreen(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .size(48.dp)
-                                .testTag("nav_bar_locked_${tab.name.lowercase()}")
+                                .testTag("nav_bar_locked_${tab.name.lowercase(java.util.Locale.ROOT)}")
                         ) {
                             Box(
                                 contentAlignment = Alignment.Center,
@@ -688,7 +688,7 @@ internal fun NavigationBarSettingsSubScreen(
                                     it.copy(bottomNavTabs = BottomTab.sanitizeTabs(next.map { t -> t.name }))
                                 }
                             },
-                            modifier = Modifier.testTag("nav_bar_remove_${tab.name.lowercase()}")
+                            modifier = Modifier.testTag("nav_bar_remove_${tab.name.lowercase(java.util.Locale.ROOT)}")
                         ) {
                             Box(
                                 contentAlignment = Alignment.Center,
@@ -810,7 +810,7 @@ internal fun NavigationBarSettingsSubScreen(
                             useLiveBackdropBlur = false
                         )
                         .padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp)
-                        .testTag("nav_bar_available_row_${tab.name.lowercase()}")
+                        .testTag("nav_bar_available_row_${tab.name.lowercase(java.util.Locale.ROOT)}")
                 ) {
                     Box(
                         contentAlignment = Alignment.Center,
@@ -860,7 +860,7 @@ internal fun NavigationBarSettingsSubScreen(
                         enabled = canAdd,
                         modifier = Modifier
                             .alpha(if (canAdd) 1f else 0.30f)
-                            .testTag("nav_bar_add_${tab.name.lowercase()}")
+                            .testTag("nav_bar_add_${tab.name.lowercase(java.util.Locale.ROOT)}")
                     ) {
                         Box(
                             contentAlignment = Alignment.Center,

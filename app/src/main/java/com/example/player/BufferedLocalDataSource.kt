@@ -70,7 +70,7 @@ class BufferedLocalDataSource(
         bufPos = 0
         bufLimit = 0
         upstreamEof = false
-        val scheme = dataSpec.uri.scheme?.lowercase()
+        val scheme = dataSpec.uri.scheme?.lowercase(java.util.Locale.ROOT)
         useLocalBuffer = scheme == null || scheme == "file" || scheme == "content"
         if (!useLocalBuffer) {
             return delegate.open(dataSpec)

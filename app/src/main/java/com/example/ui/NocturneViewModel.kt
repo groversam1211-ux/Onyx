@@ -3165,7 +3165,7 @@ class NocturneViewModel @JvmOverloads constructor(
     }
 
     private fun isVideoUriReadable(uri: Uri): Boolean {
-        val scheme = uri.scheme?.lowercase().orEmpty()
+        val scheme = uri.scheme?.lowercase(java.util.Locale.ROOT).orEmpty()
         if (scheme == "http" || scheme == "https" || scheme == "rtsp") return true
         if (scheme == "file") {
             val path = uri.path ?: return false
@@ -3720,7 +3720,7 @@ class NocturneViewModel @JvmOverloads constructor(
         val isExternalHttp = com.example.ui.player.isHttpStreamUrl(uriString)
         val externalHeaders = com.example.ui.player.buildCustomStreamHeaders(extraHeaders = request.httpHeaders)
         val externalStreamQuality = if (isExternalHttp || externalHeaders.isNotEmpty()) {
-            val pathLower = uriString.substringBefore('?').substringBefore('#').lowercase()
+            val pathLower = uriString.substringBefore('?').substringBefore('#').lowercase(java.util.Locale.ROOT)
             val isHls = pathLower.endsWith(".m3u8") || uriString.contains(".m3u8", ignoreCase = true)
             val isDash = pathLower.endsWith(".mpd") || uriString.contains(".mpd", ignoreCase = true)
             val effectiveUa = externalHeaders.entries
@@ -3753,7 +3753,7 @@ class NocturneViewModel @JvmOverloads constructor(
                 protocol = when {
                     isHls -> "m3u8"
                     isDash -> "dash"
-                    else -> uri.scheme?.lowercase().orEmpty()
+                    else -> uri.scheme?.lowercase(java.util.Locale.ROOT).orEmpty()
                 },
                 hasAudio = true
             )
@@ -4580,7 +4580,7 @@ class NocturneViewModel @JvmOverloads constructor(
     }
 
     fun handlePickedVideoUri(uri: Uri) {
-        val scheme = uri.scheme?.lowercase().orEmpty()
+        val scheme = uri.scheme?.lowercase(java.util.Locale.ROOT).orEmpty()
         if (scheme == "http" || scheme == "https" || scheme == "rtsp") {
             addAndPlayStreamUrl(uri.toString(), "")
             return
@@ -4629,7 +4629,7 @@ class NocturneViewModel @JvmOverloads constructor(
         )
         prefs.addCustomStream(entry)
         _customStreamEntries.value = prefs.getCustomStreams()
-        val pathLower = trimmedUrl.substringBefore('?').substringBefore('#').lowercase()
+        val pathLower = trimmedUrl.substringBefore('?').substringBefore('#').lowercase(java.util.Locale.ROOT)
         val isHls = pathLower.endsWith(".m3u8") ||
             trimmedUrl.contains(".m3u8", ignoreCase = true) ||
             trimmedUrl.contains("/manifest/hls", ignoreCase = true)
@@ -7220,7 +7220,7 @@ class NocturneViewModel @JvmOverloads constructor(
     }
 
     fun toggleFileExtensionEnabled(ext: String) {
-        val normalized = ext.lowercase().removePrefix(".")
+        val normalized = ext.lowercase(java.util.Locale.ROOT).removePrefix(".")
         updateGlobalSettings { current ->
             val nextSet = current.enabledFileExtensions.toMutableSet()
             if (nextSet.contains(normalized)) {

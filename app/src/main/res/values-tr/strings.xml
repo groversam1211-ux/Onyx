@@ -41,7 +41,7 @@
     <string name="action_restore">Geri yükle</string>
     <string name="action_hide">Gizle</string>
     <string name="action_pin">Sabitle</string>
-    <string name="action_unpin">Kaldır</string>
+    <string name="action_unpin">Sab.Kaldır</string>
     <string name="action_info">Bilgi</string>
     <string name="action_restart">Baştan al</string>
     <string name="action_rescan">Yen. tara</string>
@@ -524,7 +524,7 @@
     <string name="cd_next_icons_page">Sonraki simge sayfası</string>
     <string name="action_apply">Uygula</string>
     <string name="cd_active_on_hud">HUD üzerinde etkin</string>
-    <string name="cd_hold_to_drag">Sürüklemek için 0,5s basılı tut</string>
+    <string name="cd_hold_to_drag">Taşımak için 0,5s tut</string>
     <string name="hud_tile_hw_accel">HW+ Hız</string>
     <string name="hud_tile_subtitles">Altyazı</string>
     <string name="hud_tile_pip_window">PiP Penc.</string>
@@ -606,7 +606,7 @@
     <string name="eq_enable_label">Ekolayzırı Etkinleştir</string>
     <string name="cd_reset_eq">EQ Sıfırla</string>
     <string name="eq_bass_boost">Bas Güçlendirme</string>
-    <string name="eq_loudness_boost">Ses Güçl. (100%–200%)</string>
+    <string name="eq_loudness_boost" formatted="false">Ses Güçl. (100%–200%)</string>
     <string name="cd_close_overlay">Katmanı Kapat</string>
     <string name="audio_disable_mute_track">Sesi Kapat / Sustur</string>
     <string name="audio_use_sw_decoder">SW Ses Çözücü Kullan</string>
@@ -668,8 +668,8 @@
     <string name="online_sub_api_key_required">OpenSubtitles API Anahtarı Gerekli</string>
     <string name="online_sub_api_key_help">opensubtitles.com → API Consumers adresinden ücretsiz anahtar alın (girişsiz günde 5 indirme için Anonymous Downloads\'u açın) veya Ayarlar → Altyazılar\'dan ekleyin.</string>
     <string name="online_sub_paste_api_key">OpenSubtitles API Anahtarını yapıştır</string>
-    <string name="cd_hide_api_key">API anahtarını gizle</string>
-    <string name="cd_show_api_key">API anahtarını göster</string>
+    <string name="cd_hide_api_key">Anahtarı gizle</string>
+    <string name="cd_show_api_key">Anahtarı göster</string>
     <string name="online_sub_save_and_search">Kaydet ve Ara</string>
     <string name="action_retry">Tekrar</string>
     <string name="online_sub_change_api_key">API Anahtarı Değiş</string>
@@ -828,7 +828,7 @@
     <string name="nav_cd_add_tab">%1$s ekle</string>
     <string name="nav_show_in_home_top_bar">Ana üst çubukta göster</string>
     <string name="nav_available_shortcuts_header">KULLANILABİLİR KISAYOLLAR</string>
-    <string name="nav_available_tabs_header">KULLANILABİLİR SEKMELER</string>
+    <string name="nav_available_tabs_header">MEVCUT SEKMELER</string>
     <string name="nav_max_shortcuts_reached">En fazla 4 kısayol eklendi</string>
     <string name="nav_max_tabs_reached">En fazla 5 sekme eklendi</string>
     <string name="list_header_media_multiselect">LİSTE VE ÇOKLU SEÇİM</string>
@@ -853,7 +853,7 @@
     <string name="dialog_file_extensions_subtitle">MediaStore ve SAF tarafından tanınan formatlar</string>
     <string name="storage_internal_storage">Dahili Depolama</string>
     <string name="label_hidden_folder">Gizli Klasör</string>
-    <string name="label_bucket_id_format">Bucket ID: %1$s</string>
+    <string name="label_bucket_id_format">Klasör Kimliği: %1$s</string>
     <string name="label_folder_fallback">Klasör</string>
     <string name="player_header_screen_orient">EKRAN VE YÖN</string>
     <string name="player_hide_status_bar_title">Durum Çubuğunu Gizle</string>
@@ -1099,7 +1099,7 @@
     <string name="backup_import_settings_only_btn">Yalnız Ayarlar</string>
     <string name="about_version_info_label">Onyx Sürüm Bilgisi</string>
     <string name="about_version_info_copied">Sürüm bilgisi kopyalandı</string>
-    <string name="about_app_title">Onyx Video Player</string>
+    <string name="about_app_title">Onyx Video Oynatıcı</string>
     <string name="about_version_build_format">Sürüm %1$s (Derleme %2$d)</string>
     <string name="about_tagline">Minimalist yerel çevrimdışı video oynatıcı</string>
     <string name="about_android_api_format">Android %1$s • API %2$d</string>
@@ -1473,7 +1473,7 @@
     <string name="enum_layout_clean_list">Temiz Liste</string>
     <string name="enum_layout_compact_list">Kompakt</string>
     <string name="enum_layout_grid">Izgara</string>
-    <string name="enum_folder_glass_pockets">Glass Pockets</string>
+    <string name="enum_folder_glass_pockets">Cam Cepler</string>
     <string name="enum_folder_folio">Folio</string>
     <string name="enum_clean_snug">Sıkı</string>
     <string name="enum_clean_balanced">Dengeli</string>
@@ -1547,7 +1547,7 @@
     <string name="enum_sub_style_pill_sub">Yarı saydam koyu yuvarlak hap</string>
     <string name="enum_sub_style_glass">Cam Hap</string>
     <string name="enum_sub_style_glass_sub">İnce kenarlıklı buzlu hap</string>
-    <string name="enum_sub_style_bar">Minimal Bar</string>
+    <string name="enum_sub_style_bar">Minimal Çubuk</string>
     <string name="enum_sub_style_bar_sub">Sol vurgulu sade çubuk</string>
     <string name="enum_sub_style_brackets">Köşe Çerçeve</string>
     <string name="enum_sub_style_brackets_sub">Metin etrafında ince köşeler</string>
@@ -1590,7 +1590,7 @@
     <string name="enum_accent_gold">Amber Altın</string>
     <string name="enum_accent_violet">Mor Nabız</string>
     <string name="enum_accent_cyan">Buz Camgöbeği</string>
-    <string name="enum_accent_coral">Gün Batımı Mercanı</string>
+    <string name="enum_accent_coral">Gün Mercanı</string>
     <string name="enum_accent_copper">Bakır Bronz</string>
     <string name="enum_glass_smoked">Dumanlı Kömür</string>
     <string name="enum_glass_minimal">Ultra Minimal Mat</string>
@@ -1621,7 +1621,7 @@
     <string name="enum_ctrl_glow">Dinamik Vurgu Işığı</string>
     <string name="enum_ctrl_glow_sub">Yumuşak dış parıltılı vurgu rengi ve renkli cam kenarlar</string>
     <string name="enum_ctrl_pure_glass_sub">Parlak kenarlı yarı saydam kavisli optik cam diskler</string>
-    <string name="enum_ctrl_m3e">Material Expressive</string>
+    <string name="enum_ctrl_m3e">Material İfadeli</string>
     <string name="enum_ctrl_m3e_sub">Tonlu haplar ve şekil değiştiren kontroller</string>
     <string name="enum_slider_default_sub">4x18dp dikey hap başlık ve uç noktalı 6dp kapsül</string>
     <string name="enum_slider_wavy">Dalgalı</string>
@@ -1723,4 +1723,34 @@
     <string name="settings_hidden_count_badge">%1$d gizli</string>
     <string name="settings_swipe_summary_format">Videolar: %1$s / %2$s • Klasörler: %3$s / %4$s</string>
     <string name="settings_folder_swipe_summary_format">Sağ: %1$s • Sol: %2$s (tek sütun)</string>
+    <string name="gen_fp_enroll_first">Önce Android Ayarlarından parmak izi ekleyin</string>
+    <string name="cd_hold_compare_original">Orijinal için basılı tut</string>
+    <string name="cd_drag_resize_popup">Boyut için sürükle</string>
+    <string name="cd_playback_error">Oynatma hatası</string>
+    <string name="playback_error_code_format">Hata: %1$s</string>
+    <string name="inspector_no_active_media">Yüklü aktif medya yok.</string>
+    <string name="display_drawer_short_title">Ekran ve Renk</string>
+    <string name="display_rotate_canvas_short">Görüntüyü Döndür</string>
+    <string name="display_hud_telemetry_header">HUD TELEMETRİ</string>
+    <string name="display_battery_clock_short" formatted="false">Pil % ve Yerel Saat</string>
+    <string name="display_remaining_time_short">Kalan Süreyi Göster</string>
+    <string name="gesture_horiz_swipe_fine_desc">Tam ekran kaydırma sn. (hassasiyet ile ölçeklenir)</string>
+    <string name="gesture_section_hud_lock_prefs">4. HUD VE KİLİT</string>
+    <string name="gesture_double_tap_back_exit">Oynatıcıdan çıkmak için iki kez Geri bas</string>
+    <string name="update_downloading">Güncelleme indiriliyor…</string>
+    <string name="update_downloaded_bytes_format">%1$s indirildi</string>
+    <string name="update_allow_install_hint">Ayarlar\'da Onyx\'in güncelleme yüklemesine izin verin, sonra buraya dönüp Yükle\'ye dokunun.</string>
+    <string name="update_ready_to_install_desc">İndirme tamamlandı. %1$s yüklenmeye hazır.</string>
+    <string name="update_notice_default_title">Onyx Güncellemesi</string>
+    <string name="update_announcement_default_title">Önemli Duyuru</string>
+    <string name="update_badge_important">ÖNEMLİ</string>
+    <string name="update_section_whats_new">YENİLİKLER</string>
+    <string name="update_section_details">AYRINTILAR</string>
+    <string name="cd_update_version_to">→</string>
+    <string name="action_open_settings">Ayarları Aç</string>
+    <string name="action_install_now">Şimdi Yükle</string>
+    <string name="action_open_in_browser">Tarayıcıda Aç</string>
+    <string name="action_ignore">Yoksay</string>
+    <string name="action_download">İndir</string>
+    <string name="action_got_it">Anladım</string>
 </resources>

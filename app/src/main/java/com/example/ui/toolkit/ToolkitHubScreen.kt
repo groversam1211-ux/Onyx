@@ -554,7 +554,7 @@ fun MediaManagerScreen(
                         .border(1.dp, if (active) NocturneCyan else NocturneBorder, CircleShape)
                         .clickable { activeFilter = tab }
                         .padding(horizontal = 14.dp, vertical = 8.dp)
-                        .testTag("media_manager_tab_${tab.name.lowercase()}")
+                        .testTag("media_manager_tab_${tab.name.lowercase(java.util.Locale.ROOT)}")
                 ) {
                     Text(
                         text = tab.localizedLabel(),

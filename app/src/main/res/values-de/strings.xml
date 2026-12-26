@@ -3,7 +3,7 @@
     <string name="tab_home">Start</string>
     <string name="tab_history">Verlauf</string>
     <string name="tab_search">Suche</string>
-    <string name="tab_settings">Optionen</string>
+    <string name="tab_settings">Einst.</string>
     <string name="select_decoder_title">Decoder wählen</string>
     <string name="decoder_hw">HW-Decoder</string>
     <string name="decoder_hw_plus">HW+-Decoder</string>
@@ -606,7 +606,7 @@
     <string name="eq_enable_label">Equalizer aktivieren</string>
     <string name="cd_reset_eq">EQ zurücks.</string>
     <string name="eq_bass_boost">Bass-Boost</string>
-    <string name="eq_loudness_boost">Lautstärke (100%–200%)</string>
+    <string name="eq_loudness_boost" formatted="false">Lautstärke (100%–200%)</string>
     <string name="cd_close_overlay">Overlay schließen</string>
     <string name="audio_disable_mute_track">Audio deaktivieren / Stumm</string>
     <string name="audio_use_sw_decoder">SW-Audiodecoder nutzen</string>
@@ -681,7 +681,7 @@
     <string name="telemetry_stats_header">TECH-STATISTIK</string>
     <string name="cd_close_stats_for_nerds">Statistik schließen</string>
     <string name="telemetry_initializing">Startet…</string>
-    <string name="telemetry_drops_format">Drops: %1$d</string>
+    <string name="telemetry_drops_format">Ausgelassen: %1$d</string>
     <string name="telemetry_buf_format">Puffer: %1$s</string>
     <string name="telemetry_onyx_header">ONYX TELEMETRIE [%1$s]</string>
     <string name="telemetry_fps_drops_res">FPS: %1$s | Drops: %2$d | Aufl.: %3$s</string>
@@ -715,7 +715,7 @@
     <string name="gesture_brightness_swipe">Helligkeit-Wischgeste</string>
     <string name="gesture_horizontal_seek">Horizontales Spulen</string>
     <string name="gesture_pinch_zoom">Pinch-Zoom</string>
-    <string name="gesture_zoom_pan">Zoom &amp; Pan</string>
+    <string name="gesture_zoom_pan">Zoomen &amp; Schwenken</string>
     <string name="gesture_section_hud_prefs">4. HUD-EINSTELLUNGEN</string>
     <string name="gesture_hud_auto_hide">HUD auto-ausblenden</string>
     <string name="settings_cat_root_subtitle">Globale Onyx-Konfiguration</string>
@@ -972,7 +972,7 @@
     <string name="decoder_correct_aspect_desc">DAR/SAR-Daten des Containers auch bei Abweichung nutzen</string>
     <string name="decoder_header_calibrate">POSITION KALIBRIEREN</string>
     <string name="decoder_av_calibration_title">Globale A/V-Kalibrierung</string>
-    <string name="decoder_reset_zero">Reset 0.00s</string>
+    <string name="decoder_reset_zero">Zurück 0,00s</string>
     <string name="audio_header_preferred_lang">BEVORZUGTE AUDIOSPRACHE</string>
     <string name="audio_preferred_lang_title">Bevorzugte Audiosprache</string>
     <string name="audio_preferred_lang_desc">Wählt passende Tonspur auto (Status merken hat Vorrang)</string>
@@ -1088,7 +1088,7 @@
     <string name="backup_restored_both">%1$d Einstellungen &amp; %2$d Einträge wiederhergestellt</string>
     <string name="backup_restore_failed">Wiederherstellung fehlgeschlagen.</string>
     <string name="backup_restored_settings_only">%1$d Einstellungen wiederhergestellt (Verlauf unverändert)</string>
-    <string name="backup_restore_settings_failed">Einstellungen konnten nicht wiederhergestellt werden.</string>
+    <string name="backup_restore_settings_failed">Wiederherstellung fehlgeschlagen</string>
     <string name="backup_import_modal_title">Onyx-Backup importieren</string>
     <string name="backup_import_schema_date">Schema v%1$d • %2$s</string>
     <string name="backup_unknown_date">Unbekanntes Datum</string>
@@ -1099,7 +1099,7 @@
     <string name="backup_import_settings_only_btn">Nur Einstellungen</string>
     <string name="about_version_info_label">Onyx-Versionsinfo</string>
     <string name="about_version_info_copied">Versionsinfo kopiert</string>
-    <string name="about_app_title">Onyx Video Player</string>
+    <string name="about_app_title">Onyx-Videoplayer</string>
     <string name="about_version_build_format">Version %1$s (Build %2$d)</string>
     <string name="about_tagline">Minimalistischer nativer Offline-Videoplayer</string>
     <string name="about_android_api_format">Android %1$s • API %2$d</string>
@@ -1117,7 +1117,7 @@
     <string name="about_video_pipeline_label">Video-Pipeline</string>
     <string name="about_video_pipeline_value">Media3 Hardware-Video • NextLib FFmpeg Audio</string>
     <string name="about_subtitles_value">SRT • ASS/SSA • Eingebettet &amp; OpenSubtitles</string>
-    <string name="about_header_open_source">OPEN SOURCE &amp; INFO</string>
+    <string name="about_header_open_source">OPEN SOURCE &amp; INFOS</string>
     <string name="about_licenses_title">Open-Source-Lizenzen &amp; Credits</string>
     <string name="about_licenses_short_desc">Media3, NextLib, FFmpeg, libass &amp; mehr</string>
     <string name="about_project_license_title">Projekt &amp; Lizenz</string>
@@ -1317,7 +1317,7 @@
     <string name="search_item_gesture_horizontal_seek_toggle_subtitle">Horizontal über das Video wischen zum Spulen</string>
     <string name="search_item_gesture_pinch_to_zoom_title">Pinch-Zoom</string>
     <string name="search_item_gesture_pinch_to_zoom_subtitle">Mit zwei Fingern ins Video hinein- oder herauszoomen</string>
-    <string name="search_item_gesture_zoom_and_pan_title">Zoom &amp; Pan</string>
+    <string name="search_item_gesture_zoom_and_pan_title">Zoomen &amp; Schwenken</string>
     <string name="search_item_gesture_zoom_and_pan_subtitle">Zum Mittelpunkt zoomen und Bildausschnitt verschieben</string>
     <string name="search_item_gesture_hud_auto_hide_title">HUD auto-ausblenden</string>
     <string name="search_item_gesture_hud_auto_hide_subtitle">Wie lange Steuerelemente vor dem Ausblenden sichtbar bleiben</string>
@@ -1473,7 +1473,7 @@
     <string name="enum_layout_clean_list">Klare Liste</string>
     <string name="enum_layout_compact_list">Kompakt</string>
     <string name="enum_layout_grid">Raster</string>
-    <string name="enum_folder_glass_pockets">Glass Pockets</string>
+    <string name="enum_folder_glass_pockets">Glastaschen</string>
     <string name="enum_folder_folio">Folio</string>
     <string name="enum_clean_snug">Eng</string>
     <string name="enum_clean_balanced">Normal</string>
@@ -1562,7 +1562,7 @@
     <string name="enum_pic_vivid">Lebhaft</string>
     <string name="enum_pic_shadow">Schatten</string>
     <string name="enum_pic_outdoor">Draußen</string>
-    <string name="enum_gesture_play_pause">Play / Pause</string>
+    <string name="enum_gesture_play_pause">Wiedergabe / Pause</string>
     <string name="enum_gesture_toggle_fit_crop">Fit / Crop umschalten</string>
     <string name="enum_gesture_disabled">Deaktiviert</string>
     <string name="enum_gesture_show_hide_hud">HUD zeigen / verbergen</string>
@@ -1610,7 +1610,7 @@
     <string name="enum_ctrl_default_sub">Weißer 60dp-Play/Pause-Kreis, Rauchglas &amp; Pill-Regler</string>
     <string name="enum_ctrl_squircle">Mattes Squircle</string>
     <string name="enum_ctrl_squircle_sub">Glatte 14dp-Squircle-Tasten &amp; Liquid-Glass-Kammern</string>
-    <string name="enum_ctrl_wireframe">Minimal Wireframe</string>
+    <string name="enum_ctrl_wireframe">Minimal-Drahtgitter</string>
     <string name="enum_ctrl_wireframe_sub">Transparente Tasten mit 1.3dp-Rand &amp; 4dp-Leisten</string>
     <string name="enum_ctrl_dock">Kino-Dock</string>
     <string name="enum_ctrl_dock_sub">Schwebende Rauchglas-Kapsel &amp; skalierte Anzeigen</string>
@@ -1659,7 +1659,7 @@
     <string name="enum_audio_ch_auto">Auto (Natives Layout)</string>
     <string name="enum_audio_ch_stereo_2_0">Stereo 2.0</string>
     <string name="enum_audio_ch_downmix_5_1">5.1 auf Stereo mischen</string>
-    <string name="enum_pip_behavior_auto">Auto Picture-in-Picture</string>
+    <string name="enum_pip_behavior_auto">Autom. Bild-in-Bild</string>
     <string name="enum_pip_behavior_auto_desc">Beim Drücken von Home automatisch als PiP schrumpfen</string>
     <string name="enum_pip_behavior_audio">Nur Hintergrund-Audio</string>
     <string name="enum_pip_behavior_audio_desc">Audio läuft im Hintergrund mit Mediensteuerung weiter</string>
@@ -1723,4 +1723,34 @@
     <string name="settings_hidden_count_badge">%1$d verborgen</string>
     <string name="settings_swipe_summary_format">Videos: %1$s / %2$s • Ordner: %3$s / %4$s</string>
     <string name="settings_folder_swipe_summary_format">Rechts: %1$s • Links: %2$s (1-spaltig)</string>
+    <string name="gen_fp_enroll_first">Zuerst einen Fingerabdruck in den Android-Einstellungen einrichten</string>
+    <string name="cd_hold_compare_original">Halten für Original</string>
+    <string name="cd_drag_resize_popup">Ziehen zum Skalieren</string>
+    <string name="cd_playback_error">Wiedergabefehler</string>
+    <string name="playback_error_code_format">Fehler: %1$s</string>
+    <string name="inspector_no_active_media">Keine aktive Datei geladen.</string>
+    <string name="display_drawer_short_title">Bild &amp; Farbe</string>
+    <string name="display_rotate_canvas_short">Bild drehen</string>
+    <string name="display_hud_telemetry_header">HUD-TELEMETRIE</string>
+    <string name="display_battery_clock_short" formatted="false">Akku % &amp; Uhrzeit</string>
+    <string name="display_remaining_time_short">Restzeit auf Zeitleiste</string>
+    <string name="gesture_horiz_swipe_fine_desc">Wisch-Sekunden (durch Feinregler skaliert)</string>
+    <string name="gesture_section_hud_lock_prefs">4. HUD &amp; SPERRE</string>
+    <string name="gesture_double_tap_back_exit">Doppelt Zurück zum Beenden des Players</string>
+    <string name="update_downloading">Update wird geladen…</string>
+    <string name="update_downloaded_bytes_format">%1$s geladen</string>
+    <string name="update_allow_install_hint">Erlaube Onyx einmalig die Installation in den Einstellungen und tippe danach auf Installieren.</string>
+    <string name="update_ready_to_install_desc">Download fertig. Bereit zur Installation von %1$s.</string>
+    <string name="update_notice_default_title">Onyx-Update verfügbar</string>
+    <string name="update_announcement_default_title">Wichtiger Hinweis</string>
+    <string name="update_badge_important">WICHTIG</string>
+    <string name="update_section_whats_new">NEUIGKEITEN</string>
+    <string name="update_section_details">DETAILS</string>
+    <string name="cd_update_version_to">auf</string>
+    <string name="action_open_settings">Einstellungen</string>
+    <string name="action_install_now">Installieren</string>
+    <string name="action_open_in_browser">Im Browser öffnen</string>
+    <string name="action_ignore">Ignorieren</string>
+    <string name="action_download">Laden</string>
+    <string name="action_got_it">Verstanden</string>
 </resources>

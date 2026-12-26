@@ -37,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -46,6 +47,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
+import com.example.R
 import com.example.data.NetworkStreamResolver
 import com.example.model.extractCleanVideoExtension
 import com.example.model.isPendingOrIncompleteFileName
@@ -418,7 +420,7 @@ fun OnyxPlaybackErrorDialog(
         ) {
             Icon(
                 imageVector = Icons.Default.ErrorOutline,
-                contentDescription = "Playback error",
+                contentDescription = stringResource(R.string.cd_playback_error),
                 tint = Color.White.copy(alpha = 0.92f),
                 modifier = Modifier.size(34.dp)
             )
@@ -445,7 +447,7 @@ fun OnyxPlaybackErrorDialog(
             if (codeCaption != null) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Error: $codeCaption",
+                    text = stringResource(R.string.playback_error_code_format, codeCaption),
                     fontFamily = JetBrainsMonoFontFamily,
                     fontWeight = FontWeight.Normal,
                     fontSize = 11.sp,
@@ -469,7 +471,7 @@ fun OnyxPlaybackErrorDialog(
                     .testTag("playback_error_close_button")
             ) {
                 Text(
-                    text = "Close",
+                    text = stringResource(R.string.action_close),
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 14.sp

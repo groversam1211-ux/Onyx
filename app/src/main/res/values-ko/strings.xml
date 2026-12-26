@@ -83,7 +83,7 @@
     <string name="section_favorite_videos">즐겨찾는 동영상</string>
     <string name="section_matching_folders">일치하는 폴더</string>
     <string name="section_matching_local_videos">일치하는 동영상</string>
-    <string name="badge_new">NEW</string>
+    <string name="badge_new">신규</string>
     <string name="badge_last">최근</string>
     <string name="badge_pin">고정</string>
     <string name="batch_fav">즐겨찾기</string>
@@ -590,7 +590,7 @@
     <string name="eq_enable_label">이퀄라이저 사용</string>
     <string name="cd_reset_eq">EQ 초기화</string>
     <string name="eq_bass_boost">저음 증폭</string>
-    <string name="eq_loudness_boost">음량 증폭 (100%–200%)</string>
+    <string name="eq_loudness_boost" formatted="false">음량 증폭 (100%–200%)</string>
     <string name="cd_close_overlay">오버레이 닫기</string>
     <string name="audio_disable_mute_track">오디오 끄기 / 음소거</string>
     <string name="audio_use_sw_decoder">SW 오디오 디코더 사용</string>
@@ -673,7 +673,7 @@
     <string name="telemetry_bitrate_buf_ram">비트레이트: %1$d kbps | 버퍼: %2$ds | RAM: %3$d MB</string>
     <string name="cd_previous_chapter">이전 챕터</string>
     <string name="chapters_title">챕터</string>
-    <string name="chapter_pill_format">Ch. %1$d • %2$s</string>
+    <string name="chapter_pill_format">%1$d장 • %2$s</string>
     <string name="cd_open_chapters_drawer">챕터 패널 열기</string>
     <string name="cd_next_chapter">다음 챕터</string>
     <string name="chapters_empty_body">이 동영상에는 내장 챕터가 없습니다</string>
@@ -1701,4 +1701,34 @@
     <string name="settings_hidden_count_badge">숨김 %1$d개</string>
     <string name="settings_swipe_summary_format">동영상: %1$s / %2$s • 폴더: %3$s / %4$s</string>
     <string name="settings_folder_swipe_summary_format">오른쪽: %1$s • 왼쪽: %2$s (1열)</string>
+    <string name="gen_fp_enroll_first">먼저 Android 설정에서 지문을 등록하세요</string>
+    <string name="cd_hold_compare_original">길게 눌러 원본과 비교</string>
+    <string name="cd_drag_resize_popup">드래그하여 팝업 크기 조절</string>
+    <string name="cd_playback_error">재생 오류</string>
+    <string name="playback_error_code_format">오류: %1$s</string>
+    <string name="inspector_no_active_media">불러온 미디어가 없습니다.</string>
+    <string name="display_drawer_short_title">화면 및 색상</string>
+    <string name="display_rotate_canvas_short">화면 회전</string>
+    <string name="display_hud_telemetry_header">HUD 통계</string>
+    <string name="display_battery_clock_short" formatted="false">배터리 % 및 시계</string>
+    <string name="display_remaining_time_short">남은 시간 표시</string>
+    <string name="gesture_horiz_swipe_fine_desc">전체 스와이프 초(미세 조절 슬라이더 적용)</string>
+    <string name="gesture_section_hud_lock_prefs">4. HUD 및 잠금 설정</string>
+    <string name="gesture_double_tap_back_exit">뒤로 두 번 눌러 플레이어 종료</string>
+    <string name="update_downloading">업데이트 다운로드 중…</string>
+    <string name="update_downloaded_bytes_format">%1$s 다운로드됨</string>
+    <string name="update_allow_install_hint">설정에서 Onyx의 업데이트 설치를 허용한 뒤 돌아와 지금 설치를 탭하세요.</string>
+    <string name="update_ready_to_install_desc">다운로드 완료. %1$s 설치 준비됨.</string>
+    <string name="update_notice_default_title">Onyx 업데이트 가능</string>
+    <string name="update_announcement_default_title">중요 공지</string>
+    <string name="update_badge_important">중요</string>
+    <string name="update_section_whats_new">새로운 기능</string>
+    <string name="update_section_details">세부 정보</string>
+    <string name="cd_update_version_to">→</string>
+    <string name="action_open_settings">설정 열기</string>
+    <string name="action_install_now">지금 설치</string>
+    <string name="action_open_in_browser">브라우저에서 열기</string>
+    <string name="action_ignore">무시</string>
+    <string name="action_download">다운로드</string>
+    <string name="action_got_it">확인</string>
 </resources>

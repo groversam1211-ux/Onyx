@@ -83,7 +83,7 @@
     <string name="section_favorite_videos">收藏的视频</string>
     <string name="section_matching_folders">匹配的文件夹</string>
     <string name="section_matching_local_videos">匹配的本地视频</string>
-    <string name="badge_new">NEW</string>
+    <string name="badge_new">新</string>
     <string name="badge_last">上次</string>
     <string name="badge_pin">置顶</string>
     <string name="batch_fav">收藏</string>
@@ -590,7 +590,7 @@
     <string name="eq_enable_label">启用均衡器</string>
     <string name="cd_reset_eq">重置均衡器</string>
     <string name="eq_bass_boost">低音增强</string>
-    <string name="eq_loudness_boost">响度增强 (100%–200%)</string>
+    <string name="eq_loudness_boost" formatted="false">响度增强 (100%–200%)</string>
     <string name="cd_close_overlay">关闭浮层</string>
     <string name="audio_disable_mute_track">禁用音频 / 静音</string>
     <string name="audio_use_sw_decoder">使用 SW 音频解码器</string>
@@ -1701,4 +1701,34 @@
     <string name="settings_hidden_count_badge">已隐藏 %1$d 个</string>
     <string name="settings_swipe_summary_format">视频：%1$s / %2$s • 文件夹：%3$s / %4$s</string>
     <string name="settings_folder_swipe_summary_format">右：%1$s • 左：%2$s（单列）</string>
+    <string name="gen_fp_enroll_first">请先在 Android 设置中录入指纹</string>
+    <string name="cd_hold_compare_original">按住对比原画</string>
+    <string name="cd_drag_resize_popup">拖动调整小窗大小</string>
+    <string name="cd_playback_error">播放出错</string>
+    <string name="playback_error_code_format">错误：%1$s</string>
+    <string name="inspector_no_active_media">当前未加载媒体。</string>
+    <string name="display_drawer_short_title">显示与色彩</string>
+    <string name="display_rotate_canvas_short">旋转画面</string>
+    <string name="display_hud_telemetry_header">HUD 统计</string>
+    <string name="display_battery_clock_short" formatted="false">电量 % 与本地时钟</string>
+    <string name="display_remaining_time_short">时间轴显示剩余时间</string>
+    <string name="gesture_horiz_swipe_fine_desc">全屏滑动秒数（按微调滑块缩放）</string>
+    <string name="gesture_section_hud_lock_prefs">4. HUD 与锁定设置</string>
+    <string name="gesture_double_tap_back_exit">双击返回键退出播放器</string>
+    <string name="update_downloading">正在下载更新…</string>
+    <string name="update_downloaded_bytes_format">已下载 %1$s</string>
+    <string name="update_allow_install_hint">请在设置中允许 Onyx 安装更新，然后返回点击“立即安装”。</string>
+    <string name="update_ready_to_install_desc">下载完成，准备安装 %1$s。</string>
+    <string name="update_notice_default_title">发现 Onyx 新版本</string>
+    <string name="update_announcement_default_title">重要通知</string>
+    <string name="update_badge_important">重要</string>
+    <string name="update_section_whats_new">更新内容</string>
+    <string name="update_section_details">详情</string>
+    <string name="cd_update_version_to">至</string>
+    <string name="action_open_settings">打开设置</string>
+    <string name="action_install_now">立即安装</string>
+    <string name="action_open_in_browser">在浏览器中打开</string>
+    <string name="action_ignore">忽略</string>
+    <string name="action_download">下载</string>
+    <string name="action_got_it">知道了</string>
 </resources>

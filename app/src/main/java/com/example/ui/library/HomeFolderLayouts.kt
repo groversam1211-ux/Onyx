@@ -53,6 +53,10 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import com.example.R
+import com.example.ui.components.OnyxAutoSizeText
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -229,12 +233,17 @@ internal fun formatFolderMetaSubtitle(
     folder: VideoFolder,
     showVideoCount: Boolean,
     showTotalSize: Boolean,
-    compactUnits: Boolean = false
-): String = when {
-    showVideoCount && showTotalSize -> if (compactUnits) folder.compactFolderSubtitle else folder.folderSubtitle
-    showVideoCount -> if (compactUnits) folder.compactVideoCountLabel else folder.videoCountLabel
-    showTotalSize -> folder.formattedTotalSize
-    else -> ""
+    compactUnits: Boolean = false,
+    localizedVideoCountLabel: String? = null
+): String {
+    val countLabel = localizedVideoCountLabel
+        ?: if (compactUnits) folder.compactVideoCountLabel else folder.videoCountLabel
+    return when {
+        showVideoCount && showTotalSize -> "$countLabel • ${folder.formattedTotalSize}"
+        showVideoCount -> countLabel
+        showTotalSize -> folder.formattedTotalSize
+        else -> ""
+    }
 }
 
 /**
@@ -501,7 +510,7 @@ internal fun FolderSelectionCheckboxBadge(
     ) {
         Icon(
             imageVector = if (isSelected) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank,
-            contentDescription = "Select Folder",
+            contentDescription = stringResource(R.string.cd_select_folder),
             tint = when {
                 isM3E && isSelected -> onyxTheme.m3OnPrimary
                 isM3E -> onyxTheme.m3OnSurfaceVariant
@@ -574,15 +583,18 @@ internal fun FolderOverlayStatusBadges(
                     )
                     .padding(horizontal = hPadNew, vertical = vPad)
             ) {
-                Text(
-                    text = "NEW",
+                OnyxAutoSizeText(
+                    text = stringResource(R.string.badge_new),
                     fontFamily = JetBrainsMonoFontFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = when {
+                    maxFontSize = when {
                         extraCompact -> 6.5.sp
                         compact -> 8.sp
                         else -> 9.sp
                     },
+                    minFontSize = 5.sp,
+                    maxLines = 1,
+                    softWrap = false,
                     color = when {
                         isM3E -> onyxTheme.m3OnPrimaryContainer
                         onDarkMedia -> Color.White
@@ -626,15 +638,18 @@ internal fun FolderOverlayStatusBadges(
                     )
                     .padding(horizontal = hPadLast, vertical = vPad)
             ) {
-                Text(
-                    text = "LAST",
+                OnyxAutoSizeText(
+                    text = stringResource(R.string.badge_last),
                     fontFamily = JetBrainsMonoFontFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = when {
+                    maxFontSize = when {
                         extraCompact -> 6.5.sp
                         compact -> 7.5.sp
                         else -> 8.5.sp
                     },
+                    minFontSize = 5.sp,
+                    maxLines = 1,
+                    softWrap = false,
                     color = if (isM3E) onyxTheme.m3OnTertiaryContainer else accentPillColor
                 )
             }
@@ -674,9 +689,9 @@ fun OnyxGlassPocketFolderCard(
         GlassPocketsFolderStyle.UNBOUND -> {
             // Unbound is hosted inside full-width FolioSleeveScatterRow in NocturneLibraryScreen.
             val previews = folder.previewVideos
+            val localizedCount = pluralStringResource(R.plurals.folder_video_count, folder.videoCount, folder.videoCount)
             val subtitleText = remember(
-                folder.folderSubtitle,
-                folder.videoCountLabel,
+                localizedCount,
                 folder.formattedTotalSize,
                 globalSettings.showFolderVideoCount,
                 globalSettings.showFolderTotalSize
@@ -685,7 +700,8 @@ fun OnyxGlassPocketFolderCard(
                     folder = folder,
                     showVideoCount = globalSettings.showFolderVideoCount,
                     showTotalSize = globalSettings.showFolderTotalSize,
-                    compactUnits = false
+                    compactUnits = false,
+                    localizedVideoCountLabel = localizedCount
                 )
             }
             val cardData = FolioCardData(
@@ -729,9 +745,9 @@ fun OnyxGlassPocketFolderCard(
     val previewVideos = folder.previewVideos
     val isThreeCol = false
 
+    val localizedCount = pluralStringResource(R.plurals.folder_video_count, folder.videoCount, folder.videoCount)
     val subtitleText = remember(
-        folder.folderSubtitle,
-        folder.videoCountLabel,
+        localizedCount,
         folder.formattedTotalSize,
         globalSettings.showFolderVideoCount,
         globalSettings.showFolderTotalSize
@@ -740,7 +756,8 @@ fun OnyxGlassPocketFolderCard(
             folder = folder,
             showVideoCount = globalSettings.showFolderVideoCount,
             showTotalSize = globalSettings.showFolderTotalSize,
-            compactUnits = false
+            compactUnits = false,
+            localizedVideoCountLabel = localizedCount
         )
     }
 
@@ -1095,7 +1112,7 @@ fun OnyxGlassPocketFolderCard(
                         Spacer(modifier = Modifier.width(4.dp))
                         Icon(
                             imageVector = OnyxPinTopIcon,
-                            contentDescription = "Pinned",
+                            contentDescription = stringResource(R.string.cd_pinned),
                             tint = if (onyxTheme.isMaterialExpressive) {
                                 m3eSubtitleColor.copy(alpha = 0.85f)
                             } else {
@@ -1110,7 +1127,7 @@ fun OnyxGlassPocketFolderCard(
 
                 // 100% dedicated to count + size with zero badge competition
                 Text(
-                    text = subtitleText.ifEmpty { "Folder" },
+                    text = subtitleText.ifEmpty { stringResource(R.string.detail_label_folder) },
                     fontFamily = JetBrainsMonoFontFamily,
                     fontSize = if (isThreeCol) 9.5.sp else 11.sp,
                     color = if (onyxTheme.isMaterialExpressive) m3eSubtitleColor else TextSecondary,
@@ -1136,7 +1153,7 @@ fun OnyxGlassPocketFolderCard(
         OnyxFolderOverlayCheckbox(
             visible = isMultiSelectMode,
             isSelected = isSelected,
-            contentDescription = "Select Folder",
+            contentDescription = stringResource(R.string.cd_select_folder),
             accentColor = accentColor,
             compact = isThreeCol,
             modifier = Modifier

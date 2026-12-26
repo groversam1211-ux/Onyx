@@ -78,6 +78,75 @@ PROTECTED_TOKENS = [
     "MKV", "MP4", "AV1", "HEVC", "HUD", "A–B",
 ]
 
+# Required CLDR plural quantity categories per target locale.
+CLDR_PLURAL_CATEGORIES: Dict[str, Tuple[str, ...]] = {
+    "hi": ("one", "other"),
+    "es": ("one", "other"),
+    "pt-BR": ("one", "other"),
+    "id": ("other",),
+    "ru": ("one", "few", "many", "other"),
+    "fr": ("one", "other"),
+    "de": ("one", "other"),
+    "tr": ("one", "other"),
+    "vi": ("other",),
+    "it": ("one", "other"),
+    "pl": ("one", "few", "many", "other"),
+    "zh-CN": ("other",),
+    "ja": ("other",),
+    "ko": ("other",),
+}
+
+# Short universal cognates, media acronyms, and proper names commonly kept in English.
+ENGLISH_IDENTICAL_SKIP_EXACT: Set[str] = {
+    "ok", "pip", "hdr", "hud", "srt", "ass", "ssa", "pgs", "mkv", "mp4", "av1", "hevc",
+    "aac", "ac3", "eac3", "dts", "flac", "opus", "hw", "hw+", "sw", "auto", "off", "on",
+    "sys", "fps", "hz", "khz", "db", "kb", "mb", "gb", "tb", "ms", "audio", "video",
+    "menu", "normal", "standard", "mono", "stereo", "zoom", "beta", "alpha", "format",
+    "codec", "url", "http", "https", "hls", "dash", "rtsp", "ffmpeg", "media3", "nextlib",
+    "haze", "compose", "opensubtitles", "github", "onyx", "onyx dune", "roboto", "inter",
+    "sora", "space grotesk", "plus jakarta sans", "jetbrains mono", "pin", "info", "pro",
+    "original", "cinema", "vivid", "warm", "cool", "night", "noir", "amethyst", "cobalt",
+    "emerald", "crimson", "amber", "violet", "indigo", "cyan", "slate", "wireframe",
+    "folio", "mini", "unbound", "sleeve", "frosted", "fanned", "glass", "minimal",
+    "classic", "compact", "comfortable", "spacious", "flat", "rock", "pop", "jazz",
+    "vocal", "bass", "treble", "loudness", "volume", "equalizer", "playlist", "playlists",
+    "cache", "buffer", "decoder", "encoder", "bitrate", "subtitles", "subtitle", "online",
+    "offline", "streaming", "stream", "sync", "loop", "a–b", "a-b", "4k", "8k", "1080p",
+    "720p", "480p", "hd", "fhd", "uhd", "sdr", "dolby", "atmos", "surround", "stereo 2.0",
+    "5.1", "7.1", "utf-8", "gpl", "gnu gpl v3.0", "apache 2.0", "sil ofl 1.1", "mit",
+    "android", "google", "material 3", "material", "exo", "exoplayer", "sha-256",
+}
+LATIN_LETTER_RE = re.compile(r"[A-Za-z]")
+NON_LATIN_SCRIPT_LOCALES: Set[str] = {"hi", "ru", "zh-CN", "ja", "ko"}
+SHORT_COGNATE_MAX_LEN = 12
+TECHNICAL_TOKEN_RE = re.compile(
+    r"^(?:[\d\s.%+\-–—×xX/:•,()°#\[\]]+|%[1-9]?\d?\$?[sdfoxXeEgGc]|\.[a-z0-9]{2,5}|https?://\S+|assets/\S+|v\d+(?:\.\d+)*)$"
+)
+
+
+def is_suspicious_english_identical(source: str, translated: str, locale: str) -> bool:
+    """Returns True when a translated value looks suspiciously untranslated."""
+    src_plain = unescape_xml_entities_once(source.replace("\\'", "'").replace('\\"', '"')).strip()
+    dst_plain = unescape_xml_entities_once(translated.replace("\\'", "'").replace('\\"', '"')).strip()
+    if not src_plain or src_plain != dst_plain:
+        return False
+    # Ignore pure numbers, units, placeholders, URLs, extensions, or symbols.
+    stripped = PLACEHOLDER_RE.sub("", src_plain).strip()
+    if not stripped or not LATIN_LETTER_RE.search(stripped):
+        return False
+    if TECHNICAL_TOKEN_RE.fullmatch(src_plain):
+        return False
+    lowered = src_plain.lower()
+    if lowered in ENGLISH_IDENTICAL_SKIP_EXACT:
+        return False
+    # Allow font/brand-only strings (contain Onyx or only protected tokens/punctuation).
+    if "onyx" in lowered and len(src_plain.split()) <= 2:
+        return False
+    # For Latin-script locales, single short words are frequently true cognates (e.g., Filter, Pause, Fade).
+    if locale not in NON_LATIN_SCRIPT_LOCALES and " " not in src_plain and len(src_plain) <= SHORT_COGNATE_MAX_LEN:
+        return False
+    return True
+
 # Strictly match genuine Android/Java Formatter specifiers (no space flag, no %b/%a).
 PLACEHOLDER_RE = re.compile(r"%(?:[1-9]\d*\$)?[-#+0,(]*\d*(?:\.\d+)?[sdfoxXeEgGc]")
 UNESCAPED_APOSTROPHE_RE = re.compile(r"(?<!\\)'")
@@ -593,17 +662,23 @@ def call_gemini_batch(
             }
         payload_items.append(item)
 
+    required_plurals = CLDR_PLURAL_CATEGORIES.get(bcp47, ("one", "other"))
     system_instruction = (
         f"You are a professional Android app localizer translating UI strings for the video player "
         f"app 'Onyx' from English into {language_name} (BCP-47: {bcp47}).\n"
         f"Rules:\n"
-        f"1. Respect any 'note' length constraint (e.g., max N chars) so text fits mobile buttons/headers.\n"
-        f"2. Preserve ALL placeholders EXACTLY (e.g., %s, %1$s, %d, %1$d, %%, \\n).\n"
-        f"3. Do NOT translate brand or technical tokens: {', '.join(PROTECTED_TOKENS)}.\n"
-        f"4. Return plain, unescaped UTF-8 text inside valid JSON strings (standard JSON escaping only). "
+        f"1. Respect EVERY 'note' disambiguation hint and length constraint (e.g., max N chars) so text fits mobile buttons, tiles, badges, and headers.\n"
+        f"   Pay special attention to ambiguous UI terms: 'Tools' means utilities/features (NOT Data), 'Last' means most recently played (NOT final), 'New' means recently added, 'Pin' means pin to top (NOT a numeric PIN code), and 'Vault' means private PIN-locked hidden videos.\n"
+        f"2. Use natural, everyday native Android video-player terminology and tone:\n"
+        f"   - pt-BR: standard Brazilian Android phrasing (e.g., 'Configurações', 'Pasta', 'Reproduzir').\n"
+        f"   - hi: everyday conversational Hindi with natural tech borrowings (e.g., 'वीडियो', 'फ़ोल्डर', 'सेटिंग्स', 'लॉक', 'फ़िल्टर') rather than overly formal Sanskritized terms.\n"
+        f"   - de/fr/es/it/pl/tr/ru/id/vi/zh-CN/ja/ko: crisp, idiomatic mobile media-player wording matching stock Android conventions.\n"
+        f"3. For EVERY 'plurals' entry, output ALL required CLDR quantity keys for {bcp47}: {', '.join(required_plurals)}.\n"
+        f"4. Preserve ALL placeholders EXACTLY (e.g., %s, %1$s, %d, %1$d, %%, \\n).\n"
+        f"5. Do NOT translate brand or technical tokens: {', '.join(PROTECTED_TOKENS)}.\n"
+        f"6. Return plain, unescaped UTF-8 text inside valid JSON strings (standard JSON escaping only). "
         f"NEVER write Android XML escapes such as \\', &amp;, &lt;, &gt;, or &quot;.\n"
-        f"5. Never return empty strings. Output concise, natural, native UI wording.\n"
-        f"6. Return ONLY a JSON object with shape:\n"
+        f"7. Never return empty strings. Return ONLY a JSON object with shape:\n"
         f'   {{"translations": {{"<name>": "<translated string>" or {{"<quantity>": "<translated item>"}}}}}}'
     )
 
@@ -736,6 +811,7 @@ def _iter_existing_locale_xmls() -> List[Tuple[str, Path]]:
 
 def check_only(ordered_base: List[dict], base_by_key: Dict[str, dict]) -> int:
     errors: List[str] = []
+    identical_warnings: List[str] = []
     for entry in ordered_base:
         errors.extend(validate_base_entry(entry))
 
@@ -751,13 +827,17 @@ def check_only(ordered_base: List[dict], base_by_key: Dict[str, dict]) -> int:
             errors.append(f"[{label}] XML parse error in {xml_path}: {exc}")
             continue
 
+        locale_identical: List[str] = []
         for key, val in strings_map.items():
             if key not in base_by_key:
                 continue
             base_entry = base_by_key[key]
             if base_entry["kind"] == "string":
                 errors.extend(validate_single_translation(base_entry["value"], val, key, label))
+                if is_suspicious_english_identical(base_entry["value"], val, label):
+                    locale_identical.append(key)
 
+        expected_plurals = CLDR_PLURAL_CATEGORIES.get(label)
         for key, items in plurals_map.items():
             if key not in base_by_key:
                 continue
@@ -766,9 +846,24 @@ def check_only(ordered_base: List[dict], base_by_key: Dict[str, dict]) -> int:
                 if not items:
                     errors.append(f"[{label}] {key}: empty plurals resource")
                     continue
+                if expected_plurals:
+                    missing_qtys = [q for q in expected_plurals if q not in items]
+                    if missing_qtys:
+                        errors.append(
+                            f"[{label}] {key}: missing CLDR plural quantity item(s): {', '.join(missing_qtys)}"
+                        )
                 for qty, val in items.items():
                     base_qty = base_entry["items"].get(qty) or base_entry["items"].get("other", "")
                     errors.extend(validate_single_translation(base_qty, val, f"{key}[{qty}]", label))
+                    if is_suspicious_english_identical(base_qty, val, label):
+                        locale_identical.append(f"{key}[{qty}]")
+
+        if locale_identical:
+            preview = ", ".join(locale_identical[:8])
+            suffix = f" (+{len(locale_identical) - 8} more)" if len(locale_identical) > 8 else ""
+            identical_warnings.append(
+                f"[{label}] {len(locale_identical)} entry(ies) identical to English (review warning): {preview}{suffix}"
+            )
 
         present_keys = set(strings_map.keys()) | set(plurals_map.keys())
         missing_keys = sorted(base_keys - present_keys)
@@ -776,6 +871,9 @@ def check_only(ordered_base: List[dict], base_by_key: Dict[str, dict]) -> int:
             preview = ", ".join(missing_keys[:8])
             suffix = f" (+{len(missing_keys) - 8} more)" if len(missing_keys) > 8 else ""
             log(f"[{label}] Missing {len(missing_keys)} key(s) vs base: {preview}{suffix}")
+
+    for msg in identical_warnings:
+        warn(msg)
 
     if errors:
         for err in errors:
@@ -785,7 +883,8 @@ def check_only(ordered_base: List[dict], base_by_key: Dict[str, dict]) -> int:
     log(
         f"l10n check-only OK: {len(ordered_base)} base translatable entries, "
         f"{locales_found}/{len(TARGET_LOCALES)} locale files present, "
-        f"{len(manifest.get('locales', {}))} cached locales."
+        f"{len(manifest.get('locales', {}))} cached locales, "
+        f"{len(identical_warnings)} locale warning(s)."
     )
     return 0
 

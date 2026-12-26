@@ -910,7 +910,7 @@ fun OnyxSortAndViewBottomSheet(
                                             }
                                         )
                                         .padding(vertical = 10.dp)
-                                        .testTag("view_mode_${mode.name.lowercase()}")
+                                        .testTag("view_mode_${mode.name.lowercase(java.util.Locale.ROOT)}")
                                 ) {
                                     Icon(
                                         imageVector = if (mode == ViewMode.ALL_FOLDERS) Icons.Default.Folder else Icons.Default.Movie,
@@ -1082,7 +1082,7 @@ fun OnyxSortAndViewBottomSheet(
                                             }
                                         )
                                         .padding(vertical = 10.dp, horizontal = 10.dp)
-                                        .testTag("folder_layout_${mode.name.lowercase()}")
+                                        .testTag("folder_layout_${mode.name.lowercase(java.util.Locale.ROOT)}")
                                 ) {
                                     Icon(
                                         imageVector = icon,
@@ -1302,7 +1302,7 @@ fun OnyxSortAndViewBottomSheet(
                                     }
                                 )
                                 .padding(vertical = 10.dp, horizontal = 4.dp)
-                                .testTag("layout_mode_${mode.name.lowercase()}")
+                                .testTag("layout_mode_${mode.name.lowercase(java.util.Locale.ROOT)}")
                         ) {
                             Icon(
                                 imageVector = when (mode) {
@@ -1421,7 +1421,7 @@ fun OnyxSortAndViewBottomSheet(
                                 }
                             )
                             .padding(vertical = 10.dp, horizontal = 10.dp)
-                            .testTag("sort_field_${field.name.lowercase()}")
+                            .testTag("sort_field_${field.name.lowercase(java.util.Locale.ROOT)}")
                     ) {
                         Icon(
                             imageVector = iconForSortField(field),
@@ -1514,7 +1514,7 @@ fun OnyxSortAndViewBottomSheet(
                                 }
                             )
                             .padding(vertical = 10.dp)
-                            .testTag("sort_order_${order.name.lowercase()}")
+                            .testTag("sort_order_${order.name.lowercase(java.util.Locale.ROOT)}")
                     ) {
                         AnimatedContent(
                             targetState = label,
@@ -1845,7 +1845,7 @@ fun OnyxAppThemeDialog(
                             )
                             .clickable { onSelectBaseTheme(mode) }
                             .padding(vertical = 10.dp, horizontal = 6.dp)
-                            .testTag("dialog_base_theme_${mode.name.lowercase()}")
+                            .testTag("dialog_base_theme_${mode.name.lowercase(java.util.Locale.ROOT)}")
                     ) {
                         Text(
                             text = mode.localizedLabel(),
@@ -1902,7 +1902,7 @@ fun OnyxAppThemeDialog(
                         )
                         .clickable { onSelectAccent(option) }
                         .padding(horizontal = 14.dp, vertical = 12.dp)
-                        .testTag("theme_option_${option.name.lowercase()}")
+                        .testTag("theme_option_${option.name.lowercase(java.util.Locale.ROOT)}")
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
@@ -2809,7 +2809,7 @@ fun VideoFileInfoDialog(
             DetailLine(stringResource(R.string.detail_label_resume_point), formatDuration(video.lastPositionMs))
             DetailLine(stringResource(R.string.detail_label_status), video.watchStatus.localizedLabel())
             DetailLine(stringResource(R.string.detail_label_size), formatFileSize(video.sizeBytes))
-            DetailLine(stringResource(R.string.detail_label_format), video.extension.uppercase())
+            DetailLine(stringResource(R.string.detail_label_format), video.extension.uppercase(java.util.Locale.ROOT))
             DetailLine(stringResource(R.string.detail_label_location), video.path)
         }
     }
