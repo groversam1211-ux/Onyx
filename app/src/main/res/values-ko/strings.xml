@@ -590,7 +590,7 @@
     <string name="eq_enable_label">이퀄라이저 사용</string>
     <string name="cd_reset_eq">EQ 초기화</string>
     <string name="eq_bass_boost">저음 증폭</string>
-    <string name="eq_loudness_boost" formatted="false">음량 증폭 (100%–200%)</string>
+    <string name="eq_loudness_boost">음량 증폭 (100%–200%)</string>
     <string name="cd_close_overlay">오버레이 닫기</string>
     <string name="audio_disable_mute_track">오디오 끄기 / 음소거</string>
     <string name="audio_use_sw_decoder">SW 오디오 디코더 사용</string>
@@ -1710,7 +1710,7 @@
     <string name="display_drawer_short_title">화면 및 색상</string>
     <string name="display_rotate_canvas_short">화면 회전</string>
     <string name="display_hud_telemetry_header">HUD 통계</string>
-    <string name="display_battery_clock_short" formatted="false">배터리 % 및 시계</string>
+    <string name="display_battery_clock_short">배터리 % 및 시계</string>
     <string name="display_remaining_time_short">남은 시간 표시</string>
     <string name="gesture_horiz_swipe_fine_desc">전체 스와이프 초(미세 조절 슬라이더 적용)</string>
     <string name="gesture_section_hud_lock_prefs">4. HUD 및 잠금 설정</string>
@@ -1731,4 +1731,26 @@
     <string name="action_ignore">무시</string>
     <string name="action_download">다운로드</string>
     <string name="action_got_it">확인</string>
+    <string name="theme_aureole_subtitle">따뜻한 크림빛, 황혼의 하늘, 여유로운 발걸음</string>
+    <string name="surface_style_strahl_glass_subtitle">서린 린넨과 별빛 골드 헤어라인</string>
+    <string name="player_controls_theme_ende_subtitle">황혼의 캡슐, 황동 테두리와 따스한 빛</string>
+    <string name="player_slider_theme_era_subtitle">앤틱 골드 레일과 루비 초승달 구슬</string>
+    <string name="theme_aureole_scarf_toast_1">5분만 더요…</string>
+    <string name="theme_aureole_scarf_toast_2">아직 일러요. 아마도요.</string>
+    <string name="theme_aureole_scarf_toast_3">이거 여는 데 수십 년밖에 안 걸렸네요.</string>
+    <string name="theme_aureole_scarf_toast_4">목도리가 너무 따뜻해서 움직일 수가 없어요.</string>
+    <string name="theme_aureole_scarf_toast_5">일단 낮잠 딱 한 숨만 자고요.</string>
+    <string name="theme_aureole_scarf_toast_6">팬케이크 뒤집는 마법은 배웠는데 아침에 제 시간에 일어나는 법은 못 배웠어요.</string>
+    <string name="theme_aureole_scarf_toast_7">다리 하나 짓는 데 200년도 걸려요. 동영상은 2초쯤 기다려도 돼요.</string>
+    <string name="theme_aureole_empty_history">아직 시청한 영상이 없어요… 천천히 둘러보세요.</string>
+    <string name="theme_aureole_empty_search">찾지 못했어요. 다른 곳에 두었나 봐요.</string>
+    <string name="theme_aureole_empty_favorites">소중한 영상을 간직해 둘 조용한 공간이에요.</string>
+    <string name="theme_aureole_empty_vault">여기에 보물이 있을 확률 99%… 인 줄 알았는데 텅 비었네요.</string>
+    <string name="theme_aureole_secret_1">이게 그냥 평범한 동영상 플레이어일 확률 99%…</string>
+    <string name="theme_aureole_secret_2">여기 어두워요! 잠깐 — 상자를 잘못 열었네.</string>
+    <string name="theme_aureole_toast_sleep_timer">곧 휴식 모드로… 정오 전에는 깨워주세요 ( -_-)zzZ</string>
+    <string name="theme_aureole_toast_loop">서두르지 않고 이 순간을 다시 재생할게요</string>
+    <string name="theme_aureole_toast_favorite">상자 속에 꼭꼭 숨겨뒀어요 ✦</string>
+    <string name="theme_aureole_toast_scan">차근차근 정리하는 중이에요…</string>
+    <string name="theme_aureole_about_footnote">✦ 북쪽으로 향하는 조용한 여정.</string>
 </resources>

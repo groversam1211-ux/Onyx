@@ -606,7 +606,7 @@
     <string name="eq_enable_label">इक्वलाइज़र चालू करें</string>
     <string name="cd_reset_eq">EQ रीसेट</string>
     <string name="eq_bass_boost">बास बूस्ट</string>
-    <string name="eq_loudness_boost" formatted="false">लाउडनेस बूस्ट (100%–200%)</string>
+    <string name="eq_loudness_boost">लाउडनेस बूस्ट (100%–200%)</string>
     <string name="cd_close_overlay">ओवरले बंद करें</string>
     <string name="audio_disable_mute_track">ऑडियो बंद / ट्रैक म्यूट</string>
     <string name="audio_use_sw_decoder">SW ऑडियो डिकोडर</string>
@@ -1732,7 +1732,7 @@
     <string name="display_drawer_short_title">डिस्प्ले और रंग</string>
     <string name="display_rotate_canvas_short">कैनवास घुमाएँ</string>
     <string name="display_hud_telemetry_header">HUD टेलीमेट्री</string>
-    <string name="display_battery_clock_short" formatted="false">बैटरी % और घड़ी</string>
+    <string name="display_battery_clock_short">बैटरी % और घड़ी</string>
     <string name="display_remaining_time_short">टाइमलाइन पर शेष समय</string>
     <string name="gesture_horiz_swipe_fine_desc">फ़ुल-स्क्रीन स्वाइप सेकंड (फ़ाइन-ट्यून स्लाइडर अनुसार)</string>
     <string name="gesture_section_hud_lock_prefs">4. HUD और लॉक विकल्प</string>
@@ -1753,4 +1753,26 @@
     <string name="action_ignore">अनदेखा करें</string>
     <string name="action_download">डाउनलोड</string>
     <string name="action_got_it">ठीक है</string>
+    <string name="theme_aureole_subtitle">वार्म क्रीम, गोधूलि आकाश, सुस्त रफ़्तार</string>
+    <string name="surface_style_strahl_glass_subtitle">फ्रॉस्टेड लिनेन और स्टारलाईट गोल्ड हेयरलाइन</string>
+    <string name="player_controls_theme_ende_subtitle">ट्वाइलाइट कैप्सूल, पीतल के रिम और गर्म चमक</string>
+    <string name="player_slider_theme_era_subtitle">एंटीक गोल्ड रेल और रूबी क्रीसेंट ओर्ब</string>
+    <string name="theme_aureole_scarf_toast_1">पाँच मिनट और…</string>
+    <string name="theme_aureole_scarf_toast_2">अभी सुबह है। शायद।</string>
+    <string name="theme_aureole_scarf_toast_3">इसे खोलने में सिर्फ कुछ दशक लगे।</string>
+    <string name="theme_aureole_scarf_toast_4">इस स्कार्फ में हिलने के लिए बहुत गर्मी है।</string>
+    <string name="theme_aureole_scarf_toast_5">बस पहले एक छोटी सी झपकी।</string>
+    <string name="theme_aureole_scarf_toast_6">पैनकेक पलटने का एक मंत्र सीखा। फिर भी समय पर उठ नहीं पाता।</string>
+    <string name="theme_aureole_scarf_toast_7">एक पुल को 200 साल लगते हैं। आपका वीडियो दो सेकंड इंतज़ार कर सकता है।</string>
+    <string name="theme_aureole_empty_history">अभी तक कुछ नहीं देखा… अपना समय लें।</string>
+    <string name="theme_aureole_empty_search">मिला नहीं। शायद कहीं और रख दिया।</string>
+    <string name="theme_aureole_empty_favorites">सहेजने लायक चीज़ों के लिए एक शांत जगह।</string>
+    <string name="theme_aureole_empty_vault">99% यकीन है कि यहाँ खजाना है… नहीं, खाली है।</string>
+    <string name="theme_aureole_secret_1">99% संभावना है कि यह सिर्फ एक सामान्य वीडियो प्लेयर है…</string>
+    <string name="theme_aureole_secret_2">यहाँ अंधेरा है! रुकिए — गलत बक्सा।</string>
+    <string name="theme_aureole_toast_sleep_timer">जल्द आराम कर रहा है… दोपहर से पहले मुझे जगा देना ( -_-)zzZ</string>
+    <string name="theme_aureole_toast_loop">इस पल को वापस चला रहे हैं — कोई जल्दबाजी नहीं</string>
+    <string name="theme_aureole_toast_favorite">ट्रंक में सुरक्षित रखा गया ✦</string>
+    <string name="theme_aureole_toast_scan">चीजों को व्यवस्थित कर रहे हैं… धीरे-धीरे</string>
+    <string name="theme_aureole_about_footnote">✦ उत्तर की एक शांत यात्रा।</string>
 </resources>

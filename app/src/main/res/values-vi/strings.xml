@@ -590,7 +590,7 @@
     <string name="eq_enable_label">Bật bộ chỉnh âm</string>
     <string name="cd_reset_eq">Đặt lại EQ</string>
     <string name="eq_bass_boost">Tăng âm trầm</string>
-    <string name="eq_loudness_boost" formatted="false">Tăng âm lượng (100%–200%)</string>
+    <string name="eq_loudness_boost">Tăng âm lượng (100%–200%)</string>
     <string name="cd_close_overlay">Đóng bảng</string>
     <string name="audio_disable_mute_track">Tắt tiếng / Bỏ kênh âm</string>
     <string name="audio_use_sw_decoder">Giải mã âm SW</string>
@@ -1710,7 +1710,7 @@
     <string name="display_drawer_short_title">Hiển thị &amp; Màu</string>
     <string name="display_rotate_canvas_short">Xoay khung hình</string>
     <string name="display_hud_telemetry_header">THÔNG SỐ HUD</string>
-    <string name="display_battery_clock_short" formatted="false">Pin % &amp; Đồng hồ máy</string>
+    <string name="display_battery_clock_short">Pin % &amp; Đồng hồ máy</string>
     <string name="display_remaining_time_short">Thời gian còn lại</string>
     <string name="gesture_horiz_swipe_fine_desc">Giây tua toàn màn (theo thanh tinh chỉnh)</string>
     <string name="gesture_section_hud_lock_prefs">4. HUD &amp; KHÓA</string>
@@ -1731,4 +1731,26 @@
     <string name="action_ignore">Bỏ qua</string>
     <string name="action_download">Tải về</string>
     <string name="action_got_it">Đã hiểu</string>
+    <string name="theme_aureole_subtitle">Kem ấm áp, bầu trời hoàng hôn, nhịp điệu thong thả</string>
+    <string name="surface_style_strahl_glass_subtitle">Vải lanh mờ và đường viền vàng ánh sao</string>
+    <string name="player_controls_theme_ende_subtitle">Viên nang hoàng hôn, viền đồng và ánh sáng ấm</string>
+    <string name="player_slider_theme_era_subtitle">Đường ray vàng cổ và khối cầu bán nguyệt hồng ngọc</string>
+    <string name="theme_aureole_scarf_toast_1">ngủ thêm năm phút nữa…</string>
+    <string name="theme_aureole_scarf_toast_2">vẫn còn sớm. có lẽ vậy.</string>
+    <string name="theme_aureole_scarf_toast_3">mất vài thập kỷ mới mở được cái này.</string>
+    <string name="theme_aureole_scarf_toast_4">quá ấm áp trong chiếc khăn này để di chuyển.</string>
+    <string name="theme_aureole_scarf_toast_5">chỉ chợp mắt một chút trước đã.</string>
+    <string name="theme_aureole_scarf_toast_6">học được phép lật bánh kếp. vẫn không thể dậy sớm được.</string>
+    <string name="theme_aureole_scarf_toast_7">một cây cầu mất 200 năm. video của bạn có thể chờ hai giây.</string>
+    <string name="theme_aureole_empty_history">chưa xem gì cả… cứ thong thả nhé.</string>
+    <string name="theme_aureole_empty_search">không tìm thấy. chắc là cất nhầm chỗ rồi.</string>
+    <string name="theme_aureole_empty_favorites">một góc yên tĩnh dành cho những gì đáng giữ lại.</string>
+    <string name="theme_aureole_empty_vault">99% chắc chắn có kho báu ở đây… ơ kìa, trống không.</string>
+    <string name="theme_aureole_secret_1">99% đây chỉ là một trình phát video bình thường…</string>
+    <string name="theme_aureole_secret_2">trong này tối quá! khoan đã — nhầm rương rồi.</string>
+    <string name="theme_aureole_toast_sleep_timer">nghỉ ngơi sớm thôi… đánh thức tôi trước trưa nhé ( -_-)zzZ</string>
+    <string name="theme_aureole_toast_loop">xem lại khoảnh khắc này — không vội đâu</string>
+    <string name="theme_aureole_toast_favorite">đã cất kỹ vào rương ✦</string>
+    <string name="theme_aureole_toast_scan">đang dọn dẹp lại mọi thứ… từ từ thôi</string>
+    <string name="theme_aureole_about_footnote">✦ Một hành trình tĩnh lặng về phương bắc.</string>
 </resources>

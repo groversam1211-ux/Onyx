@@ -606,7 +606,7 @@
     <string name="eq_enable_label">Activer l\'égaliseur</string>
     <string name="cd_reset_eq">Réinit. égaliseur</string>
     <string name="eq_bass_boost">Amplif. basses</string>
-    <string name="eq_loudness_boost" formatted="false">Boost volume (100%–200%)</string>
+    <string name="eq_loudness_boost">Boost volume (100%–200%)</string>
     <string name="cd_close_overlay">Fermer le volet</string>
     <string name="audio_disable_mute_track">Couper / Muet audio</string>
     <string name="audio_use_sw_decoder">Décodeur audio SW</string>
@@ -1732,7 +1732,7 @@
     <string name="display_drawer_short_title">Affichage/couleur</string>
     <string name="display_rotate_canvas_short">Pivoter la vidéo</string>
     <string name="display_hud_telemetry_header">TÉLÉMÉTRIE HUD</string>
-    <string name="display_battery_clock_short" formatted="false">Batterie % et heure locale</string>
+    <string name="display_battery_clock_short">Batterie % et heure locale</string>
     <string name="display_remaining_time_short">Temps restant sur la barre</string>
     <string name="gesture_horiz_swipe_fine_desc">Secondes par balayage (selon le curseur)</string>
     <string name="gesture_section_hud_lock_prefs">4. HUD ET VERROUILLAGE</string>
@@ -1753,4 +1753,26 @@
     <string name="action_ignore">Ignorer</string>
     <string name="action_download">Télécharger</string>
     <string name="action_got_it">Compris</string>
+    <string name="theme_aureole_subtitle">Crème douce, ciels de crépuscule, rythme lent</string>
+    <string name="surface_style_strahl_glass_subtitle">Lin givré et liseré doré étoilé</string>
+    <string name="player_controls_theme_ende_subtitle">Capsules crépusculaires, contours dorés et lueur chaude</string>
+    <string name="player_slider_theme_era_subtitle">Rail doré ancien et orbe croissant rubis</string>
+    <string name="theme_aureole_scarf_toast_1">encore cinq minutes…</string>
+    <string name="theme_aureole_scarf_toast_2">il est encore tôt. enfin, probablement.</string>
+    <string name="theme_aureole_scarf_toast_3">ça n\'a pris que quelques décennies pour ouvrir ceci.</string>
+    <string name="theme_aureole_scarf_toast_4">trop bien au chaud dans cette écharpe pour bouger.</string>
+    <string name="theme_aureole_scarf_toast_5">juste une petite sieste avant.</string>
+    <string name="theme_aureole_scarf_toast_6">j\'ai appris un sort pour retourner les crêpes. mais toujours incapable de me réveiller à l\'heure.</string>
+    <string name="theme_aureole_scarf_toast_7">un pont prend 200 ans. votre vidéo peut bien attendre deux secondes.</string>
+    <string name="theme_aureole_empty_history">rien visionné pour l\'instant… prenez votre temps.</string>
+    <string name="theme_aureole_empty_search">introuvable. dû probablement à un éparpillement.</string>
+    <string name="theme_aureole_empty_favorites">un endroit paisible pour celles qui valent la peine d\'être gardées.</string>
+    <string name="theme_aureole_empty_vault">sûr à 99 % qu\'il y a un trésor ici… ah non, vide.</string>
+    <string name="theme_aureole_secret_1">99 % de chances que ce soit juste un lecteur vidéo normal…</string>
+    <string name="theme_aureole_secret_2">il fait noir ici ! attendez — mauvais coffre.</string>
+    <string name="theme_aureole_toast_sleep_timer">repos imminent… réveillez-moi avant midi ( -_-)zzZ</string>
+    <string name="theme_aureole_toast_loop">on rembobine ce moment — sans se presser</string>
+    <string name="theme_aureole_toast_favorite">bien au chaud dans le coffre ✦</string>
+    <string name="theme_aureole_toast_scan">rangement en cours… tout doucement</string>
+    <string name="theme_aureole_about_footnote">✦ Un voyage tranquille vers le nord.</string>
 </resources>

@@ -606,7 +606,7 @@
     <string name="eq_enable_label">Attiva equalizzatore</string>
     <string name="cd_reset_eq">Ripristina EQ</string>
     <string name="eq_bass_boost">Boost bassi</string>
-    <string name="eq_loudness_boost" formatted="false">Boost volume (100%–200%)</string>
+    <string name="eq_loudness_boost">Boost volume (100%–200%)</string>
     <string name="cd_close_overlay">Chiudi pannello</string>
     <string name="audio_disable_mute_track">Disattiva audio / Muto</string>
     <string name="audio_use_sw_decoder">Usa decoder audio SW</string>
@@ -1732,7 +1732,7 @@
     <string name="display_drawer_short_title">Schermo e colore</string>
     <string name="display_rotate_canvas_short">Ruota video</string>
     <string name="display_hud_telemetry_header">TELEMETRIA HUD</string>
-    <string name="display_battery_clock_short" formatted="false">Batteria % e orologio</string>
+    <string name="display_battery_clock_short">Batteria % e orologio</string>
     <string name="display_remaining_time_short">Tempo residuo sulla barra</string>
     <string name="gesture_horiz_swipe_fine_desc">Secondi scorrimento (scalati dalla sensibilità)</string>
     <string name="gesture_section_hud_lock_prefs">4. HUD E BLOCCO</string>
@@ -1753,4 +1753,26 @@
     <string name="action_ignore">Ignora</string>
     <string name="action_download">Scarica</string>
     <string name="action_got_it">Ho capito</string>
+    <string name="theme_aureole_subtitle">Crema calda, cieli al crepuscolo, senza fretta</string>
+    <string name="surface_style_strahl_glass_subtitle">Lino satinato e profili oro stellato</string>
+    <string name="player_controls_theme_ende_subtitle">Capsule crepuscolari, bordi in ottone e luce calda</string>
+    <string name="player_slider_theme_era_subtitle">Binario oro antico e sfera rubino a mezzaluna</string>
+    <string name="theme_aureole_scarf_toast_1">ancora cinque minuti...</string>
+    <string name="theme_aureole_scarf_toast_2">è ancora presto. probabilmente.</string>
+    <string name="theme_aureole_scarf_toast_3">ci sono voluti solo un paio di decenni per aprirlo.</string>
+    <string name="theme_aureole_scarf_toast_4">troppo calduccio in questa sciarpa per muoversi.</string>
+    <string name="theme_aureole_scarf_toast_5">solo un sonnellino veloce prima.</string>
+    <string name="theme_aureole_scarf_toast_6">ho imparato un incantesimo per i pancake. ma non riesco a svegliarmi in orario.</string>
+    <string name="theme_aureole_scarf_toast_7">un ponte richiede 200 anni. il tuo video può aspettare due secondi.</string>
+    <string name="theme_aureole_empty_history">ancora nulla visto... prenditi il tuo tempo.</string>
+    <string name="theme_aureole_empty_search">impossibile trovarlo. probabilmente l\'hai smarrito.</string>
+    <string name="theme_aureole_empty_favorites">un angolo tranquillo per quelli che vale la pena conservare.</string>
+    <string name="theme_aureole_empty_vault">al 99% c\'è un tesoro qui dentro... no, vuoto.</string>
+    <string name="theme_aureole_secret_1">al 99% questo è solo un normale lettore video...</string>
+    <string name="theme_aureole_secret_2">è buio qui dentro! aspetta — forziere sbagliato.</string>
+    <string name="theme_aureole_toast_sleep_timer">a riposo tra poco... svegliami prima di mezzogiorno ( -_-)zzZ</string>
+    <string name="theme_aureole_toast_loop">rigiochiamo questo momento — senza fretta</string>
+    <string name="theme_aureole_toast_favorite">riposto al sicuro nel forziere ✦</string>
+    <string name="theme_aureole_toast_scan">mettiamo in ordine... con calma</string>
+    <string name="theme_aureole_about_footnote">✦ Un viaggio silenzioso verso nord.</string>
 </resources>

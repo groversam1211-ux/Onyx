@@ -606,7 +606,7 @@
     <string name="eq_enable_label">Ekolayzırı Etkinleştir</string>
     <string name="cd_reset_eq">EQ Sıfırla</string>
     <string name="eq_bass_boost">Bas Güçlendirme</string>
-    <string name="eq_loudness_boost" formatted="false">Ses Güçl. (100%–200%)</string>
+    <string name="eq_loudness_boost">Ses Güçl. (100%–200%)</string>
     <string name="cd_close_overlay">Katmanı Kapat</string>
     <string name="audio_disable_mute_track">Sesi Kapat / Sustur</string>
     <string name="audio_use_sw_decoder">SW Ses Çözücü Kullan</string>
@@ -1732,7 +1732,7 @@
     <string name="display_drawer_short_title">Ekran ve Renk</string>
     <string name="display_rotate_canvas_short">Görüntüyü Döndür</string>
     <string name="display_hud_telemetry_header">HUD TELEMETRİ</string>
-    <string name="display_battery_clock_short" formatted="false">Pil % ve Yerel Saat</string>
+    <string name="display_battery_clock_short">Pil % ve Yerel Saat</string>
     <string name="display_remaining_time_short">Kalan Süreyi Göster</string>
     <string name="gesture_horiz_swipe_fine_desc">Tam ekran kaydırma sn. (hassasiyet ile ölçeklenir)</string>
     <string name="gesture_section_hud_lock_prefs">4. HUD VE KİLİT</string>
@@ -1753,4 +1753,26 @@
     <string name="action_ignore">Yoksay</string>
     <string name="action_download">İndir</string>
     <string name="action_got_it">Anladım</string>
+    <string name="theme_aureole_subtitle">Sıcak krem, alacakaranlık gökleri, acele etmeyen tempo</string>
+    <string name="surface_style_strahl_glass_subtitle">Buzlu keten ve yıldız ışığı altın kılcal çizgi</string>
+    <string name="player_controls_theme_ende_subtitle">Alacakaranlık kapsülleri, pirinç kenarlar ve sıcak ışık</string>
+    <string name="player_slider_theme_era_subtitle">Antika altın ray ve yakut hilalküre</string>
+    <string name="theme_aureole_scarf_toast_1">beş dakika daha…</string>
+    <string name="theme_aureole_scarf_toast_2">daha erken. muhtemelen.</string>
+    <string name="theme_aureole_scarf_toast_3">bunu açmak sadece birkaç on yılımı aldı.</string>
+    <string name="theme_aureole_scarf_toast_4">bu atkının içinde hareket edemeyecek kadar sıcak.</string>
+    <string name="theme_aureole_scarf_toast_5">önce sadece kısa bir şekerleme.</string>
+    <string name="theme_aureole_scarf_toast_6">krep çevirmek için bir büyü öğrendim. hâlâ zamanında uyanamıyorum.</string>
+    <string name="theme_aureole_scarf_toast_7">bir köprü 200 yıl sürer. videon iki saniye bekleyebilir.</string>
+    <string name="theme_aureole_empty_history">henüz izlenen bir şey yok… acele etme.</string>
+    <string name="theme_aureole_empty_search">bulunamadı. muhtemelen yanlış yere koydun.</string>
+    <string name="theme_aureole_empty_favorites">saklamaya değer olanlar için sakin bir köşe.</string>
+    <string name="theme_aureole_empty_vault">%99 ihtimalle burada hazine var… hayır, boş.</string>
+    <string name="theme_aureole_secret_1">%99 ihtimalle bu sadece normal bir video oynatıcı…</string>
+    <string name="theme_aureole_secret_2">burası karanlık! dur — yanlış sandık.</string>
+    <string name="theme_aureole_toast_sleep_timer">yakında dinleniyor… öğleden önce uyandır beni ( -_-)zzZ</string>
+    <string name="theme_aureole_toast_loop">bu anı başa sarıyoruz — acele yok</string>
+    <string name="theme_aureole_toast_favorite">sandığa kaldırıldı ✦</string>
+    <string name="theme_aureole_toast_scan">ortalığı topluyoruz… yavaşça</string>
+    <string name="theme_aureole_about_footnote">✦ Kuzeye doğru sakin bir yolculuk.</string>
 </resources>

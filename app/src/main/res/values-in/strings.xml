@@ -590,7 +590,7 @@
     <string name="eq_enable_label">Aktifkan Equalizer</string>
     <string name="cd_reset_eq">Atur ulang EQ</string>
     <string name="eq_bass_boost">Boost Bass</string>
-    <string name="eq_loudness_boost" formatted="false">Boost Suara (100%–200%)</string>
+    <string name="eq_loudness_boost">Boost Suara (100%–200%)</string>
     <string name="cd_close_overlay">Tutup Panel</string>
     <string name="audio_disable_mute_track">Nonaktifkan / Bisukan</string>
     <string name="audio_use_sw_decoder">Dekoder Audio SW</string>
@@ -1710,7 +1710,7 @@
     <string name="display_drawer_short_title">Tampilan &amp; Warna</string>
     <string name="display_rotate_canvas_short">Putar Kanvas</string>
     <string name="display_hud_telemetry_header">TELEMETRI HUD</string>
-    <string name="display_battery_clock_short" formatted="false">Baterai % &amp; Jam Lokal</string>
+    <string name="display_battery_clock_short">Baterai % &amp; Jam Lokal</string>
     <string name="display_remaining_time_short">Sisa Waktu di Linimasa</string>
     <string name="gesture_horiz_swipe_fine_desc">Detik geser layar penuh (skala sensitivitas)</string>
     <string name="gesture_section_hud_lock_prefs">4. HUD &amp; KUNCI</string>
@@ -1731,4 +1731,26 @@
     <string name="action_ignore">Abaikan</string>
     <string name="action_download">Unduh</string>
     <string name="action_got_it">Mengerti</string>
+    <string name="theme_aureole_subtitle">Krim hangat, langit senja, tempo santai</string>
+    <string name="surface_style_strahl_glass_subtitle">Linen buram &amp; garis tipis emas bintang</string>
+    <string name="player_controls_theme_ende_subtitle">Kapsul senja, tepi kuningan &amp; pijar hangat</string>
+    <string name="player_slider_theme_era_subtitle">Rel emas antik &amp; bola sabit delima</string>
+    <string name="theme_aureole_scarf_toast_1">lima menit lagi…</string>
+    <string name="theme_aureole_scarf_toast_2">masih pagi. sepertinya.</string>
+    <string name="theme_aureole_scarf_toast_3">butuh waktu puluhan tahun untuk membuka ini.</string>
+    <string name="theme_aureole_scarf_toast_4">terlalu hangat di syal ini untuk bergerak.</string>
+    <string name="theme_aureole_scarf_toast_5">sebentar, tidur siang dulu.</string>
+    <string name="theme_aureole_scarf_toast_6">belajar mantra balik panekuk. tetap saja telat bangun.</string>
+    <string name="theme_aureole_scarf_toast_7">jembatan butuh 200 tahun. videomu bisa menunggu dua detik.</string>
+    <string name="theme_aureole_empty_history">belum ada yang ditonton… santai saja.</string>
+    <string name="theme_aureole_empty_search">tidak dapat menemukannya. mungkin salah taruh.</string>
+    <string name="theme_aureole_empty_favorites">tempat tenang untuk yang layak disimpan.</string>
+    <string name="theme_aureole_empty_vault">99% yakin ada harta karun di sini… yah, kosong.</string>
+    <string name="theme_aureole_secret_1">99% kemungkinan ini cuma pemutar video biasa…</string>
+    <string name="theme_aureole_secret_2">gelap di sini! tunggu — salah peti.</string>
+    <string name="theme_aureole_toast_sleep_timer">sebentar lagi istirahat… bangunkan sebelum siang ( -_-)zzZ</string>
+    <string name="theme_aureole_toast_loop">mengulang momen ini — santai saja</string>
+    <string name="theme_aureole_toast_favorite">disimpan rapi di dalam peti ✦</string>
+    <string name="theme_aureole_toast_scan">merapikan semuanya… perlahan</string>
+    <string name="theme_aureole_about_footnote">✦ Perjalanan tenang ke utara.</string>
 </resources>

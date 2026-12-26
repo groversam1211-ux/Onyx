@@ -590,7 +590,7 @@
     <string name="eq_enable_label">イコライザーを有効化</string>
     <string name="cd_reset_eq">EQ をリセット</string>
     <string name="eq_bass_boost">低音ブースト</string>
-    <string name="eq_loudness_boost" formatted="false">ラウドネスブースト (100%–200%)</string>
+    <string name="eq_loudness_boost">ラウドネスブースト (100%–200%)</string>
     <string name="cd_close_overlay">オーバーレイを閉じる</string>
     <string name="audio_disable_mute_track">音声を無効 / ミュート</string>
     <string name="audio_use_sw_decoder">SW 音声デコーダーを使用</string>
@@ -1710,7 +1710,7 @@
     <string name="display_drawer_short_title">表示とカラー</string>
     <string name="display_rotate_canvas_short">映像を回転</string>
     <string name="display_hud_telemetry_header">HUD 統計</string>
-    <string name="display_battery_clock_short" formatted="false">電池 % と現在時刻</string>
+    <string name="display_battery_clock_short">電池 % と現在時刻</string>
     <string name="display_remaining_time_short">残り時間を表示</string>
     <string name="gesture_horiz_swipe_fine_desc">全画面スワイプ秒数（微調整で倍率変更）</string>
     <string name="gesture_section_hud_lock_prefs">4. HUD とロック設定</string>
@@ -1731,4 +1731,26 @@
     <string name="action_ignore">無視</string>
     <string name="action_download">ダウンロード</string>
     <string name="action_got_it">了解</string>
+    <string name="theme_aureole_subtitle">あたたかなクリーム、たそがれの空、のんびりしたペース</string>
+    <string name="surface_style_strahl_glass_subtitle">フロストリネン ＆ スターライトゴールドのヘアライン</string>
+    <string name="player_controls_theme_ende_subtitle">トワイライトカプセル、ブラスリム ＆ あたたかな光</string>
+    <string name="player_slider_theme_era_subtitle">アンティークゴールドのレール ＆ ルビーの三日月オーブ</string>
+    <string name="theme_aureole_scarf_toast_1">あと5分だけ…</string>
+    <string name="theme_aureole_scarf_toast_2">まだ早いよ。多分ね。</string>
+    <string name="theme_aureole_scarf_toast_3">開けるのに数十年かかっちゃった。</string>
+    <string name="theme_aureole_scarf_toast_4">このマフラーがあたたかすぎて動けないよ。</string>
+    <string name="theme_aureole_scarf_toast_5">とりあえずちょっと一眠りするね。</string>
+    <string name="theme_aureole_scarf_toast_6">パンケーキをひっくり返す魔法は覚えたのに、時間通りに起きられない。</string>
+    <string name="theme_aureole_scarf_toast_7">橋を作るには200年かかるんだ。動画だって2秒くらい待てるさ。</string>
+    <string name="theme_aureole_empty_history">まだ何も見てないよ…ゆっくりでいいんだ。</string>
+    <string name="theme_aureole_empty_search">見つからなかった。きっとどこかに置き忘れちゃったみたい。</string>
+    <string name="theme_aureole_empty_favorites">残しておきたいお気に入りのための、静かな場所。</string>
+    <string name="theme_aureole_empty_vault">99%の確率で宝箱があるはず…あれ、空っぽだ。</string>
+    <string name="theme_aureole_secret_1">99%の確率でただの普通の動画プレーヤーだけど…</string>
+    <string name="theme_aureole_secret_2">ここ暗いよ！って、箱を間違えた！</string>
+    <string name="theme_aureole_toast_sleep_timer">もうすぐひと休み…お昼前には起こしてね ( -_-)zzZ</string>
+    <string name="theme_aureole_toast_loop">この瞬間をもう一度 — 急がずにいこう</string>
+    <string name="theme_aureole_toast_favorite">トランクにそっとしまい込んだよ ✦</string>
+    <string name="theme_aureole_toast_scan">お片付け中…のんびりとね</string>
+    <string name="theme_aureole_about_footnote">✦ 北へ向かう静かな旅。</string>
 </resources>

@@ -590,7 +590,7 @@
     <string name="eq_enable_label">启用均衡器</string>
     <string name="cd_reset_eq">重置均衡器</string>
     <string name="eq_bass_boost">低音增强</string>
-    <string name="eq_loudness_boost" formatted="false">响度增强 (100%–200%)</string>
+    <string name="eq_loudness_boost">响度增强 (100%–200%)</string>
     <string name="cd_close_overlay">关闭浮层</string>
     <string name="audio_disable_mute_track">禁用音频 / 静音</string>
     <string name="audio_use_sw_decoder">使用 SW 音频解码器</string>
@@ -1710,7 +1710,7 @@
     <string name="display_drawer_short_title">显示与色彩</string>
     <string name="display_rotate_canvas_short">旋转画面</string>
     <string name="display_hud_telemetry_header">HUD 统计</string>
-    <string name="display_battery_clock_short" formatted="false">电量 % 与本地时钟</string>
+    <string name="display_battery_clock_short">电量 % 与本地时钟</string>
     <string name="display_remaining_time_short">时间轴显示剩余时间</string>
     <string name="gesture_horiz_swipe_fine_desc">全屏滑动秒数（按微调滑块缩放）</string>
     <string name="gesture_section_hud_lock_prefs">4. HUD 与锁定设置</string>
@@ -1731,4 +1731,26 @@
     <string name="action_ignore">忽略</string>
     <string name="action_download">下载</string>
     <string name="action_got_it">知道了</string>
+    <string name="theme_aureole_subtitle">温暖奶油色，暮色天空，不慌不忙</string>
+    <string name="surface_style_strahl_glass_subtitle">磨砂亚麻与星光金发丝边框</string>
+    <string name="player_controls_theme_ende_subtitle">暮色胶囊，黄铜边框与温暖微光</string>
+    <string name="player_slider_theme_era_subtitle">复古金轨道与红宝石新月球</string>
+    <string name="theme_aureole_scarf_toast_1">再睡五分钟……</string>
+    <string name="theme_aureole_scarf_toast_2">还早着呢。大概吧。</string>
+    <string name="theme_aureole_scarf_toast_3">打开这个只花了区区几十年。</string>
+    <string name="theme_aureole_scarf_toast_4">围巾太暖和了，动不了。</string>
+    <string name="theme_aureole_scarf_toast_5">先打个盹再说。</string>
+    <string name="theme_aureole_scarf_toast_6">学会了翻煎饼的法术。可还是起不来床。</string>
+    <string name="theme_aureole_scarf_toast_7">造一座桥要花两百年。你的视频可以等两秒。</string>
+    <string name="theme_aureole_empty_history">还没有看过的视频……别急，慢慢来。</string>
+    <string name="theme_aureole_empty_search">没找到。可能放错地方了吧。</string>
+    <string name="theme_aureole_empty_favorites">给值得珍藏的视频留个安静的小角落。</string>
+    <string name="theme_aureole_empty_vault">99% 确定这里有宝藏……好吧，空的。</string>
+    <string name="theme_aureole_secret_1">99% 的概率这只是个普通的视频播放器……</string>
+    <string name="theme_aureole_secret_2">这里面好黑！等等——走错箱子了。</string>
+    <string name="theme_aureole_toast_sleep_timer">稍后休息……中午前记得叫醒我 ( -_-)zzZ</string>
+    <string name="theme_aureole_toast_loop">重温这一刻——不急</string>
+    <string name="theme_aureole_toast_favorite">已收入百宝箱 ✦</string>
+    <string name="theme_aureole_toast_scan">正在收拾整理……慢慢来</string>
+    <string name="theme_aureole_about_footnote">✦ 通往北方的一段宁静旅程。</string>
 </resources>

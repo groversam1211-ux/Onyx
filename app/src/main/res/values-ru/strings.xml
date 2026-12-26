@@ -638,7 +638,7 @@
     <string name="eq_enable_label">Включить эквалайзер</string>
     <string name="cd_reset_eq">Сброс EQ</string>
     <string name="eq_bass_boost">Усиление баса</string>
-    <string name="eq_loudness_boost" formatted="false">Громкость (100%–200%)</string>
+    <string name="eq_loudness_boost">Громкость (100%–200%)</string>
     <string name="cd_close_overlay">Закрыть панель</string>
     <string name="audio_disable_mute_track">Откл. / Без звука</string>
     <string name="audio_use_sw_decoder">SW аудиодекодер</string>
@@ -1776,7 +1776,7 @@
     <string name="display_drawer_short_title">Экран и цвет</string>
     <string name="display_rotate_canvas_short">Поворот видео</string>
     <string name="display_hud_telemetry_header">ТЕЛЕМЕТРИЯ HUD</string>
-    <string name="display_battery_clock_short" formatted="false">Батарея % и часы</string>
+    <string name="display_battery_clock_short">Батарея % и часы</string>
     <string name="display_remaining_time_short">Оставшееся время</string>
     <string name="gesture_horiz_swipe_fine_desc">Секунды свайпа (с учётом ползунка)</string>
     <string name="gesture_section_hud_lock_prefs">4. HUD И БЛОКИРОВКА</string>
@@ -1797,4 +1797,26 @@
     <string name="action_ignore">Пропустить</string>
     <string name="action_download">Скачать</string>
     <string name="action_got_it">Понятно</string>
+    <string name="theme_aureole_subtitle">Теплый крем, вечернее небо, неспешный ритм</string>
+    <string name="surface_style_strahl_glass_subtitle">Матовый лен и золотые контуры звездного света</string>
+    <string name="player_controls_theme_ende_subtitle">Сумеречные капсулы, латунные ободки и теплое свечение</string>
+    <string name="player_slider_theme_era_subtitle">Античный золотой рельс и рубиновый полумесяц</string>
+    <string name="theme_aureole_scarf_toast_1">еще пять минут…</string>
+    <string name="theme_aureole_scarf_toast_2">еще рано. наверное.</string>
+    <string name="theme_aureole_scarf_toast_3">всего пара десятков лет ушла на открытие этого.</string>
+    <string name="theme_aureole_scarf_toast_4">в этом шарфе слишком тепло, чтобы двигаться.</string>
+    <string name="theme_aureole_scarf_toast_5">сначала просто вздремну.</string>
+    <string name="theme_aureole_scarf_toast_6">выучил заклинание переворачивания блинчиков. но все еще не могу проснуться вовремя.</string>
+    <string name="theme_aureole_scarf_toast_7">на строительство моста уходит 200 лет. твое видео может подождать пару секунд.</string>
+    <string name="theme_aureole_empty_history">пока ничего не посмотрели… не спешите.</string>
+    <string name="theme_aureole_empty_search">не удалось найти. наверное, куда-то задевали.</string>
+    <string name="theme_aureole_empty_favorites">уютное место для тех видео, которые стоят внимания.</string>
+    <string name="theme_aureole_empty_vault">на 99% уверен, что здесь сокровища… нет, пусто.</string>
+    <string name="theme_aureole_secret_1">на 99% это просто обычный видеоплеер…</string>
+    <string name="theme_aureole_secret_2">тут темно! стойте — не тот сундук.</string>
+    <string name="theme_aureole_toast_sleep_timer">скоро отдыхать… разбудите меня до полудня ( -_-)zzZ</string>
+    <string name="theme_aureole_toast_loop">крутим этот момент заново — без спешки</string>
+    <string name="theme_aureole_toast_favorite">спрятано в сундук ✦</string>
+    <string name="theme_aureole_toast_scan">наводим порядок… не торопясь</string>
+    <string name="theme_aureole_about_footnote">✦ Тихий путь на север.</string>
 </resources>
