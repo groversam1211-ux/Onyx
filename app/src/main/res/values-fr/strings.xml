@@ -1764,6 +1764,8 @@
     <string name="theme_aureole_scarf_toast_5">juste une petite sieste avant.</string>
     <string name="theme_aureole_scarf_toast_6">j\'ai appris un sort pour retourner les crêpes. mais toujours incapable de me réveiller à l\'heure.</string>
     <string name="theme_aureole_scarf_toast_7">un pont prend 200 ans. votre vidéo peut bien attendre deux secondes.</string>
+    <string name="theme_aureole_whisper_late_night">toujours réveillé ? bon, encore un épisode.</string>
+    <string name="theme_aureole_whisper_morning">déjà le matin… encore cinq minutes.</string>
     <string name="theme_aureole_empty_history">rien visionné pour l\'instant… prenez votre temps.</string>
     <string name="theme_aureole_empty_search">introuvable. dû probablement à un éparpillement.</string>
     <string name="theme_aureole_empty_favorites">un endroit paisible pour celles qui valent la peine d\'être gardées.</string>

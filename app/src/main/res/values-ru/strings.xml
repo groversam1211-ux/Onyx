@@ -1808,6 +1808,8 @@
     <string name="theme_aureole_scarf_toast_5">сначала просто вздремну.</string>
     <string name="theme_aureole_scarf_toast_6">выучил заклинание переворачивания блинчиков. но все еще не могу проснуться вовремя.</string>
     <string name="theme_aureole_scarf_toast_7">на строительство моста уходит 200 лет. твое видео может подождать пару секунд.</string>
+    <string name="theme_aureole_whisper_late_night">ещё не спишь? ладно, ещё одна серия.</string>
+    <string name="theme_aureole_whisper_morning">уже утро… ещё пять минут.</string>
     <string name="theme_aureole_empty_history">пока ничего не посмотрели… не спешите.</string>
     <string name="theme_aureole_empty_search">не удалось найти. наверное, куда-то задевали.</string>
     <string name="theme_aureole_empty_favorites">уютное место для тех видео, которые стоят внимания.</string>

@@ -1764,6 +1764,8 @@
     <string name="theme_aureole_scarf_toast_5">erst mal nur ein kurzes schläfchen.</string>
     <string name="theme_aureole_scarf_toast_6">zauberspruch für pfannkuchen gelernt. komme trotzdem zu spät.</string>
     <string name="theme_aureole_scarf_toast_7">eine brücke dauert 200 jahre. dein video wartet zwei sekunden.</string>
+    <string name="theme_aureole_whisper_late_night">immer noch wach? gut, noch eine Episode.</string>
+    <string name="theme_aureole_whisper_morning">schon Morgen… fünf Minuten noch.</string>
     <string name="theme_aureole_empty_history">noch nichts angesehen… lass dir zeit.</string>
     <string name="theme_aureole_empty_search">nichts gefunden. vermutlich verlegt.</string>
     <string name="theme_aureole_empty_favorites">ein ruhiger ort für die lieblingsstücke.</string>

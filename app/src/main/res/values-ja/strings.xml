@@ -1742,6 +1742,8 @@
     <string name="theme_aureole_scarf_toast_5">とりあえずちょっと一眠りするね。</string>
     <string name="theme_aureole_scarf_toast_6">パンケーキをひっくり返す魔法は覚えたのに、時間通りに起きられない。</string>
     <string name="theme_aureole_scarf_toast_7">橋を作るには200年かかるんだ。動画だって2秒くらい待てるさ。</string>
+    <string name="theme_aureole_whisper_late_night">まだ起きているの？…しょうがない、もう1話だけ。</string>
+    <string name="theme_aureole_whisper_morning">もう朝…？あと5分だけ眠らせて。</string>
     <string name="theme_aureole_empty_history">まだ何も見てないよ…ゆっくりでいいんだ。</string>
     <string name="theme_aureole_empty_search">見つからなかった。きっとどこかに置き忘れちゃったみたい。</string>
     <string name="theme_aureole_empty_favorites">残しておきたいお気に入りのための、静かな場所。</string>

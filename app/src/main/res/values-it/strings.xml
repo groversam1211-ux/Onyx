@@ -1764,6 +1764,8 @@
     <string name="theme_aureole_scarf_toast_5">solo un sonnellino veloce prima.</string>
     <string name="theme_aureole_scarf_toast_6">ho imparato un incantesimo per i pancake. ma non riesco a svegliarmi in orario.</string>
     <string name="theme_aureole_scarf_toast_7">un ponte richiede 200 anni. il tuo video può aspettare due secondi.</string>
+    <string name="theme_aureole_whisper_late_night">ancora sveglio? va bene, un altro episodio.</string>
+    <string name="theme_aureole_whisper_morning">è già mattina… altri cinque minuti.</string>
     <string name="theme_aureole_empty_history">ancora nulla visto... prenditi il tuo tempo.</string>
     <string name="theme_aureole_empty_search">impossibile trovarlo. probabilmente l\'hai smarrito.</string>
     <string name="theme_aureole_empty_favorites">un angolo tranquillo per quelli che vale la pena conservare.</string>

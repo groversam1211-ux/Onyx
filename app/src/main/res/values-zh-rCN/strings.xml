@@ -1742,6 +1742,8 @@
     <string name="theme_aureole_scarf_toast_5">先打个盹再说。</string>
     <string name="theme_aureole_scarf_toast_6">学会了翻煎饼的法术。可还是起不来床。</string>
     <string name="theme_aureole_scarf_toast_7">造一座桥要花两百年。你的视频可以等两秒。</string>
+    <string name="theme_aureole_whisper_late_night">还没睡？好吧，再看一集。</string>
+    <string name="theme_aureole_whisper_morning">已经早上了吗……再让我睡五分钟。</string>
     <string name="theme_aureole_empty_history">还没有看过的视频……别急，慢慢来。</string>
     <string name="theme_aureole_empty_search">没找到。可能放错地方了吧。</string>
     <string name="theme_aureole_empty_favorites">给值得珍藏的视频留个安静的小角落。</string>

@@ -1742,6 +1742,8 @@
     <string name="theme_aureole_scarf_toast_5">일단 낮잠 딱 한 숨만 자고요.</string>
     <string name="theme_aureole_scarf_toast_6">팬케이크 뒤집는 마법은 배웠는데 아침에 제 시간에 일어나는 법은 못 배웠어요.</string>
     <string name="theme_aureole_scarf_toast_7">다리 하나 짓는 데 200년도 걸려요. 동영상은 2초쯤 기다려도 돼요.</string>
+    <string name="theme_aureole_whisper_late_night">아직도 안 자? 좋아, 딱 한 편만 더.</string>
+    <string name="theme_aureole_whisper_morning">벌써 아침이야? 5분만 더.</string>
     <string name="theme_aureole_empty_history">아직 시청한 영상이 없어요… 천천히 둘러보세요.</string>
     <string name="theme_aureole_empty_search">찾지 못했어요. 다른 곳에 두었나 봐요.</string>
     <string name="theme_aureole_empty_favorites">소중한 영상을 간직해 둘 조용한 공간이에요.</string>

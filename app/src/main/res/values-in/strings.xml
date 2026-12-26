@@ -1742,6 +1742,8 @@
     <string name="theme_aureole_scarf_toast_5">sebentar, tidur siang dulu.</string>
     <string name="theme_aureole_scarf_toast_6">belajar mantra balik panekuk. tetap saja telat bangun.</string>
     <string name="theme_aureole_scarf_toast_7">jembatan butuh 200 tahun. videomu bisa menunggu dua detik.</string>
+    <string name="theme_aureole_whisper_late_night">masih bangun? baiklah, satu episode lagi.</string>
+    <string name="theme_aureole_whisper_morning">sudah pagi... lima menit lagi.</string>
     <string name="theme_aureole_empty_history">belum ada yang ditonton… santai saja.</string>
     <string name="theme_aureole_empty_search">tidak dapat menemukannya. mungkin salah taruh.</string>
     <string name="theme_aureole_empty_favorites">tempat tenang untuk yang layak disimpan.</string>
