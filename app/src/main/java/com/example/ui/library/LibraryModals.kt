@@ -113,6 +113,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import com.example.R
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -335,8 +338,8 @@ private val SortSheetCloseSpring = spring<Float>(
 )
 
 private val SortViewOptions = listOf(
-    ViewMode.ALL_FOLDERS to "Folders",
-    ViewMode.FILES to "All Videos"
+    ViewMode.ALL_FOLDERS to R.string.view_mode_folders,
+    ViewMode.FILES to R.string.tab_all_videos
 )
 private val FolderLayoutRows = listOf(
     listOf(
@@ -349,17 +352,17 @@ private val FolderLayoutRows = listOf(
     )
 )
 private val FolderSortFields = listOf(
-    SortField.TITLE to "Name",
-    SortField.DATE to "Date Modified",
-    SortField.SIZE to "Total Size",
-    SortField.VIDEO_COUNT to "Video Count"
+    SortField.TITLE to R.string.sort_field_name,
+    SortField.DATE to R.string.sort_field_date_modified,
+    SortField.SIZE to R.string.sort_field_total_size,
+    SortField.VIDEO_COUNT to R.string.sort_field_video_count
 )
 private val VideoSortFields = listOf(
-    SortField.TITLE to "Name",
-    SortField.DATE to "Date Added",
-    SortField.SIZE to "File Size",
-    SortField.LENGTH to "Duration",
-    SortField.PLAYED_TIME to "Last Played"
+    SortField.TITLE to R.string.sort_field_name,
+    SortField.DATE to R.string.sort_field_date_added,
+    SortField.SIZE to R.string.sort_field_file_size,
+    SortField.LENGTH to R.string.sort_field_duration,
+    SortField.PLAYED_TIME to R.string.sort_field_last_played
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -803,14 +806,17 @@ fun OnyxSortAndViewBottomSheet(
                     ) {
                         Text(
                             text = when {
-                                isInsideFolder -> "Folder Videos Sort & View"
-                                isFoldersContext -> "Folders Sort & View"
-                                else -> "All Videos Sort & View"
+                                isInsideFolder -> stringResource(R.string.sort_sheet_title_folder_videos)
+                                isFoldersContext -> stringResource(R.string.sort_sheet_title_folders)
+                                else -> stringResource(R.string.sort_sheet_title_all_videos)
                             },
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 19.sp,
-                            color = if (isM3E) onyxTheme.m3OnSurface else TextPrimary
+                            color = if (isM3E) onyxTheme.m3OnSurface else TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
                         Box(
                             contentAlignment = Alignment.Center,
@@ -827,7 +833,7 @@ fun OnyxSortAndViewBottomSheet(
                         ) {
                             Icon(
                                 Icons.Default.Close,
-                                contentDescription = "Close",
+                                contentDescription = stringResource(R.string.action_close),
                                 tint = if (isM3E) onyxTheme.m3OnSurfaceVariant else TextSecondary
                             )
                         }
@@ -837,7 +843,7 @@ fun OnyxSortAndViewBottomSheet(
                     if (!isInsideFolder) {
                         Spacer(modifier = Modifier.height(14.dp))
                         Text(
-                            text = "VIEW MODE",
+                            text = stringResource(R.string.sort_section_view_mode),
                             fontFamily = if (isM3E) SpaceGroteskFontFamily else JetBrainsMonoFontFamily,
                             fontWeight = if (isM3E) FontWeight.SemiBold else FontWeight.Normal,
                             fontSize = 11.sp,
@@ -857,7 +863,8 @@ fun OnyxSortAndViewBottomSheet(
                             outerShape = if (isM3E) M3eSegmentedTrackOuterShape else SegmentedTrackOuterShape,
                             pillCornerRadius = if (isM3E) 16.dp else 10.dp
                         ) {
-                            SortViewOptions.forEach { (mode, label) ->
+                            SortViewOptions.forEach { (mode, labelRes) ->
+                                val label = stringResource(labelRes)
                                 val active = (selectedViewMode == ViewMode.FILES && mode == ViewMode.FILES) ||
                                     (selectedViewMode != ViewMode.FILES && mode == ViewMode.ALL_FOLDERS)
                                 val contentColor by animateColorAsState(
@@ -978,7 +985,7 @@ fun OnyxSortAndViewBottomSheet(
 
             // 2. Layout Mode: Symmetrical 2x2 Folder Layout Grid on Home Folders; existing 3-Layout Video Picker elsewhere
             Text(
-                text = if (isFoldersContext) "FOLDER LAYOUT" else "LAYOUT MODE",
+                text = stringResource(if (isFoldersContext) R.string.sort_section_folder_layout else R.string.sort_section_layout_mode),
                 fontFamily = if (isM3E) SpaceGroteskFontFamily else JetBrainsMonoFontFamily,
                 fontWeight = if (isM3E) FontWeight.SemiBold else FontWeight.Normal,
                 fontSize = 11.sp,
@@ -1104,7 +1111,7 @@ fun OnyxSortAndViewBottomSheet(
 
                 // 2B. Dynamic 3-Option Style Bar directly below FOLDER LAYOUT
                 Text(
-                    text = "LAYOUT STYLE",
+                    text = stringResource(R.string.sort_section_layout_style),
                     fontFamily = if (isM3E) SpaceGroteskFontFamily else JetBrainsMonoFontFamily,
                     fontWeight = if (isM3E) FontWeight.SemiBold else FontWeight.Normal,
                     fontSize = 11.sp,
@@ -1220,9 +1227,9 @@ fun OnyxSortAndViewBottomSheet(
                     LayoutMode.entries.forEach { mode ->
                         val active = selectedLayoutMode == mode
                         val layoutLabel = when (mode) {
-                            LayoutMode.LIST -> "Clean List"
-                            LayoutMode.COMPACT_LIST -> "Compact List"
-                            LayoutMode.GRID -> "Cinema Grid"
+                            LayoutMode.LIST -> stringResource(R.string.layout_clean_list)
+                            LayoutMode.COMPACT_LIST -> stringResource(R.string.layout_compact_list)
+                            LayoutMode.GRID -> stringResource(R.string.layout_cinema_grid)
                         }
                         val chipScale = rememberChipSelectScale(active = active, reducedMotion = reducedMotion)
                         val m3eChipCorner by animateDpAsState(
@@ -1327,7 +1334,7 @@ fun OnyxSortAndViewBottomSheet(
 
             // 3. Context-Aware Sort By
             Text(
-                text = "SORT BY",
+                text = stringResource(R.string.sort_section_sort_by),
                 fontFamily = if (isM3E) SpaceGroteskFontFamily else JetBrainsMonoFontFamily,
                 fontWeight = if (isM3E) FontWeight.SemiBold else FontWeight.Normal,
                 fontSize = 11.sp,
@@ -1341,7 +1348,8 @@ fun OnyxSortAndViewBottomSheet(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                contextSortFields.forEach { (field, displayLabel) ->
+                contextSortFields.forEach { (field, displayLabelRes) ->
+                    val displayLabel = stringResource(displayLabelRes)
                     val active = selectedSortField == field
                     val chipScale = rememberChipSelectScale(active = active, reducedMotion = reducedMotion)
                     val m3eChipCorner by animateDpAsState(
@@ -1439,16 +1447,16 @@ fun OnyxSortAndViewBottomSheet(
 
             // 3B. Context-Aware Sort Order Segmented Toggle matching VIEW MODE style
             val (ascendingLabel, descendingLabel) = when (selectedSortField) {
-                SortField.TITLE -> "A → Z" to "Z → A"
-                SortField.DATE -> "Oldest First" to "Newest First"
-                SortField.PLAYED_TIME -> "Oldest First" to "Recent First"
-                SortField.SIZE -> "Smallest First" to "Largest First"
-                SortField.VIDEO_COUNT -> "Fewest First" to "Most First"
-                SortField.LENGTH -> "Shortest First" to "Longest First"
-                else -> "Ascending" to "Descending"
+                SortField.TITLE -> stringResource(R.string.sort_order_a_to_z) to stringResource(R.string.sort_order_z_to_a)
+                SortField.DATE -> stringResource(R.string.sort_order_oldest_first) to stringResource(R.string.sort_order_newest_first)
+                SortField.PLAYED_TIME -> stringResource(R.string.sort_order_oldest_first) to stringResource(R.string.sort_order_recent_first)
+                SortField.SIZE -> stringResource(R.string.sort_order_smallest_first) to stringResource(R.string.sort_order_largest_first)
+                SortField.VIDEO_COUNT -> stringResource(R.string.sort_order_fewest_first) to stringResource(R.string.sort_order_most_first)
+                SortField.LENGTH -> stringResource(R.string.sort_order_shortest_first) to stringResource(R.string.sort_order_longest_first)
+                else -> stringResource(R.string.sort_order_ascending) to stringResource(R.string.sort_order_descending)
             }
             Text(
-                text = "SORT ORDER",
+                text = stringResource(R.string.sort_section_sort_order),
                 fontFamily = if (isM3E) SpaceGroteskFontFamily else JetBrainsMonoFontFamily,
                 fontWeight = if (isM3E) FontWeight.SemiBold else FontWeight.Normal,
                 fontSize = 11.sp,
@@ -1537,7 +1545,7 @@ fun OnyxSortAndViewBottomSheet(
             if (!isInsideFolder) {
                 Spacer(modifier = Modifier.height(20.dp))
                 Text(
-                    text = "VISIBILITY",
+                    text = stringResource(R.string.sort_section_visibility),
                     fontFamily = if (isM3E) SpaceGroteskFontFamily else JetBrainsMonoFontFamily,
                     fontWeight = if (isM3E) FontWeight.SemiBold else FontWeight.Normal,
                     fontSize = 11.sp,
@@ -1579,7 +1587,7 @@ fun OnyxSortAndViewBottomSheet(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Show hidden folders",
+                            text = stringResource(R.string.sort_show_hidden_folders),
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 14.sp,
@@ -1589,7 +1597,7 @@ fun OnyxSortAndViewBottomSheet(
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "Include folders starting with a dot (.)",
+                            text = stringResource(R.string.sort_show_hidden_folders_desc),
                             fontFamily = InterFontFamily,
                             fontSize = 11.5.sp,
                             color = if (isM3E) onyxTheme.m3OnSurfaceVariant else TextSecondary,
@@ -1615,7 +1623,7 @@ fun OnyxSortAndViewBottomSheet(
 
             // 4. Context-Aware Metadata Customization Toggles
             Text(
-                text = "ROW METADATA FIELDS",
+                text = stringResource(R.string.sort_section_row_metadata),
                 fontFamily = if (isM3E) SpaceGroteskFontFamily else JetBrainsMonoFontFamily,
                 fontWeight = if (isM3E) FontWeight.SemiBold else FontWeight.Normal,
                 fontSize = 11.sp,
@@ -1629,7 +1637,7 @@ fun OnyxSortAndViewBottomSheet(
             ) {
                 if (isFoldersContext) {
                     MetadataCheckboxRow(
-                        label = "Video Count",
+                        label = stringResource(R.string.sort_field_video_count),
                         checked = globalSettings.showFolderVideoCount,
                         interactive = isInteractive,
                         onCheckedChange = { checked ->
@@ -1637,7 +1645,7 @@ fun OnyxSortAndViewBottomSheet(
                         }
                     )
                     MetadataCheckboxRow(
-                        label = "Folder Size",
+                        label = stringResource(R.string.meta_folder_size),
                         checked = globalSettings.showFolderTotalSize,
                         interactive = isInteractive,
                         onCheckedChange = { checked ->
@@ -1645,7 +1653,7 @@ fun OnyxSortAndViewBottomSheet(
                         }
                     )
                     MetadataCheckboxRow(
-                        label = "NEW Tag on Recent Folders",
+                        label = stringResource(R.string.meta_new_tag_folders),
                         checked = globalSettings.showFolderNewTag,
                         interactive = isInteractive,
                         onCheckedChange = { checked ->
@@ -1654,7 +1662,7 @@ fun OnyxSortAndViewBottomSheet(
                     )
                 } else {
                     MetadataCheckboxRow(
-                        label = "Resolution Badge (4K / 1080p)",
+                        label = stringResource(R.string.meta_resolution_badge),
                         checked = globalSettings.showResolutionBadge,
                         interactive = isInteractive,
                         onCheckedChange = { checked ->
@@ -1662,7 +1670,7 @@ fun OnyxSortAndViewBottomSheet(
                         }
                     )
                     MetadataCheckboxRow(
-                        label = "File Size (MB / GB)",
+                        label = stringResource(R.string.meta_file_size),
                         checked = globalSettings.showFileSize,
                         interactive = isInteractive,
                         onCheckedChange = { checked ->
@@ -1670,7 +1678,7 @@ fun OnyxSortAndViewBottomSheet(
                         }
                     )
                     MetadataCheckboxRow(
-                        label = "File Extension (MKV / MP4)",
+                        label = stringResource(R.string.meta_file_extension),
                         checked = globalSettings.showFileExtension,
                         interactive = isInteractive,
                         onCheckedChange = { checked ->
@@ -1678,7 +1686,7 @@ fun OnyxSortAndViewBottomSheet(
                         }
                     )
                     MetadataCheckboxRow(
-                        label = "NEW Tag on Recent Videos",
+                        label = stringResource(R.string.meta_new_tag_videos),
                         checked = globalSettings.showNewTag,
                         interactive = isInteractive,
                         onCheckedChange = { checked ->
@@ -1778,7 +1786,7 @@ fun OnyxAppThemeDialog(
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = "App Theme & Smoked Glass",
+                        text = stringResource(R.string.theme_modal_title),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 18.sp,
@@ -1788,7 +1796,7 @@ fun OnyxAppThemeDialog(
                 IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
                     Icon(
                         Icons.Default.Close,
-                        contentDescription = "Close",
+                        contentDescription = stringResource(R.string.action_close),
                         tint = if (isM3E) onyxTheme.m3OnSurfaceVariant else TextSecondary
                     )
                 }
@@ -1796,7 +1804,7 @@ fun OnyxAppThemeDialog(
 
             Spacer(modifier = Modifier.height(14.dp))
             Text(
-                text = "APP THEME MODE",
+                text = stringResource(R.string.theme_section_mode),
                 fontFamily = if (isM3E) SpaceGroteskFontFamily else JetBrainsMonoFontFamily,
                 fontWeight = if (isM3E) FontWeight.SemiBold else FontWeight.Normal,
                 fontSize = 11.sp,
@@ -1856,7 +1864,7 @@ fun OnyxAppThemeDialog(
 
             Spacer(modifier = Modifier.height(14.dp))
             Text(
-                text = "COLOR PALETTE",
+                text = stringResource(R.string.theme_section_palette),
                 fontFamily = if (isM3E) SpaceGroteskFontFamily else JetBrainsMonoFontFamily,
                 fontWeight = if (isM3E) FontWeight.SemiBold else FontWeight.Normal,
                 fontSize = 11.sp,
@@ -1924,7 +1932,7 @@ fun OnyxAppThemeDialog(
                     if (selected) {
                         Icon(
                             imageVector = Icons.Default.Check,
-                            contentDescription = "Selected",
+                            contentDescription = stringResource(R.string.label_selected),
                             tint = if (isM3E) onyxTheme.m3Primary else Color(option.hexColor),
                             modifier = Modifier.size(18.dp)
                         )
@@ -1934,7 +1942,7 @@ fun OnyxAppThemeDialog(
 
             Spacer(modifier = Modifier.height(16.dp))
             Text(
-                text = "GLASS SURFACE STYLE",
+                text = stringResource(R.string.theme_section_glass_style),
                 fontFamily = if (isM3E) SpaceGroteskFontFamily else JetBrainsMonoFontFamily,
                 fontWeight = if (isM3E) FontWeight.SemiBold else FontWeight.Normal,
                 fontSize = 11.sp,
@@ -2005,7 +2013,7 @@ fun OnyxAppThemeDialog(
                     ),
                     shape = if (isM3E) CircleShape else RoundedCornerShape(12.dp)
                 ) {
-                    Text("Done", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.action_done), fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -2051,7 +2059,7 @@ fun RenameVideoDialog(
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
-                    text = "Rename Video",
+                    text = stringResource(R.string.rename_video_title),
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 18.sp,
@@ -2062,7 +2070,7 @@ fun RenameVideoDialog(
             OutlinedTextField(
                 value = titleText,
                 onValueChange = { titleText = it },
-                label = { Text("File Name") },
+                label = { Text(stringResource(R.string.rename_file_name_label)) },
                 singleLine = true,
                 shape = if (isM3E) M3eTextFieldShape else OutlinedTextFieldDefaults.shape,
                 colors = if (isM3E) {
@@ -2096,7 +2104,7 @@ fun RenameVideoDialog(
             ) {
                 TextButton(onClick = onDismiss) {
                     Text(
-                        "Cancel",
+                        stringResource(R.string.action_cancel),
                         color = if (isM3E) onyxTheme.m3OnSurfaceVariant else TextSecondary
                     )
                 }
@@ -2115,7 +2123,7 @@ fun RenameVideoDialog(
                     shape = if (isM3E) CircleShape else RoundedCornerShape(12.dp),
                     modifier = Modifier.testTag("confirm_rename_button")
                 ) {
-                    Text("Rename", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.action_rename), fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -2145,12 +2153,12 @@ fun DeleteVideosConfirmDialog(
     val onyxTheme = LocalOnyxThemeState.current
     val isM3E = onyxTheme.isMaterialExpressive
     val isSingle = videos.size == 1
-    val dialogTitle = if (isSingle) "Delete Video?" else "Delete ${videos.size} Videos?"
+    val dialogTitle = pluralStringResource(R.plurals.delete_videos_dialog_title, videos.size, videos.size)
     val namesPreview = if (isSingle) {
         "\"${videos.first().displayName.ifBlank { videos.first().title }}\""
     } else {
         val firstThree = videos.take(3).joinToString(", ") { "\"${it.title}\"" }
-        if (videos.size > 3) "$firstThree and ${videos.size - 3} more" else firstThree
+        if (videos.size > 3) stringResource(R.string.names_and_more_format, firstThree, videos.size - 3) else firstThree
     }
 
     Dialog(onDismissRequest = onDismiss) {
@@ -2192,7 +2200,7 @@ fun DeleteVideosConfirmDialog(
             }
             Spacer(modifier = Modifier.height(10.dp))
             Text(
-                text = "$namesPreview will be removed from device storage.",
+                text = stringResource(R.string.delete_video_body, namesPreview),
                 fontSize = 14.sp,
                 color = if (isM3E) onyxTheme.m3OnSurfaceVariant else TextSecondary
             )
@@ -2203,7 +2211,7 @@ fun DeleteVideosConfirmDialog(
             ) {
                 TextButton(onClick = onDismiss) {
                     Text(
-                        "Cancel",
+                        stringResource(R.string.action_cancel),
                         color = if (isM3E) onyxTheme.m3OnSurfaceVariant else TextSecondary
                     )
                 }
@@ -2235,7 +2243,7 @@ fun DeleteVideosConfirmDialog(
                     modifier = Modifier.testTag("confirm_delete_button")
                 ) {
                     Text(
-                        text = "Delete",
+                        text = stringResource(R.string.action_delete),
                         fontWeight = FontWeight.Bold,
                         color = deleteFg
                     )
@@ -2259,13 +2267,12 @@ fun LockInVaultConfirmDialog(
         videos.sumOf { it.sizeBytes.coerceAtLeast(0L) }
     }
     val formattedSize = remember(totalSizeBytes) { formatFileSize(totalSizeBytes) }
-    val promptText = remember(videos, formattedSize) {
-        if (videos.size == 1) {
-            val name = videos.first().displayName.ifBlank { videos.first().title }
-            "Lock '$name' ($formattedSize) in Private Vault?"
-        } else {
-            "Lock ${videos.size} videos ($formattedSize) in Private Vault?"
-        }
+    val promptText = if (videos.size == 1) {
+        val name = videos.first().displayName.ifBlank { videos.first().title }
+        stringResource(R.string.lock_vault_single_prompt, name, formattedSize)
+    } else {
+        val videoCountText = pluralStringResource(R.plurals.video_count, videos.size, videos.size)
+        stringResource(R.string.lock_vault_multi_prompt, videoCountText, formattedSize)
     }
 
     Dialog(onDismissRequest = onDismiss) {
@@ -2298,7 +2305,7 @@ fun LockInVaultConfirmDialog(
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
-                    text = "Lock in Private Vault",
+                    text = stringResource(R.string.lock_vault_dialog_title),
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 18.sp,
@@ -2317,7 +2324,7 @@ fun LockInVaultConfirmDialog(
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "Instant move • Unplayable outside Onyx",
+                text = stringResource(R.string.lock_vault_dialog_subtitle),
                 fontFamily = SpaceGroteskFontFamily,
                 fontSize = 12.sp,
                 color = if (isM3E) onyxTheme.m3OnSurfaceVariant else TextSecondary
@@ -2332,7 +2339,7 @@ fun LockInVaultConfirmDialog(
                     modifier = Modifier.testTag("cancel_vault_lock_button")
                 ) {
                     Text(
-                        "Cancel",
+                        stringResource(R.string.action_cancel),
                         color = if (isM3E) onyxTheme.m3OnSurfaceVariant else TextSecondary
                     )
                 }
@@ -2350,7 +2357,7 @@ fun LockInVaultConfirmDialog(
                     modifier = Modifier.testTag("confirm_vault_lock_button")
                 ) {
                     Text(
-                        text = "Lock",
+                        text = stringResource(R.string.action_lock),
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -2372,18 +2379,18 @@ fun DeleteFoldersConfirmDialog(
     val totalVideoCount = remember(folders) {
         folders.flatMap { it.videos }.distinctBy { it.uri.toString() }.size
     }
-    val folderCountLabel = if (folderCount == 1) "1 folder" else "$folderCount folders"
-    val videoCountLabel = if (totalVideoCount == 1) "1 video" else "$totalVideoCount videos"
+    val folderCountLabel = pluralStringResource(R.plurals.folder_count, folderCount, folderCount)
+    val videoCountLabel = pluralStringResource(R.plurals.video_count, totalVideoCount, totalVideoCount)
     val dialogTitle = if (folderCount == 1) {
-        "Delete \"${folders.first().name}\"?"
+        stringResource(R.string.delete_folder_single_title, folders.first().name)
     } else {
-        "Delete $folderCount Folders?"
+        pluralStringResource(R.plurals.delete_folders_dialog_title, folderCount, folderCount)
     }
     val namesPreview = if (folderCount == 1) {
         "\"${folders.first().name}\""
     } else {
         val firstThree = folders.take(3).joinToString(", ") { "\"${it.name}\"" }
-        if (folderCount > 3) "$firstThree and ${folderCount - 3} more" else firstThree
+        if (folderCount > 3) stringResource(R.string.names_and_more_format, firstThree, folderCount - 3) else firstThree
     }
 
     Dialog(onDismissRequest = onDismiss) {
@@ -2427,7 +2434,7 @@ fun DeleteFoldersConfirmDialog(
             }
             Spacer(modifier = Modifier.height(10.dp))
             Text(
-                text = "Permanently delete all $videoCountLabel across $folderCountLabel ($namesPreview) from device storage? This cannot be undone.",
+                text = stringResource(R.string.delete_folders_body, videoCountLabel, folderCountLabel, namesPreview),
                 fontSize = 14.sp,
                 color = if (isM3E) onyxTheme.m3OnSurfaceVariant else TextSecondary
             )
@@ -2438,7 +2445,7 @@ fun DeleteFoldersConfirmDialog(
             ) {
                 TextButton(onClick = onDismiss) {
                     Text(
-                        "Cancel",
+                        stringResource(R.string.action_cancel),
                         color = if (isM3E) onyxTheme.m3OnSurfaceVariant else TextSecondary
                     )
                 }
@@ -2470,7 +2477,7 @@ fun DeleteFoldersConfirmDialog(
                     modifier = Modifier.testTag("confirm_delete_folders_button")
                 ) {
                     Text(
-                        text = "Delete",
+                        text = stringResource(R.string.action_delete),
                         fontWeight = FontWeight.Bold,
                         color = deleteFg
                     )
@@ -2557,14 +2564,14 @@ fun UrlStreamDialog(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = "Network Stream",
+                            text = stringResource(R.string.screen_title_network_stream),
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 18.sp,
                             color = if (isM3E) onyxTheme.m3OnSurface else TextPrimary
                         )
                         Text(
-                            text = "(DIRECT URL • .M3U8 • .MP4 • .MKV • .WEBM)",
+                            text = stringResource(R.string.network_stream_modal_formats),
                             fontFamily = if (isM3E) SpaceGroteskFontFamily else JetBrainsMonoFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 10.sp,
@@ -2575,7 +2582,7 @@ fun UrlStreamDialog(
                 IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
                     Icon(
                         Icons.Default.Close,
-                        contentDescription = "Close",
+                        contentDescription = stringResource(R.string.action_close),
                         tint = if (isM3E) onyxTheme.m3OnSurfaceVariant else TextSecondary
                     )
                 }
@@ -2586,10 +2593,10 @@ fun UrlStreamDialog(
             OutlinedTextField(
                 value = streamTitle,
                 onValueChange = { streamTitle = it },
-                label = { Text("Stream Title (optional)") },
+                label = { Text(stringResource(R.string.network_stream_title_optional)) },
                 placeholder = {
                     Text(
-                        "Leave blank to auto-detect title",
+                        stringResource(R.string.network_stream_title_hint),
                         color = if (isM3E) onyxTheme.m3OnSurfaceVariant.copy(alpha = 0.72f) else TextMuted,
                         fontSize = 12.sp
                     )
@@ -2624,10 +2631,10 @@ fun UrlStreamDialog(
             OutlinedTextField(
                 value = streamUrl,
                 onValueChange = { streamUrl = it },
-                label = { Text("Direct Video URL (.m3u8, .mp4, .mkv, .webm)") },
+                label = { Text(stringResource(R.string.network_stream_url_label)) },
                 placeholder = {
                     Text(
-                        "https://example.com/stream.m3u8 or .mp4",
+                        stringResource(R.string.network_stream_url_hint),
                         color = if (isM3E) onyxTheme.m3OnSurfaceVariant.copy(alpha = 0.72f) else TextMuted,
                         fontSize = 12.sp
                     )
@@ -2644,7 +2651,7 @@ fun UrlStreamDialog(
                     ) {
                         Icon(
                             imageVector = Icons.Default.ContentPaste,
-                            contentDescription = "Paste URL",
+                            contentDescription = stringResource(R.string.cd_paste_url),
                             tint = if (isM3E) onyxTheme.m3Primary else TextPrimary,
                             modifier = Modifier.size(18.dp)
                         )
@@ -2686,7 +2693,7 @@ fun UrlStreamDialog(
             ) {
                 TextButton(onClick = onDismiss) {
                     Text(
-                        "Cancel",
+                        stringResource(R.string.action_cancel),
                         color = if (isM3E) onyxTheme.m3OnSurfaceVariant else TextSecondary
                     )
                 }
@@ -2719,7 +2726,7 @@ fun UrlStreamDialog(
                     shape = if (isM3E) CircleShape else RoundedCornerShape(14.dp),
                     modifier = Modifier.testTag("play_url_stream_button")
                 ) {
-                    Text("Play Stream", fontWeight = FontWeight.Bold, color = playBtnFg)
+                    Text(stringResource(R.string.action_play_stream), fontWeight = FontWeight.Bold, color = playBtnFg)
                 }
             }
         }
@@ -2767,7 +2774,7 @@ fun VideoFileInfoDialog(
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = "File Details",
+                        text = stringResource(R.string.menu_file_details),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 18.sp,
@@ -2777,16 +2784,16 @@ fun VideoFileInfoDialog(
                 IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
                     Icon(
                         Icons.Default.Close,
-                        contentDescription = "Close",
+                        contentDescription = stringResource(R.string.action_close),
                         tint = if (isM3E) onyxTheme.m3OnSurfaceVariant else TextSecondary
                     )
                 }
             }
 
             Spacer(modifier = Modifier.height(14.dp))
-            DetailLine("Title", video.title)
-            DetailLine("Folder", video.bucketName)
-            DetailLine("Resolution", "${video.width} × ${video.height} (${video.resolutionBadge})")
+            DetailLine(stringResource(R.string.detail_label_title), video.title)
+            DetailLine(stringResource(R.string.detail_label_folder), video.bucketName)
+            DetailLine(stringResource(R.string.detail_label_resolution), "${video.width} × ${video.height} (${video.resolutionBadge})")
             val fpsLabel = if (video.frameRate in 1f..240f) {
                 val rounded = video.frameRate.roundToInt()
                 if (kotlin.math.abs(video.frameRate - rounded) < 0.05f) {
@@ -2797,13 +2804,13 @@ fun VideoFileInfoDialog(
             } else {
                 "—"
             }
-            DetailLine("Frame Rate", fpsLabel)
-            DetailLine("Duration", formatDuration(video.durationMs))
-            DetailLine("Resume Point", formatDuration(video.lastPositionMs))
-            DetailLine("Status", video.watchStatus.label)
-            DetailLine("Size", formatFileSize(video.sizeBytes))
-            DetailLine("Format", video.extension.uppercase())
-            DetailLine("Location", video.path)
+            DetailLine(stringResource(R.string.detail_label_frame_rate), fpsLabel)
+            DetailLine(stringResource(R.string.detail_label_duration), formatDuration(video.durationMs))
+            DetailLine(stringResource(R.string.detail_label_resume_point), formatDuration(video.lastPositionMs))
+            DetailLine(stringResource(R.string.detail_label_status), video.watchStatus.label)
+            DetailLine(stringResource(R.string.detail_label_size), formatFileSize(video.sizeBytes))
+            DetailLine(stringResource(R.string.detail_label_format), video.extension.uppercase())
+            DetailLine(stringResource(R.string.detail_label_location), video.path)
         }
     }
 }

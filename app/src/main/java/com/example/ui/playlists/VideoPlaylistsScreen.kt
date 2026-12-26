@@ -59,11 +59,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.example.R
 import com.example.model.VideoItem
 import com.example.model.VideoPlaylist
 import com.example.model.WatchStatus
@@ -131,40 +134,47 @@ fun VideoPlaylistsScreen(
     }
 
     // Build the 3 Smart Auto-Playlists
-    val favoritesSmart = remember(allVideos, favoriteUris) {
+    val smartFavName = stringResource(R.string.playlist_smart_favorites_name)
+    val smartFavDesc = stringResource(R.string.playlist_smart_favorites_desc)
+    val smartWatchLaterName = stringResource(R.string.playlist_smart_watch_later_name)
+    val smartWatchLaterDesc = stringResource(R.string.playlist_smart_watch_later_desc)
+    val smartMostPlayedName = stringResource(R.string.playlist_smart_most_played_name)
+    val smartMostPlayedDesc = stringResource(R.string.playlist_smart_most_played_desc)
+
+    val favoritesSmart = remember(allVideos, favoriteUris, smartFavName, smartFavDesc) {
         val favItems = allVideos.filter { it.uri.toString() in favoriteUris }
             .ifEmpty { allVideos.take(2) }
         VideoPlaylist(
             id = "smart_favorites",
-            name = "Favorites ⭐",
-            description = "Starred cinema favorites & reference clips",
+            name = smartFavName,
+            description = smartFavDesc,
             videoUris = favItems.map { it.uri.toString() },
             createdAtMs = 0L,
             isSmartPlaylist = true
         )
     }
 
-    val watchLaterSmart = remember(allVideos, watchLaterUris) {
+    val watchLaterSmart = remember(allVideos, watchLaterUris, smartWatchLaterName, smartWatchLaterDesc) {
         val wlItems = allVideos.filter { it.uri.toString() in watchLaterUris }
             .ifEmpty { allVideos.drop(1).take(3) }
         VideoPlaylist(
             id = "smart_watch_later",
-            name = "Watch Later 🕒",
-            description = "Saved videos queued for later viewing",
+            name = smartWatchLaterName,
+            description = smartWatchLaterDesc,
             videoUris = wlItems.map { it.uri.toString() },
             createdAtMs = 0L,
             isSmartPlaylist = true
         )
     }
 
-    val mostPlayedSmart = remember(allVideos) {
+    val mostPlayedSmart = remember(allVideos, smartMostPlayedName, smartMostPlayedDesc) {
         val mostItems = allVideos
             .sortedByDescending { it.watchCount * 1_000_000L + it.lastPositionMs }
             .take(4)
         VideoPlaylist(
             id = "smart_most_played",
-            name = "Most Played 🔥",
-            description = "Frequently watched videos ranked by play count",
+            name = smartMostPlayedName,
+            description = smartMostPlayedDesc,
             videoUris = mostItems.map { it.uri.toString() },
             createdAtMs = 0L,
             isSmartPlaylist = true
@@ -184,10 +194,12 @@ fun VideoPlaylistsScreen(
         val watchedCount = remember(resolvedVideos) {
             resolvedVideos.count { it.watchStatus == WatchStatus.WATCHED }
         }
+        val trackCountText = pluralStringResource(R.plurals.track_count, resolvedVideos.size, resolvedVideos.size)
         val playlistMetaLine = if (watchedCount > 0 && resolvedVideos.isNotEmpty()) {
-            "${resolvedVideos.size} tracks • ${formatDuration(totalDurationMs)} • $watchedCount/${resolvedVideos.size} watched"
+            val watchedRatio = stringResource(R.string.watched_ratio_format, watchedCount, resolvedVideos.size)
+            "$trackCountText • ${formatDuration(totalDurationMs)} • $watchedRatio"
         } else {
-            "${resolvedVideos.size} tracks • ${formatDuration(totalDurationMs)}"
+            "$trackCountText • ${formatDuration(totalDurationMs)}"
         }
 
         Box(modifier = Modifier.fillMaxSize()) {
@@ -214,7 +226,7 @@ fun VideoPlaylistsScreen(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back to Playlists",
+                            contentDescription = stringResource(R.string.cd_back_to_playlists),
                             tint = TextPrimary
                         )
                     }
@@ -246,7 +258,7 @@ fun VideoPlaylistsScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Edit,
-                                contentDescription = "Rename Playlist",
+                                contentDescription = stringResource(R.string.playlist_rename_title),
                                 tint = NocturneCyan,
                                 modifier = Modifier.size(19.dp)
                             )
@@ -257,7 +269,7 @@ fun VideoPlaylistsScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Add,
-                                contentDescription = "Add Videos",
+                                contentDescription = stringResource(R.string.action_add_videos),
                                 tint = TextPrimary,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -271,7 +283,7 @@ fun VideoPlaylistsScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.DeleteOutline,
-                                contentDescription = "Delete Playlist",
+                                contentDescription = stringResource(R.string.playlist_delete_title),
                                 tint = NocturneCoral,
                                 modifier = Modifier.size(19.dp)
                             )
@@ -312,7 +324,7 @@ fun VideoPlaylistsScreen(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     OnyxAutoSizeText(
-                        text = "Play All",
+                        text = stringResource(R.string.action_play_all),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         maxFontSize = 13.sp,
@@ -349,7 +361,7 @@ fun VideoPlaylistsScreen(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     OnyxAutoSizeText(
-                        text = "Shuffle Play",
+                        text = stringResource(R.string.action_shuffle_play),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         maxFontSize = 13.sp,
@@ -378,7 +390,7 @@ fun VideoPlaylistsScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Headphones,
-                        contentDescription = "Play as Audio Queue",
+                        contentDescription = stringResource(R.string.cd_play_audio_queue),
                         tint = NocturneAmber,
                         modifier = Modifier.size(18.dp)
                     )
@@ -463,7 +475,7 @@ fun VideoPlaylistsScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.KeyboardArrowUp,
-                                        contentDescription = "Move Up",
+                                        contentDescription = stringResource(R.string.cd_move_up),
                                         tint = if (index > 0) TextSecondary else TextMuted.copy(alpha = 0.3f)
                                     )
                                 }
@@ -478,7 +490,7 @@ fun VideoPlaylistsScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.KeyboardArrowDown,
-                                        contentDescription = "Move Down",
+                                        contentDescription = stringResource(R.string.cd_move_down),
                                         tint = if (index < resolvedVideos.lastIndex) TextSecondary else TextMuted.copy(alpha = 0.3f)
                                     )
                                 }
@@ -490,7 +502,7 @@ fun VideoPlaylistsScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Close,
-                                        contentDescription = "Remove Track",
+                                        contentDescription = stringResource(R.string.cd_remove_track),
                                         tint = NocturneCoral,
                                         modifier = Modifier.size(16.dp)
                                     )
@@ -531,7 +543,7 @@ fun VideoPlaylistsScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "SMART AUTO-PLAYLISTS",
+                        text = stringResource(R.string.section_smart_auto_playlists),
                         fontFamily = JetBrainsMonoFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.sp,
@@ -555,7 +567,7 @@ fun VideoPlaylistsScreen(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "New Playlist",
+                            text = stringResource(R.string.action_new_playlist),
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp,
@@ -588,7 +600,7 @@ fun VideoPlaylistsScreen(
             item {
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "CUSTOM VIDEO PLAYLISTS (${customPlaylists.size})",
+                    text = stringResource(R.string.section_custom_playlists_format, customPlaylists.size),
                     fontFamily = JetBrainsMonoFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 11.sp,
@@ -764,7 +776,7 @@ private fun PlaylistMosaicRowCard(
             }
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "${resolvedVideos.size} videos • ${formatDuration(totalDurationMs)}",
+                text = "${pluralStringResource(R.plurals.video_count, resolvedVideos.size, resolvedVideos.size)} • ${formatDuration(totalDurationMs)}",
                 fontFamily = JetBrainsMonoFontFamily,
                 fontSize = 11.sp,
                 color = NocturneCyan
@@ -782,7 +794,7 @@ private fun PlaylistMosaicRowCard(
             ) {
                 Icon(
                     imageVector = Icons.Default.Shuffle,
-                    contentDescription = "Shuffle Play",
+                    contentDescription = stringResource(R.string.action_shuffle_play),
                     tint = NocturneCyan,
                     modifier = Modifier.size(18.dp)
                 )
@@ -798,7 +810,7 @@ private fun PlaylistMosaicRowCard(
             ) {
                 Icon(
                     imageVector = Icons.Default.PlayArrow,
-                    contentDescription = "Play All",
+                    contentDescription = stringResource(R.string.action_play_all),
                     tint = onAccentColor,
                     modifier = Modifier.size(20.dp)
                 )
@@ -822,6 +834,9 @@ fun AddVideosToPlaylistDialog(
     val onAccentColor = if (onyxTheme.isLightTheme) contrastContentColor(accent) else OledBlack
     var newPlaylistName by remember { mutableStateOf("") }
 
+    val defaultQueueName = stringResource(R.string.playlist_default_cinema_queue)
+    val defaultCustomDesc = stringResource(R.string.playlist_default_custom_desc)
+
     Dialog(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
@@ -838,14 +853,21 @@ fun AddVideosToPlaylistDialog(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = "Add ${videoUrisToAdd.size} Video(s) to Playlist",
+                    text = pluralStringResource(
+                        R.plurals.add_n_videos_to_playlist_dialog,
+                        videoUrisToAdd.size,
+                        videoUrisToAdd.size
+                    ),
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 18.sp,
-                    color = TextPrimary
+                    color = TextPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
                 IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Default.Close, contentDescription = "Close", tint = TextSecondary)
+                    Icon(Icons.Default.Close, contentDescription = stringResource(R.string.action_close), tint = TextSecondary)
                 }
             }
 
@@ -869,7 +891,14 @@ fun AddVideosToPlaylistDialog(
                         }
                         .padding(vertical = 10.dp)
                 ) {
-                    Text("Favorites ⭐", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = NocturneAmber)
+                    Text(
+                        stringResource(R.string.playlist_smart_favorites_name),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        color = NocturneAmber,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
 
                 Box(
@@ -885,7 +914,14 @@ fun AddVideosToPlaylistDialog(
                         }
                         .padding(vertical = 10.dp)
                 ) {
-                    Text("Watch Later 🕒", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = NocturneCyan)
+                    Text(
+                        stringResource(R.string.playlist_smart_watch_later_name),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        color = NocturneCyan,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
 
@@ -923,7 +959,7 @@ fun AddVideosToPlaylistDialog(
                             color = TextPrimary
                         )
                         Text(
-                            text = "${pl.videoUris.size} tracks",
+                            text = pluralStringResource(R.plurals.track_count, pl.videoUris.size, pl.videoUris.size),
                             fontFamily = JetBrainsMonoFontFamily,
                             fontSize = 11.sp,
                             color = TextSecondary
@@ -942,7 +978,7 @@ fun AddVideosToPlaylistDialog(
                 OutlinedTextField(
                     value = newPlaylistName,
                     onValueChange = { newPlaylistName = it },
-                    placeholder = { Text("Or new playlist name...") },
+                    placeholder = { Text(stringResource(R.string.playlist_or_new_name_hint)) },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = accent,
@@ -958,13 +994,13 @@ fun AddVideosToPlaylistDialog(
                         .clip(RoundedCornerShape(12.dp))
                         .background(accent)
                         .clickable {
-                            val title = newPlaylistName.trim().ifBlank { "My Cinema Queue" }
-                            onCreateNewPlaylistWithVideos(title, "Custom playlist")
+                            val title = newPlaylistName.trim().ifBlank { defaultQueueName }
+                            onCreateNewPlaylistWithVideos(title, defaultCustomDesc)
                             onDismiss()
                         }
                         .padding(horizontal = 14.dp, vertical = 14.dp)
                 ) {
-                    Text("Create", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = onAccentColor)
+                    Text(stringResource(R.string.action_create), fontWeight = FontWeight.Bold, fontSize = 12.sp, color = onAccentColor)
                 }
             }
         }
@@ -987,6 +1023,8 @@ private fun CreateOrEditPlaylistDialog(
     var description by remember { mutableStateOf(initialDescription) }
     var selectedUris by remember { mutableStateOf(setOf<String>()) }
 
+    val defaultPlaylistName = stringResource(R.string.playlist_default_cinema_playlist)
+
     Dialog(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
@@ -998,7 +1036,10 @@ private fun CreateOrEditPlaylistDialog(
                 .padding(20.dp)
         ) {
             Text(
-                text = if (isEditing) "Rename Playlist" else "Create New Video Playlist",
+                text = stringResource(
+                    if (isEditing) R.string.playlist_rename_title
+                    else R.string.playlist_create_new_title
+                ),
                 fontFamily = SpaceGroteskFontFamily,
                 fontWeight = FontWeight.Bold,
                 fontSize = 18.sp,
@@ -1010,7 +1051,7 @@ private fun CreateOrEditPlaylistDialog(
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
-                label = { Text("Playlist Name") },
+                label = { Text(stringResource(R.string.playlist_name_label)) },
                 singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = accent,
@@ -1028,7 +1069,7 @@ private fun CreateOrEditPlaylistDialog(
             OutlinedTextField(
                 value = description,
                 onValueChange = { description = it },
-                label = { Text("Description (optional)") },
+                label = { Text(stringResource(R.string.playlist_description_optional)) },
                 singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = accent,
@@ -1042,7 +1083,7 @@ private fun CreateOrEditPlaylistDialog(
             if (!isEditing && allVideos.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = "SELECT INITIAL VIDEOS (OPTIONAL)",
+                    text = stringResource(R.string.playlist_select_initial_videos),
                     fontFamily = JetBrainsMonoFontFamily,
                     fontSize = 10.sp,
                     color = TextMuted
@@ -1110,7 +1151,7 @@ private fun CreateOrEditPlaylistDialog(
                         .clickable { onDismiss() }
                         .padding(horizontal = 16.dp, vertical = 9.dp)
                 ) {
-                    Text("Cancel", fontSize = 12.sp, color = TextSecondary)
+                    Text(stringResource(R.string.action_cancel), fontSize = 12.sp, color = TextSecondary)
                 }
                 Spacer(modifier = Modifier.width(8.dp))
                 Box(
@@ -1119,7 +1160,7 @@ private fun CreateOrEditPlaylistDialog(
                         .background(accent)
                         .clickable {
                             onSave(
-                                name.ifBlank { "My Cinema Playlist" },
+                                name.ifBlank { defaultPlaylistName },
                                 description,
                                 selectedUris.toList()
                             )
@@ -1128,7 +1169,10 @@ private fun CreateOrEditPlaylistDialog(
                         .testTag("confirm_save_playlist_button")
                 ) {
                     Text(
-                        text = if (isEditing) "Save" else "Create Playlist",
+                        text = stringResource(
+                            if (isEditing) R.string.action_save
+                            else R.string.playlist_create_button
+                        ),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp,
@@ -1162,7 +1206,7 @@ private fun AddTracksToSinglePlaylistDialog(
                 .padding(20.dp)
         ) {
             Text(
-                text = "Add Videos to Playlist",
+                text = stringResource(R.string.playlist_add_videos_title),
                 fontFamily = SpaceGroteskFontFamily,
                 fontWeight = FontWeight.Bold,
                 fontSize = 18.sp,
@@ -1229,7 +1273,7 @@ private fun AddTracksToSinglePlaylistDialog(
                         .padding(horizontal = 18.dp, vertical = 9.dp)
                 ) {
                     Text(
-                        text = "Add (${selected.size})",
+                        text = stringResource(R.string.playlist_add_count_format, selected.size),
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp,
                         color = onAccentColor

@@ -60,6 +60,7 @@ import android.graphics.Bitmap
 import com.example.data.NocturnePrefs
 import com.example.data.VideoThumbnailCache
 import com.example.diagnostics.OnyxCrashLogger
+import com.example.locale.OnyxLocaleManager
 import com.example.model.LibrarySubScreen
 import com.example.player.OnyxPlayerCoordinator
 import com.example.ui.NocturneViewModel
@@ -197,7 +198,8 @@ internal fun resolveExternalIntentMeta(context: Context, uri: Uri): Pair<String,
     val fallbackName = runCatching {
         val seg = uri.lastPathSegment?.substringAfterLast('/')
         if (!seg.isNullOrBlank()) Uri.decode(seg).substringAfterLast('/') else null
-    }.getOrNull()?.takeIf { it.isNotBlank() } ?: "External Video"
+    }.getOrNull()?.takeIf { it.isNotBlank() }
+        ?: OnyxLocaleManager.getLocalizedContext(context).getString(R.string.external_video_fallback)
     return (displayName ?: fallbackName) to sizeBytes
 }
 
@@ -657,7 +659,8 @@ class MainActivity : ComponentActivity() {
                                 .show(WindowInsetsCompat.Type.systemBars())
                             Toast.makeText(
                                 this@MainActivity,
-                                "Video unavailable — returned to Home",
+                                OnyxLocaleManager.getLocalizedContext(this@MainActivity)
+                                    .getString(R.string.toast_video_unavailable_home),
                                 Toast.LENGTH_SHORT
                             ).show()
                         }

@@ -122,10 +122,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.example.R
 import com.example.data.OnyxThumbnailLoader
+import com.example.locale.OnyxLocaleManager
 import com.example.model.LayoutMode
 import com.example.model.VideoItem
 import com.example.model.formatDuration
@@ -203,6 +207,7 @@ fun PrivateVaultScreen(
     isVaultDestinationActive: Boolean = true
 ) {
     val context = LocalContext.current
+    val localizedContext = remember(context) { OnyxLocaleManager.getLocalizedContext(context) }
     val lifecycleOwner = LocalLifecycleOwner.current
     val onyxTheme = LocalOnyxThemeState.current
     val accent = onyxTheme.accentColor
@@ -263,7 +268,7 @@ fun PrivateVaultScreen(
                         result.errorCode == BiometricPrompt.ERROR_LOCKOUT ||
                         result.errorCode == BiometricPrompt.ERROR_LOCKOUT_PERMANENT
                     ) {
-                        val msg = "Too many attempts — try again later."
+                        val msg = localizedContext.getString(R.string.vault_biometric_too_many_attempts_later)
                         if (showVaultSecurityDialog) {
                             securityDialogFeedback = msg
                         } else if (showBiometricOnboardingDialog) {
@@ -278,13 +283,16 @@ fun PrivateVaultScreen(
     val launchEnableBiometricScan: () -> Unit = {
         securityDialogFeedback = null
         onboardingFeedback = null
+        val enableTitle = localizedContext.getString(R.string.vault_biometric_enable_title)
+        val enableSubtitle = localizedContext.getString(R.string.vault_biometric_enable_subtitle)
+        val cancelLabel = localizedContext.getString(R.string.action_cancel)
         when (val prep = OnyxVaultBiometricHelper.prepareStrongCryptoObject()) {
             is VaultCryptoPrepResult.Ready -> {
                 enableBiometricLauncher.launch(
                     OnyxVaultBiometricHelper.buildVaultBiometricRequest(
-                        title = "Enable Fingerprint Unlock",
-                        subtitle = "Confirm your fingerprint for Private Vault",
-                        fallbackText = "Cancel",
+                        title = enableTitle,
+                        subtitle = enableSubtitle,
+                        fallbackText = cancelLabel,
                         cryptoObject = prep.cryptoObject
                     )
                 )
@@ -295,9 +303,9 @@ fun PrivateVaultScreen(
                 val crypto = (retry as? VaultCryptoPrepResult.Ready)?.cryptoObject
                 enableBiometricLauncher.launch(
                     OnyxVaultBiometricHelper.buildVaultBiometricRequest(
-                        title = "Enable Fingerprint Unlock",
-                        subtitle = "Confirm your fingerprint for Private Vault",
-                        fallbackText = "Cancel",
+                        title = enableTitle,
+                        subtitle = enableSubtitle,
+                        fallbackText = cancelLabel,
                         cryptoObject = crypto
                     )
                 )
@@ -305,9 +313,9 @@ fun PrivateVaultScreen(
             VaultCryptoPrepResult.FallbackWithoutCrypto -> {
                 enableBiometricLauncher.launch(
                     OnyxVaultBiometricHelper.buildVaultBiometricRequest(
-                        title = "Enable Fingerprint Unlock",
-                        subtitle = "Confirm your fingerprint for Private Vault",
-                        fallbackText = "Cancel",
+                        title = enableTitle,
+                        subtitle = enableSubtitle,
+                        fallbackText = cancelLabel,
                         cryptoObject = null
                     )
                 )
@@ -413,14 +421,14 @@ fun PrivateVaultScreen(
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
+                        contentDescription = stringResource(R.string.action_back),
                         tint = TextPrimary,
                         modifier = Modifier.size(18.dp)
                     )
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 Text(
-                    text = "Vault",
+                    text = stringResource(R.string.vault_title),
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 26.sp,
@@ -449,11 +457,13 @@ fun PrivateVaultScreen(
                                 LayoutMode.COMPACT_LIST -> Icons.Default.ViewHeadline
                                 LayoutMode.GRID -> Icons.Default.GridView
                             },
-                            contentDescription = when (layoutMode) {
-                                LayoutMode.LIST -> "Clean List view. Tap to switch layout."
-                                LayoutMode.COMPACT_LIST -> "Compact List view. Tap to switch layout."
-                                LayoutMode.GRID -> "Cinema Grid view. Tap to switch layout."
-                            },
+                            contentDescription = stringResource(
+                                when (layoutMode) {
+                                    LayoutMode.LIST -> R.string.layout_desc_clean_list
+                                    LayoutMode.COMPACT_LIST -> R.string.layout_desc_compact_list
+                                    LayoutMode.GRID -> R.string.layout_desc_cinema_grid
+                                }
+                            ),
                             tint = TextPrimary,
                             modifier = Modifier.size(18.dp)
                         )
@@ -472,7 +482,7 @@ fun PrivateVaultScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Add,
-                                contentDescription = "Add Videos to Vault",
+                                contentDescription = stringResource(R.string.vault_cd_add_videos),
                                 tint = TextPrimary,
                                 modifier = Modifier.size(19.dp)
                             )
@@ -495,7 +505,7 @@ fun PrivateVaultScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Key,
-                            contentDescription = "Vault Security",
+                            contentDescription = stringResource(R.string.vault_security_title),
                             tint = TextPrimary,
                             modifier = Modifier.size(18.dp)
                         )
@@ -561,7 +571,7 @@ fun PrivateVaultScreen(
                             )
                             Spacer(modifier = Modifier.height(14.dp))
                             Text(
-                                text = "Your Private Vault is Empty",
+                                text = stringResource(R.string.vault_empty_title),
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 18.sp,
@@ -569,7 +579,7 @@ fun PrivateVaultScreen(
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "Videos moved here are hidden from Home, Folders, Search, and History whenever the Vault is locked.",
+                                text = stringResource(R.string.vault_empty_body),
                                 fontSize = 13.sp,
                                 color = TextSecondary,
                                 textAlign = TextAlign.Center
@@ -585,7 +595,7 @@ fun PrivateVaultScreen(
                                     .testTag("vault_select_videos_empty_button")
                             ) {
                                 Text(
-                                    text = "+ Select Videos to Hide",
+                                    text = stringResource(R.string.vault_select_videos_cta),
                                     fontFamily = SpaceGroteskFontFamily,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp,
@@ -774,7 +784,7 @@ fun PrivateVaultScreen(
                                         OnyxAnimatedBadgeCheckbox(
                                             visible = isVaultSelectionActive,
                                             isSelected = isSelected,
-                                            contentDescription = "Select Vault Video",
+                                            contentDescription = stringResource(R.string.vault_cd_select_video),
                                             accentColor = accent,
                                             compact = true,
                                             modifier = Modifier
@@ -845,7 +855,7 @@ fun PrivateVaultScreen(
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Default.MoreVert,
-                                                    contentDescription = if (isVaultSelectionActive) null else "Vault Video Actions",
+                                                    contentDescription = if (isVaultSelectionActive) null else stringResource(R.string.vault_cd_video_actions),
                                                     tint = TextSecondary,
                                                     modifier = Modifier.size(16.dp)
                                                 )
@@ -860,7 +870,7 @@ fun PrivateVaultScreen(
                                                     border = BorderStroke(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor)
                                                 ) {
                                                     DropdownMenuItem(
-                                                        text = { Text("Play", color = TextPrimary, fontSize = 13.sp) },
+                                                        text = { Text(stringResource(R.string.action_play), color = TextPrimary, fontSize = 13.sp) },
                                                         leadingIcon = {
                                                             Icon(
                                                                 Icons.Default.PlayArrow,
@@ -875,7 +885,7 @@ fun PrivateVaultScreen(
                                                         }
                                                     )
                                                     DropdownMenuItem(
-                                                        text = { Text("Restore to Public", color = TextPrimary, fontSize = 13.sp) },
+                                                        text = { Text(stringResource(R.string.vault_restore_to_public), color = TextPrimary, fontSize = 13.sp) },
                                                         leadingIcon = {
                                                             Icon(
                                                                 Icons.Default.LockOpen,
@@ -891,7 +901,7 @@ fun PrivateVaultScreen(
                                                         }
                                                     )
                                                     DropdownMenuItem(
-                                                        text = { Text("Delete", color = NocturneCoral, fontSize = 13.sp) },
+                                                        text = { Text(stringResource(R.string.action_delete), color = NocturneCoral, fontSize = 13.sp) },
                                                         leadingIcon = {
                                                             Icon(
                                                                 Icons.Default.DeleteOutline,
@@ -980,9 +990,11 @@ fun PrivateVaultScreen(
                                     }
                                 }
                             }
-                            val restoreSwipeAction = remember(video, itemKey, onRestoreVideoToPublic) {
+                            val restoreActionLabel = stringResource(R.string.action_restore)
+                            val deleteActionLabel = stringResource(R.string.action_delete)
+                            val restoreSwipeAction = remember(video, itemKey, onRestoreVideoToPublic, restoreActionLabel) {
                                 OnyxSwipeAction(
-                                    label = "Restore",
+                                    label = restoreActionLabel,
                                     icon = Icons.Default.LockOpen,
                                     tone = OnyxSwipeActionTone.ACCENT,
                                     dismissOnTrigger = true,
@@ -992,9 +1004,9 @@ fun PrivateVaultScreen(
                                     }
                                 )
                             }
-                            val deleteSwipeAction = remember(video) {
+                            val deleteSwipeAction = remember(video, deleteActionLabel) {
                                 OnyxSwipeAction(
-                                    label = "Delete",
+                                    label = deleteActionLabel,
                                     icon = Icons.Default.DeleteOutline,
                                     tone = OnyxSwipeActionTone.DESTRUCTIVE,
                                     onTrigger = { vaultVideosToDelete = listOf(video) }
@@ -1059,7 +1071,7 @@ fun PrivateVaultScreen(
                                         OnyxAnimatedInlineCheckbox(
                                             visible = isVaultSelectionActive,
                                             isSelected = isSelected,
-                                            contentDescription = "Select Vault Video",
+                                            contentDescription = stringResource(R.string.vault_cd_select_video),
                                             checkedTint = accent,
                                             uncheckedTint = TextSecondary
                                         )
@@ -1148,7 +1160,7 @@ fun PrivateVaultScreen(
                                                 ) {
                                                     Icon(
                                                         imageVector = Icons.Default.MoreVert,
-                                                        contentDescription = if (isVaultSelectionActive) null else "Vault Video Actions",
+                                                        contentDescription = if (isVaultSelectionActive) null else stringResource(R.string.vault_cd_video_actions),
                                                         tint = TextSecondary,
                                                         modifier = Modifier.size(18.dp)
                                                     )
@@ -1163,7 +1175,7 @@ fun PrivateVaultScreen(
                                                     border = BorderStroke(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor)
                                                 ) {
                                                     DropdownMenuItem(
-                                                        text = { Text("Play", color = TextPrimary, fontSize = 13.sp) },
+                                                        text = { Text(stringResource(R.string.action_play), color = TextPrimary, fontSize = 13.sp) },
                                                         leadingIcon = {
                                                             Icon(
                                                                 Icons.Default.PlayArrow,
@@ -1178,7 +1190,7 @@ fun PrivateVaultScreen(
                                                         }
                                                     )
                                                     DropdownMenuItem(
-                                                        text = { Text("Restore to Public", color = TextPrimary, fontSize = 13.sp) },
+                                                        text = { Text(stringResource(R.string.vault_restore_to_public), color = TextPrimary, fontSize = 13.sp) },
                                                         leadingIcon = {
                                                             Icon(
                                                                 Icons.Default.LockOpen,
@@ -1194,7 +1206,7 @@ fun PrivateVaultScreen(
                                                         }
                                                     )
                                                     DropdownMenuItem(
-                                                        text = { Text("Delete", color = NocturneCoral, fontSize = 13.sp) },
+                                                        text = { Text(stringResource(R.string.action_delete), color = NocturneCoral, fontSize = 13.sp) },
                                                         leadingIcon = {
                                                             Icon(
                                                                 Icons.Default.DeleteOutline,
@@ -1228,13 +1240,13 @@ fun PrivateVaultScreen(
                                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                                     Icon(
                                                         imageVector = Icons.Default.LockOpen,
-                                                        contentDescription = if (isVaultSelectionActive) null else "Restore",
+                                                        contentDescription = if (isVaultSelectionActive) null else stringResource(R.string.action_restore),
                                                         tint = TextPrimary,
                                                         modifier = Modifier.size(13.dp)
                                                     )
                                                     Spacer(modifier = Modifier.width(4.dp))
                                                     Text(
-                                                        text = "Restore",
+                                                        text = stringResource(R.string.action_restore),
                                                         fontFamily = SpaceGroteskFontFamily,
                                                         fontWeight = FontWeight.SemiBold,
                                                         fontSize = 11.sp,
@@ -1420,7 +1432,7 @@ private fun VaultMultiSelectBatchBar(
                     .padding(horizontal = 10.dp, vertical = 4.dp)
             ) {
                 Text(
-                    text = "$selectedCount Selected",
+                    text = stringResource(R.string.selected_count_format, selectedCount),
                     fontFamily = JetBrainsMonoFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 11.sp,
@@ -1435,8 +1447,8 @@ private fun VaultMultiSelectBatchBar(
                 OnyxSelectionSelectAllToggleButton(
                     allSelected = allSelected,
                     accentColor = accentColor,
-                    selectContentDescription = "Select all",
-                    deselectContentDescription = "Deselect all",
+                    selectContentDescription = stringResource(R.string.cd_select_all),
+                    deselectContentDescription = stringResource(R.string.cd_deselect_all),
                     animationLabel = "VaultSelectAllMorph",
                     testTag = "vault_batch_select_all_button",
                     onClick = onToggleSelectAll
@@ -1450,7 +1462,7 @@ private fun VaultMultiSelectBatchBar(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
-                        contentDescription = "Clear Selection",
+                        contentDescription = stringResource(R.string.cd_clear_selection),
                         tint = TextSecondary,
                         modifier = Modifier.size(19.dp)
                     )
@@ -1477,13 +1489,13 @@ private fun VaultMultiSelectBatchBar(
             ) {
                 Icon(
                     imageVector = Icons.Default.LockOpen,
-                    contentDescription = "Restore Selected",
+                    contentDescription = stringResource(R.string.vault_cd_restore_selected),
                     tint = TextPrimary,
                     modifier = Modifier.size(17.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "Restore",
+                    text = stringResource(R.string.action_restore),
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 13.sp,
@@ -1504,13 +1516,13 @@ private fun VaultMultiSelectBatchBar(
             ) {
                 Icon(
                     imageVector = Icons.Default.DeleteOutline,
-                    contentDescription = "Delete Selected",
+                    contentDescription = stringResource(R.string.vault_cd_delete_selected),
                     tint = NocturneCoral,
                     modifier = Modifier.size(17.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "Delete",
+                    text = stringResource(R.string.action_delete),
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 13.sp,
@@ -1530,12 +1542,12 @@ private fun DeleteVaultVideosConfirmDialog(
     if (videos.isEmpty()) return
     val onyxTheme = LocalOnyxThemeState.current
     val isSingle = videos.size == 1
-    val dialogTitle = if (isSingle) "Delete Vault Video?" else "Delete ${videos.size} Vault Videos?"
+    val dialogTitle = pluralStringResource(R.plurals.vault_delete_videos_dialog_title, videos.size, videos.size)
     val namesPreview = if (isSingle) {
         "\"${videos.first().displayName.ifBlank { videos.first().title }}\""
     } else {
         val firstThree = videos.take(3).joinToString(", ") { "\"${it.title}\"" }
-        if (videos.size > 3) "$firstThree and ${videos.size - 3} more" else firstThree
+        if (videos.size > 3) stringResource(R.string.names_and_more_format, firstThree, videos.size - 3) else firstThree
     }
 
     Dialog(onDismissRequest = onDismiss) {
@@ -1565,7 +1577,7 @@ private fun DeleteVaultVideosConfirmDialog(
             }
             Spacer(modifier = Modifier.height(10.dp))
             Text(
-                text = "$namesPreview will be permanently deleted from Private Vault storage. This cannot be undone.",
+                text = stringResource(R.string.vault_delete_confirm_body, namesPreview),
                 fontSize = 14.sp,
                 color = TextSecondary
             )
@@ -1575,7 +1587,7 @@ private fun DeleteVaultVideosConfirmDialog(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 TextButton(onClick = onDismiss) {
-                    Text("Cancel", color = TextSecondary)
+                    Text(stringResource(R.string.action_cancel), color = TextSecondary)
                 }
                 Spacer(modifier = Modifier.width(8.dp))
                 Button(
@@ -1591,7 +1603,7 @@ private fun DeleteVaultVideosConfirmDialog(
                     modifier = Modifier.testTag("confirm_delete_vault_videos_button")
                 ) {
                     Text(
-                        text = "Delete",
+                        text = stringResource(R.string.action_delete),
                         fontWeight = FontWeight.Bold,
                         color = if (onyxTheme.isLightTheme) Color.White else NocturneCoral
                     )
@@ -1637,7 +1649,7 @@ private fun VaultSecurityDialog(
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
-                    text = "Vault Security",
+                    text = stringResource(R.string.vault_security_title),
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 19.sp,
@@ -1675,18 +1687,20 @@ private fun VaultSecurityDialog(
                         Spacer(modifier = Modifier.width(12.dp))
                         Column {
                             Text(
-                                text = "Fingerprint Unlock",
+                                text = stringResource(R.string.vault_fingerprint_title),
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 14.sp,
                                 color = if (canToggleBiometric) TextPrimary else TextMuted
                             )
                             Text(
-                                text = if (biometricStatus == VaultBiometricStatus.NONE_ENROLLED && !isBiometricEnabled) {
-                                    "Enroll a fingerprint in Android Settings first"
-                                } else {
-                                    "Use Class 3 biometrics to unlock your Vault"
-                                },
+                                text = stringResource(
+                                    if (biometricStatus == VaultBiometricStatus.NONE_ENROLLED && !isBiometricEnabled) {
+                                        R.string.vault_fingerprint_enroll_first
+                                    } else {
+                                        R.string.vault_fingerprint_class3_desc
+                                    }
+                                ),
                                 fontSize = 11.5.sp,
                                 color = TextSecondary
                             )
@@ -1738,14 +1752,14 @@ private fun VaultSecurityDialog(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Text(
-                            text = "Change Vault PIN",
+                            text = stringResource(R.string.vault_change_pin_title),
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 14.sp,
                             color = TextPrimary
                         )
                         Text(
-                            text = "Update your 4-digit Private Vault passcode",
+                            text = stringResource(R.string.vault_change_pin_desc),
                             fontSize = 11.5.sp,
                             color = TextSecondary
                         )
@@ -1766,7 +1780,7 @@ private fun VaultSecurityDialog(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 TextButton(onClick = onDismiss) {
-                    Text("Done", color = accent, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.action_done), color = accent, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -1814,7 +1828,7 @@ private fun VaultBiometricOnboardingDialog(
             }
             Spacer(modifier = Modifier.height(16.dp))
             Text(
-                text = "Enable Fingerprint Unlock?",
+                text = stringResource(R.string.vault_enable_fingerprint_prompt_title),
                 fontFamily = SpaceGroteskFontFamily,
                 fontWeight = FontWeight.Bold,
                 fontSize = 19.sp,
@@ -1823,7 +1837,7 @@ private fun VaultBiometricOnboardingDialog(
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "Unlock your Private Vault instantly with your fingerprint. Your 4-digit Vault PIN remains the only fallback.",
+                text = stringResource(R.string.vault_enable_fingerprint_prompt_body),
                 fontSize = 13.5.sp,
                 color = TextSecondary,
                 textAlign = TextAlign.Center
@@ -1849,7 +1863,7 @@ private fun VaultBiometricOnboardingDialog(
                         .weight(1f)
                         .testTag("vault_biometric_onboarding_not_now")
                 ) {
-                    Text("Not now", color = TextSecondary, fontWeight = FontWeight.Medium)
+                    Text(stringResource(R.string.action_not_now), color = TextSecondary, fontWeight = FontWeight.Medium)
                 }
                 Button(
                     onClick = onEnable,
@@ -1862,7 +1876,7 @@ private fun VaultBiometricOnboardingDialog(
                         .weight(1f)
                         .testTag("vault_biometric_onboarding_enable")
                 ) {
-                    Text("Enable", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.action_enable), fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -1936,12 +1950,15 @@ private fun VaultPinSetupView(
 
         Spacer(modifier = Modifier.height(14.dp))
 
+        val pinMismatchError = stringResource(R.string.vault_pin_mismatch_error)
         Text(
-            text = when {
-                isChangingExisting && step == 1 -> "Create New 4-Digit Vault PIN"
-                step == 1 -> "Set Up Private Folder Vault"
-                else -> "Confirm Your 4-Digit PIN"
-            },
+            text = stringResource(
+                when {
+                    isChangingExisting && step == 1 -> R.string.vault_pin_create_new_title
+                    step == 1 -> R.string.vault_pin_setup_title
+                    else -> R.string.vault_pin_confirm_title
+                }
+            ),
             fontFamily = SpaceGroteskFontFamily,
             fontWeight = FontWeight.Bold,
             fontSize = 22.sp,
@@ -1951,11 +1968,10 @@ private fun VaultPinSetupView(
         Spacer(modifier = Modifier.height(4.dp))
 
         Text(
-            text = if (step == 1) {
-                "Enter a 4-digit PIN to encrypt access to your Private Folder"
-            } else {
-                "Re-enter your 4-digit PIN to confirm"
-            },
+            text = stringResource(
+                if (step == 1) R.string.vault_pin_enter_setup_desc
+                else R.string.vault_pin_reenter_desc
+            ),
             fontSize = 13.sp,
             color = TextSecondary,
             textAlign = TextAlign.Center
@@ -1998,7 +2014,7 @@ private fun VaultPinSetupView(
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 onSavePin(firstPin, recoveryPhrase)
                             } else {
-                                errorMessage = "PINs did not match. Try again."
+                                errorMessage = pinMismatchError
                                 firstPin = ""
                                 secondPin = ""
                                 step = 1
@@ -2033,7 +2049,7 @@ private fun VaultPinSetupView(
                     .padding(horizontal = 20.dp, vertical = 9.dp)
             ) {
                 Text(
-                    text = "Cancel",
+                    text = stringResource(R.string.action_cancel),
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.Medium,
                     fontSize = 13.sp,
@@ -2067,6 +2083,7 @@ fun VaultPinPadLockView(
         onBackClick()
     }
     val context = LocalContext.current
+    val localizedContext = remember(context) { OnyxLocaleManager.getLocalizedContext(context) }
     val lifecycleOwner = LocalLifecycleOwner.current
     val onyxTheme = LocalOnyxThemeState.current
     val haptic = LocalHapticFeedback.current
@@ -2128,7 +2145,7 @@ fun VaultPinPadLockView(
                     when (result.errorCode) {
                         BiometricPrompt.ERROR_LOCKOUT,
                         BiometricPrompt.ERROR_LOCKOUT_PERMANENT -> {
-                            currentOnPostBiometricNotice("Too many attempts — enter your Vault PIN")
+                            currentOnPostBiometricNotice(localizedContext.getString(R.string.vault_biometric_too_many_attempts_pin))
                         }
                         BiometricPrompt.ERROR_USER_CANCELED,
                         BiometricPrompt.ERROR_NEGATIVE_BUTTON,
@@ -2143,10 +2160,16 @@ fun VaultPinPadLockView(
     )
 
     val launchBiometricUnlock: () -> Unit = {
+        val unlockTitle = localizedContext.getString(R.string.vault_biometric_unlock_title)
+        val unlockSubtitle = localizedContext.getString(R.string.vault_biometric_unlock_subtitle)
+        val fallbackPinLabel = localizedContext.getString(R.string.vault_biometric_fallback_pin)
         when (val prep = OnyxVaultBiometricHelper.prepareStrongCryptoObject()) {
             is VaultCryptoPrepResult.Ready -> {
                 unlockBiometricLauncher.launch(
                     OnyxVaultBiometricHelper.buildVaultBiometricRequest(
+                        title = unlockTitle,
+                        subtitle = unlockSubtitle,
+                        fallbackText = fallbackPinLabel,
                         cryptoObject = prep.cryptoObject
                     )
                 )
@@ -2157,6 +2180,9 @@ fun VaultPinPadLockView(
             VaultCryptoPrepResult.FallbackWithoutCrypto -> {
                 unlockBiometricLauncher.launch(
                     OnyxVaultBiometricHelper.buildVaultBiometricRequest(
+                        title = unlockTitle,
+                        subtitle = unlockSubtitle,
+                        fallbackText = fallbackPinLabel,
                         cryptoObject = null
                     )
                 )
@@ -2230,14 +2256,14 @@ fun VaultPinPadLockView(
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back to Home",
+                        contentDescription = stringResource(R.string.cd_back_to_home),
                         tint = TextPrimary,
                         modifier = Modifier.size(18.dp)
                     )
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 Text(
-                    text = "Vault",
+                    text = stringResource(R.string.vault_title),
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 26.sp,
@@ -2286,7 +2312,7 @@ fun VaultPinPadLockView(
             Spacer(modifier = Modifier.height(14.dp))
 
             Text(
-                text = "Private Folder Vault",
+                text = stringResource(R.string.vault_folder_title),
                 fontFamily = SpaceGroteskFontFamily,
                 fontWeight = FontWeight.Bold,
                 fontSize = 22.sp,
@@ -2296,7 +2322,7 @@ fun VaultPinPadLockView(
             Spacer(modifier = Modifier.height(4.dp))
 
             Text(
-                text = "Enter your 4-digit PIN for instant auto-unlock",
+                text = stringResource(R.string.vault_pin_unlock_desc),
                 fontSize = 13.sp,
                 color = TextSecondary,
                 textAlign = TextAlign.Center
@@ -2347,6 +2373,7 @@ fun VaultPinPadLockView(
 
             Spacer(modifier = Modifier.height(24.dp))
 
+            val incorrectPinError = stringResource(R.string.vault_pin_incorrect_error)
             GlassNumericPinPad(
                 onDigitClick = { digit ->
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -2359,7 +2386,7 @@ fun VaultPinPadLockView(
                             if (unlocked) {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             } else {
-                                errorText = "Incorrect 4-digit PIN"
+                                errorText = incorrectPinError
                                 enteredPin = ""
                             }
                         }
@@ -2396,7 +2423,7 @@ fun VaultPinPadLockView(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Unlock with Recovery Passcode",
+                        text = stringResource(R.string.vault_unlock_with_recovery),
                         fontSize = 12.sp,
                         color = accent,
                         fontWeight = FontWeight.SemiBold
@@ -2407,6 +2434,7 @@ fun VaultPinPadLockView(
     }
 
     if (showRecoveryDialog) {
+        val recoveryMismatchError = stringResource(R.string.vault_recovery_mismatch_error)
         Dialog(onDismissRequest = { showRecoveryDialog = false }) {
             Column(
                 modifier = Modifier
@@ -2420,7 +2448,7 @@ fun VaultPinPadLockView(
                     .padding(22.dp)
             ) {
                 Text(
-                    text = "Vault Recovery Passcode",
+                    text = stringResource(R.string.vault_recovery_passcode_title),
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 18.sp,
@@ -2430,7 +2458,7 @@ fun VaultPinPadLockView(
                 OutlinedTextField(
                     value = recoveryInput,
                     onValueChange = { recoveryInput = it },
-                    placeholder = { Text("Enter recovery phrase...", color = TextSecondary) },
+                    placeholder = { Text(stringResource(R.string.vault_recovery_phrase_hint), color = TextSecondary) },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = accent,
@@ -2455,13 +2483,13 @@ fun VaultPinPadLockView(
                                 if (onVerifyRecoveryPhrase(recoveryInput)) {
                                     showRecoveryDialog = false
                                 } else {
-                                    errorText = "Recovery phrase did not match"
+                                    errorText = recoveryMismatchError
                                     showRecoveryDialog = false
                                 }
                             }
                             .padding(horizontal = 18.dp, vertical = 9.dp)
                     ) {
-                        Text("Unlock Vault", fontWeight = FontWeight.Bold, color = unlockFg, fontSize = 13.sp)
+                        Text(stringResource(R.string.vault_unlock_action), fontWeight = FontWeight.Bold, color = unlockFg, fontSize = 13.sp)
                     }
                 }
             }
@@ -2548,7 +2576,7 @@ private fun GlassNumericPinPad(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Fingerprint,
-                                        contentDescription = "Unlock with Fingerprint",
+                                        contentDescription = stringResource(R.string.vault_cd_unlock_fingerprint),
                                         tint = accent,
                                         modifier = Modifier.size(28.dp)
                                     )
@@ -2573,7 +2601,7 @@ private fun GlassNumericPinPad(
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.Backspace,
-                                    contentDescription = "Backspace",
+                                    contentDescription = stringResource(R.string.cd_backspace),
                                     tint = TextSecondary,
                                     modifier = Modifier.size(22.dp)
                                 )
@@ -2638,14 +2666,17 @@ private fun SelectVideosForVaultDialog(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = "Move Videos to Private Vault",
+                    text = stringResource(R.string.vault_move_videos_title),
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 18.sp,
-                    color = TextPrimary
+                    color = TextPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
                 IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Default.Close, contentDescription = "Close", tint = TextSecondary)
+                    Icon(Icons.Default.Close, contentDescription = stringResource(R.string.action_close), tint = TextSecondary)
                 }
             }
 
@@ -2740,7 +2771,7 @@ private fun SelectVideosForVaultDialog(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Lock ${selectedUris.size} Video(s)",
+                            text = pluralStringResource(R.plurals.vault_lock_n_videos, selectedUris.size, selectedUris.size),
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp,

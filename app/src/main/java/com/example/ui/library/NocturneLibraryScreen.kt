@@ -231,6 +231,8 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -257,7 +259,9 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import com.example.R
 import com.example.data.OnyxShareHelper
+import com.example.locale.OnyxLocaleManager
 import com.example.data.OnyxThumbnailLoader
 import com.example.data.OnyxVaultHeaderLock
 import com.example.data.VideoThumbnailCache
@@ -489,11 +493,23 @@ private fun OnyxIsolatedSnackbarHost(
     )
 }
 
+private fun libraryTabLabelRes(tab: BottomTab): Int = when (tab) {
+    BottomTab.HOME -> R.string.tab_home
+    BottomTab.HISTORY -> R.string.tab_history
+    BottomTab.ALL_VIDEOS -> R.string.tab_all_videos
+    BottomTab.PLAYLISTS -> R.string.tab_playlists
+    BottomTab.FAVORITES -> R.string.tab_favorites
+    BottomTab.SEARCH -> R.string.tab_search
+    BottomTab.VAULT -> R.string.tab_vault
+    BottomTab.SETTINGS -> R.string.tab_settings
+}
+
 @Composable
 fun NocturneLibraryScreen(
     viewModel: NocturneViewModel
 ) {
     val context = LocalContext.current
+    val localizedContext = remember(context) { OnyxLocaleManager.getLocalizedContext(context) }
     val lifecycleOwner = LocalLifecycleOwner.current
     val rootTabSaveableStateHolder = rememberSaveableStateHolder()
     val overlayTabSaveableStateHolder = rememberSaveableStateHolder()
@@ -602,13 +618,13 @@ fun NocturneLibraryScreen(
     var isLibraryPlaylistDetailOpen by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
-    val showUndoSnackbar: (String, () -> Unit) -> Unit = remember(coroutineScope, snackbarHostState) {
+    val showUndoSnackbar: (String, () -> Unit) -> Unit = remember(coroutineScope, snackbarHostState, localizedContext) {
         { message, onUndo ->
             coroutineScope.launch {
                 snackbarHostState.currentSnackbarData?.dismiss()
                 val result = snackbarHostState.showSnackbar(
                     message = message,
-                    actionLabel = "Undo",
+                    actionLabel = localizedContext.getString(R.string.action_undo),
                     duration = SnackbarDuration.Short
                 )
                 if (result == SnackbarResult.ActionPerformed) {
@@ -633,12 +649,12 @@ fun NocturneLibraryScreen(
         val prevIndex = currentOrder.indexOf(uriStr)
         if (prevIndex >= 0) {
             viewModel.setFavoriteVideo(uriStr, isFavorite = false, showToast = false)
-            showUndoSnackbar("Removed from Favorites") {
+            showUndoSnackbar(localizedContext.getString(R.string.toast_removed_favorites)) {
                 viewModel.setFavoriteVideo(uriStr, isFavorite = true, insertIndex = prevIndex, showToast = false)
             }
         } else {
             viewModel.setFavoriteVideo(uriStr, isFavorite = true, insertIndex = 0, showToast = false)
-            showInfoSnackbar("Added to Favorites")
+            showInfoSnackbar(localizedContext.getString(R.string.toast_added_favorites))
         }
     }
 
@@ -1188,11 +1204,11 @@ fun NocturneLibraryScreen(
                     if (showTabTopHeaderBar) {
                         OnyxCleanHeaderBar(
                             title = when (displayTab) {
-                                BottomTab.HISTORY -> "Watch History"
-                                BottomTab.ALL_VIDEOS -> "All Videos"
-                                BottomTab.PLAYLISTS -> "Playlists"
-                                BottomTab.FAVORITES -> "Favorites"
-                                BottomTab.SEARCH -> "Search"
+                                BottomTab.HISTORY -> stringResource(R.string.screen_title_watch_history)
+                                BottomTab.ALL_VIDEOS -> stringResource(R.string.tab_all_videos)
+                                BottomTab.PLAYLISTS -> stringResource(R.string.tab_playlists)
+                                BottomTab.FAVORITES -> stringResource(R.string.tab_favorites)
+                                BottomTab.SEARCH -> stringResource(R.string.tab_search)
                                 else -> "Onyx"
                             },
                             showBackArrow = isHiddenNavMode,
@@ -1258,19 +1274,21 @@ fun NocturneLibraryScreen(
                             }
                         }
                     }
-                    val stableHideFolder: (VideoFolder) -> Unit = remember(viewModel, showUndoSnackbar) {
+                    val stableHideFolder: (VideoFolder) -> Unit = remember(viewModel, showUndoSnackbar, localizedContext) {
                         { folder ->
                             viewModel.hideFolder(folder)
-                            showUndoSnackbar("Hidden \"${folder.name}\"") {
+                            showUndoSnackbar(localizedContext.getString(R.string.toast_folder_hidden, folder.name)) {
                                 viewModel.unhideFolder(folder)
                             }
                         }
                     }
-                    val stableMarkFolderWatched: (VideoFolder) -> Unit = remember(viewModel, coroutineScope) {
+                    val stableMarkFolderWatched: (VideoFolder) -> Unit = remember(viewModel, coroutineScope, localizedContext) {
                         { folder ->
                             val toUpdate = folder.videos.filter { it.watchStatus != WatchStatus.WATCHED }
                             if (toUpdate.isEmpty()) {
-                                viewModel.playerEngine.showGlassToast("\"${folder.name}\" is already watched")
+                                viewModel.playerEngine.showGlassToast(
+                                    localizedContext.getString(R.string.toast_folder_already_watched, folder.name)
+                                )
                             } else {
                                 coroutineScope.launch {
                                     withContext(Dispatchers.IO) {
@@ -1279,9 +1297,17 @@ fun NocturneLibraryScreen(
                                         }
                                     }
                                     viewModel.toggleVideoWatchedStatus(toUpdate.last())
-                                    val countText = if (toUpdate.size == 1) "1 video" else "${toUpdate.size} videos"
+                                    val countText = localizedContext.resources.getQuantityString(
+                                        R.plurals.video_count,
+                                        toUpdate.size,
+                                        toUpdate.size
+                                    )
                                     viewModel.playerEngine.showGlassToast(
-                                        "Marked $countText in \"${folder.name}\" as Watched"
+                                        localizedContext.getString(
+                                            R.string.toast_marked_folder_watched,
+                                            countText,
+                                            folder.name
+                                        )
                                     )
                                 }
                             }
@@ -1410,7 +1436,7 @@ fun NocturneLibraryScreen(
                                     },
                                     onSwipeRemoveFromHistory = { video ->
                                         val snapshot = viewModel.removeVideoFromWatchHistoryWithSnapshot(video)
-                                        showUndoSnackbar("Removed \"${video.title}\" from History") {
+                                        showUndoSnackbar(localizedContext.getString(R.string.history_removed_item, video.title)) {
                                             if (snapshot != null) {
                                                 viewModel.restoreVideoWatchHistorySnapshot(snapshot)
                                             }
@@ -1493,7 +1519,7 @@ fun NocturneLibraryScreen(
                                     isBlockedByOverlay = { topOverflowMenuState.expanded },
                                     embeddedRootHeader = {
                                         OnyxCleanHeaderBar(
-                                            title = "Settings",
+                                            title = stringResource(R.string.tab_settings),
                                             showBackArrow = isHiddenNavMode,
                                             onBackClick = {
                                                 if (isHiddenNavMode) {
@@ -1935,7 +1961,7 @@ fun NocturneLibraryScreen(
 
                             LibrarySubScreen.VIDEO_PLAYLISTS -> {
                                 OnyxCleanHeaderBar(
-                                    title = "Playlists",
+                                    title = stringResource(R.string.tab_playlists),
                                     showBackArrow = true,
                                     onBackClick = { viewModel.openSubScreen(LibrarySubScreen.NONE) },
                                     onSortAndViewClick = { sortSheetProgressController.open() },
@@ -2002,7 +2028,7 @@ fun NocturneLibraryScreen(
 
                             LibrarySubScreen.MEDIA_MANAGER -> {
                                 OnyxCleanHeaderBar(
-                                    title = "Media Manager",
+                                    title = stringResource(R.string.screen_title_media_manager),
                                     showBackArrow = true,
                                     onBackClick = { viewModel.openSubScreen(LibrarySubScreen.NONE) },
                                     onSortAndViewClick = { sortSheetProgressController.open() },
@@ -2021,7 +2047,7 @@ fun NocturneLibraryScreen(
 
                             LibrarySubScreen.NETWORK_STREAM_HUB -> {
                                 OnyxCleanHeaderBar(
-                                    title = "Network Stream",
+                                    title = stringResource(R.string.screen_title_network_stream),
                                     showBackArrow = true,
                                     onBackClick = { viewModel.openSubScreen(LibrarySubScreen.NONE) },
                                     onSortAndViewClick = { sortSheetProgressController.open() },
@@ -2051,7 +2077,7 @@ fun NocturneLibraryScreen(
 
                             LibrarySubScreen.MUSIC_MODE_QUEUE -> {
                                 OnyxCleanHeaderBar(
-                                    title = "Music Mode",
+                                    title = stringResource(R.string.screen_title_music_mode),
                                     showBackArrow = true,
                                     onBackClick = { viewModel.openSubScreen(LibrarySubScreen.NONE) },
                                     onSortAndViewClick = { sortSheetProgressController.open() },
@@ -2513,10 +2539,17 @@ fun NocturneLibraryScreen(
                             }
                         }
                         if (targets.isNotEmpty()) {
-                            val label = if (targets.size == 1) "Folder hidden" else "${targets.size} folders hidden"
-                            viewModel.playerEngine.showGlassToast(
-                                "$label — unhide anytime in Settings › List & Scanner › Folders"
-                            )
+                            val toastMsg = if (targets.size == 1) {
+                                localizedContext.getString(R.string.toast_folder_hidden_settings_hint)
+                            } else {
+                                val folderCount = localizedContext.resources.getQuantityString(
+                                    R.plurals.folder_count,
+                                    targets.size,
+                                    targets.size
+                                )
+                                localizedContext.getString(R.string.toast_folders_hidden_settings_hint, folderCount)
+                            }
+                            viewModel.playerEngine.showGlassToast(toastMsg)
                         }
                     },
                     onToggleWatchedSelected = {
@@ -2533,10 +2566,17 @@ fun NocturneLibraryScreen(
                                     }
                                 }
                                 viewModel.toggleVideoWatchedStatus(toUpdate.last())
-                                val countText = if (allVids.size == 1) "1 video" else "${allVids.size} videos"
+                                val countText = localizedContext.resources.getQuantityString(
+                                    R.plurals.video_count,
+                                    allVids.size,
+                                    allVids.size
+                                )
                                 viewModel.playerEngine.showGlassToast(
-                                    if (targetWatched) "Marked $countText as Watched"
-                                    else "Marked $countText as Unwatched"
+                                    localizedContext.getString(
+                                        if (targetWatched) R.string.toast_marked_videos_watched
+                                        else R.string.toast_marked_videos_unwatched,
+                                        countText
+                                    )
                                 )
                             }
                         }
@@ -2629,7 +2669,7 @@ fun NocturneLibraryScreen(
                         .padding(22.dp)
                 ) {
                     Text(
-                        text = "Grant Full Storage Access",
+                        text = stringResource(R.string.storage_full_access_title),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 18.sp,
@@ -2637,7 +2677,7 @@ fun NocturneLibraryScreen(
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = "Grant Full Storage Access once so Onyx can delete videos in 1 tap without secondary OS popups and move Vault files seamlessly.",
+                        text = stringResource(R.string.storage_full_access_body),
                         fontFamily = SpaceGroteskFontFamily,
                         fontSize = 13.sp,
                         color = TextSecondary
@@ -2652,7 +2692,7 @@ fun NocturneLibraryScreen(
                             onClick = { viewModel.dismissManageStoragePermissionDialog() }
                         ) {
                             Text(
-                                text = "Later",
+                                text = stringResource(R.string.action_later),
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontWeight = FontWeight.Medium,
                                 color = TextSecondary
@@ -2687,7 +2727,7 @@ fun NocturneLibraryScreen(
                             shape = if (onyxTheme.isMaterialExpressive) CircleShape else RoundedCornerShape(14.dp)
                         ) {
                             Text(
-                                text = "Grant Access",
+                                text = stringResource(R.string.action_grant_access),
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp
@@ -2712,7 +2752,7 @@ fun NocturneLibraryScreen(
                         .testTag("vault_all_files_access_dialog")
                 ) {
                     Text(
-                        text = "All Files Access Required",
+                        text = stringResource(R.string.storage_all_files_title),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 18.sp,
@@ -2720,7 +2760,7 @@ fun NocturneLibraryScreen(
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = "Instant 0-byte Vault lock requires All Files Access so Onyx can move and header-lock videos in place without copying extra storage.",
+                        text = stringResource(R.string.storage_all_files_vault_body),
                         fontFamily = SpaceGroteskFontFamily,
                         fontSize = 13.sp,
                         color = TextSecondary
@@ -2736,7 +2776,7 @@ fun NocturneLibraryScreen(
                             modifier = Modifier.testTag("vault_all_files_cancel_button")
                         ) {
                             Text(
-                                text = "Cancel",
+                                text = stringResource(R.string.action_cancel),
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontWeight = FontWeight.Medium,
                                 color = TextSecondary
@@ -2772,7 +2812,7 @@ fun NocturneLibraryScreen(
                             modifier = Modifier.testTag("vault_all_files_grant_button")
                         ) {
                             Text(
-                                text = "Grant Access",
+                                text = stringResource(R.string.action_grant_access),
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp
@@ -2798,7 +2838,7 @@ fun NocturneLibraryScreen(
                         .testTag("hidden_folders_all_files_access_dialog")
                 ) {
                     Text(
-                        text = "All Files Access Required",
+                        text = stringResource(R.string.storage_all_files_title),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 18.sp,
@@ -2806,7 +2846,7 @@ fun NocturneLibraryScreen(
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = "To scan and play videos inside hidden dot-folders (like .movies or .personal), Onyx needs All Files Access. Private Vault videos always stay locked and hidden.",
+                        text = stringResource(R.string.storage_all_files_hidden_body),
                         fontFamily = SpaceGroteskFontFamily,
                         fontSize = 13.sp,
                         color = TextSecondary
@@ -2822,7 +2862,7 @@ fun NocturneLibraryScreen(
                             modifier = Modifier.testTag("hidden_folders_all_files_cancel_button")
                         ) {
                             Text(
-                                text = "Cancel",
+                                text = stringResource(R.string.action_cancel),
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontWeight = FontWeight.Medium,
                                 color = TextSecondary
@@ -2858,7 +2898,7 @@ fun NocturneLibraryScreen(
                             modifier = Modifier.testTag("hidden_folders_all_files_grant_button")
                         ) {
                             Text(
-                                text = "Grant Access",
+                                text = stringResource(R.string.action_grant_access),
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp
@@ -2937,7 +2977,7 @@ fun NocturneLibraryScreen(
                         viewModel.toggleFolderHidden(targetFolder.bucketId)
                     }
                     viewModel.playerEngine.showGlassToast(
-                        "Folder hidden — unhide anytime in Settings › List & Scanner › Folders"
+                        localizedContext.getString(R.string.toast_folder_hidden_settings_hint)
                     )
                 },
                 onToggleMarkAllWatched = {
@@ -2954,14 +2994,17 @@ fun NocturneLibraryScreen(
                                 }
                             }
                             viewModel.toggleVideoWatchedStatus(toUpdate.last())
-                            val countText = if (targetFolder.videoCount == 1) {
-                                "1 video"
-                            } else {
-                                "${targetFolder.videoCount} videos"
-                            }
+                            val countText = localizedContext.resources.getQuantityString(
+                                R.plurals.video_count,
+                                targetFolder.videoCount,
+                                targetFolder.videoCount
+                            )
                             viewModel.playerEngine.showGlassToast(
-                                if (targetWatched) "Marked $countText as Watched"
-                                else "Marked $countText as Unwatched"
+                                localizedContext.getString(
+                                    if (targetWatched) R.string.toast_marked_videos_watched
+                                    else R.string.toast_marked_videos_unwatched,
+                                    countText
+                                )
                             )
                         }
                     }
@@ -3057,16 +3100,24 @@ fun NocturneLibraryScreen(
                 onTogglePlaylist = { playlist ->
                     val added = viewModel.toggleVideosInPlaylist(playlist.id, targetUris)
                     viewModel.clearMultiSelection()
-                    val countLabel = if (targetUris.size == 1) "video" else "${targetUris.size} videos"
+                    val countLabel = localizedContext.resources.getQuantityString(
+                        R.plurals.video_count,
+                        targetUris.size,
+                        targetUris.size
+                    )
                     showInfoSnackbar(
-                        if (added) "Added $countLabel to \"${playlist.name}\""
-                        else "Removed $countLabel from \"${playlist.name}\""
+                        localizedContext.getString(
+                            if (added) R.string.playlist_snackbar_added_count_to
+                            else R.string.playlist_snackbar_removed_count_from,
+                            countLabel,
+                            playlist.name
+                        )
                     )
                 },
                 onCreatePlaylistWithVideos = { name ->
                     viewModel.createPlaylist(name, "", targetUris)
                     pendingPlaylistAddUris = null
-                    showInfoSnackbar("Added to \"$name\"")
+                    showInfoSnackbar(localizedContext.getString(R.string.playlist_snackbar_added_to, name))
                 },
                 onDismiss = { pendingPlaylistAddUris = null }
             )
@@ -3363,7 +3414,7 @@ private fun OnyxTopOverflowMenuOverlay(
                 displayedShortcutTabs.forEach { tab ->
                     val isCurrent = activeTab == tab
                     OnyxOverflowMenuRow(
-                        label = tab.label,
+                        label = stringResource(libraryTabLabelRes(tab)),
                         icon = tab.navIcon(),
                         tint = if (isCurrent) onyxTheme.accentColor else TextPrimary,
                         onClick = {
@@ -3383,7 +3434,7 @@ private fun OnyxTopOverflowMenuOverlay(
             }
             if (hasVaultOverflowRow) {
                 OnyxOverflowMenuRow(
-                    label = "Vault",
+                    label = stringResource(R.string.tab_vault),
                     icon = Icons.Default.Lock,
                     onClick = {
                         state.close()
@@ -3393,7 +3444,7 @@ private fun OnyxTopOverflowMenuOverlay(
                 )
             }
             OnyxOverflowMenuRow(
-                label = "Library",
+                label = stringResource(R.string.screen_title_library),
                 icon = Icons.Default.VideoLibrary,
                 onClick = {
                     state.close()
@@ -3402,7 +3453,7 @@ private fun OnyxTopOverflowMenuOverlay(
                 modifier = Modifier.testTag("capsule_menu_library")
             )
             OnyxOverflowMenuRow(
-                label = "Network Stream",
+                label = stringResource(R.string.screen_title_network_stream),
                 icon = Icons.Outlined.Language,
                 onClick = {
                     state.close()
@@ -3412,7 +3463,7 @@ private fun OnyxTopOverflowMenuOverlay(
             )
             if (showSettingsOverflowItem) {
                 OnyxOverflowMenuRow(
-                    label = "Settings",
+                    label = stringResource(R.string.tab_settings),
                     icon = Icons.Rounded.Settings,
                     onClick = {
                         state.close()
@@ -3516,7 +3567,7 @@ private fun OnyxCleanHeaderBar(
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
+                        contentDescription = stringResource(R.string.action_back),
                         tint = if (onyxTheme.isMaterialExpressive) onyxTheme.m3OnSecondaryContainer else TextPrimary,
                         modifier = Modifier.size(if (onyxTheme.isMaterialExpressive) 20.dp else 18.dp)
                     )
@@ -3577,7 +3628,7 @@ private fun OnyxCleanHeaderBar(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Search,
-                            contentDescription = "Search Settings",
+                            contentDescription = stringResource(R.string.cd_search_settings),
                             tint = onyxTheme.m3OnTertiaryContainer,
                             modifier = Modifier.size(20.dp)
                         )
@@ -3606,7 +3657,7 @@ private fun OnyxCleanHeaderBar(
                         ) {
                             Icon(
                                 imageVector = promotedShortcut.navIcon(),
-                                contentDescription = promotedShortcut.label,
+                                contentDescription = stringResource(libraryTabLabelRes(promotedShortcut)),
                                 tint = onyxTheme.m3OnSurface,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -3623,7 +3674,7 @@ private fun OnyxCleanHeaderBar(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Tune,
-                            contentDescription = "Sort & View",
+                            contentDescription = stringResource(R.string.cd_sort_and_view),
                             tint = onyxTheme.m3OnTertiaryContainer,
                             modifier = Modifier.size(20.dp)
                         )
@@ -3640,7 +3691,7 @@ private fun OnyxCleanHeaderBar(
                 ) {
                     Icon(
                         imageVector = Icons.Default.MoreVert,
-                        contentDescription = "More Options",
+                        contentDescription = stringResource(R.string.cd_more_options),
                         tint = onyxTheme.m3OnSecondaryContainer,
                         modifier = Modifier.size(20.dp)
                     )
@@ -3684,7 +3735,7 @@ private fun OnyxCleanHeaderBar(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Search,
-                            contentDescription = "Search Settings",
+                            contentDescription = stringResource(R.string.cd_search_settings),
                             tint = capsuleIconTint,
                             modifier = Modifier.size(19.dp)
                         )
@@ -3718,7 +3769,7 @@ private fun OnyxCleanHeaderBar(
                         ) {
                             Icon(
                                 imageVector = promotedShortcut.navIcon(),
-                                contentDescription = promotedShortcut.label,
+                                contentDescription = stringResource(libraryTabLabelRes(promotedShortcut)),
                                 tint = capsuleIconTint,
                                 modifier = Modifier.size(19.dp)
                             )
@@ -3742,7 +3793,7 @@ private fun OnyxCleanHeaderBar(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Tune,
-                            contentDescription = "Sort & View",
+                            contentDescription = stringResource(R.string.cd_sort_and_view),
                             tint = capsuleIconTint,
                             modifier = Modifier.size(19.dp)
                         )
@@ -3766,7 +3817,7 @@ private fun OnyxCleanHeaderBar(
                 ) {
                     Icon(
                         imageVector = Icons.Default.MoreVert,
-                        contentDescription = "More Options",
+                        contentDescription = stringResource(R.string.cd_more_options),
                         tint = capsuleIconTint,
                         modifier = Modifier.size(19.dp)
                     )
@@ -4132,7 +4183,7 @@ private fun OnyxFloatingResumeFab(
         // 5. Optically Centered Crisp Vector Play Icon (+1.dp optical horizontal offset)
         Icon(
             imageVector = Icons.Rounded.PlayArrow,
-            contentDescription = "Resume Last Played Video",
+            contentDescription = stringResource(R.string.cd_resume_last_played),
             tint = playIconTint,
             modifier = Modifier
                 .size(24.dp)
@@ -4283,7 +4334,7 @@ private fun OnyxFloatingSettingsSearchFab(
 
         Icon(
             imageVector = Icons.Rounded.Search,
-            contentDescription = "Search Settings",
+            contentDescription = stringResource(R.string.cd_search_settings),
             tint = iconTint,
             modifier = Modifier.size(24.dp)
         )
@@ -4381,7 +4432,7 @@ private fun OnyxInAppPipFloatingWindow(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
-                        contentDescription = "Close PiP",
+                        contentDescription = stringResource(R.string.cd_close_pip),
                         tint = Color.White,
                         modifier = Modifier.size(14.dp)
                     )
@@ -4400,7 +4451,7 @@ private fun OnyxInAppPipFloatingWindow(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.OpenInFull,
-                        contentDescription = "Expand to Full Screen",
+                        contentDescription = stringResource(R.string.cd_expand_fullscreen),
                         tint = Color.White,
                         modifier = Modifier.size(19.dp)
                     )
@@ -4424,7 +4475,7 @@ private fun OnyxInAppPipFloatingWindow(
                     ) {
                         Icon(
                             imageVector = Icons.Default.SkipPrevious,
-                            contentDescription = "Previous",
+                            contentDescription = stringResource(R.string.cd_previous),
                             tint = Color.White,
                             modifier = Modifier.size(15.dp)
                         )
@@ -4440,7 +4491,7 @@ private fun OnyxInAppPipFloatingWindow(
                     ) {
                         Icon(
                             imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = "Play/Pause",
+                            contentDescription = stringResource(R.string.cd_play_pause),
                             tint = Color.White,
                             modifier = Modifier.size(17.dp)
                         )
@@ -4456,7 +4507,7 @@ private fun OnyxInAppPipFloatingWindow(
                     ) {
                         Icon(
                             imageVector = Icons.Default.SkipNext,
-                            contentDescription = "Next",
+                            contentDescription = stringResource(R.string.cd_next),
                             tint = Color.White,
                             modifier = Modifier.size(15.dp)
                         )
@@ -4629,7 +4680,7 @@ internal fun OnyxHomeTabContent(
             folderVideos.count { it.watchStatus == WatchStatus.WATCHED }
         }
         val folderWatchedSubtitle = if (watchedCount > 0 && folderVideos.isNotEmpty()) {
-            "$watchedCount/${folderVideos.size} watched"
+            stringResource(R.string.watched_ratio_format, watchedCount, folderVideos.size)
         } else {
             null
         }
@@ -4752,7 +4803,7 @@ internal fun OnyxHomeTabContent(
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = "Limited video access • Manage",
+                                text = stringResource(R.string.limited_access_banner),
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 12.5.sp,
@@ -4769,7 +4820,7 @@ internal fun OnyxHomeTabContent(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Close,
-                                contentDescription = "Dismiss limited access notice",
+                                contentDescription = stringResource(R.string.cd_dismiss_limited_access),
                                 tint = TextSecondary,
                                 modifier = Modifier.size(15.dp)
                             )
@@ -5147,7 +5198,7 @@ internal fun OnyxHomeTabContent(
                                 contentType = "section_header"
                             ) {
                                 OnyxSectionOverlineHeader(
-                                    title = "PINNED",
+                                    title = stringResource(R.string.section_pinned),
                                     horizontalPadding = if (isUnboundPocket) 16.dp else 0.dp,
                                     topPadding = 4.dp,
                                     bottomPadding = if (isUnboundPocket) 12.dp else 2.dp
@@ -5179,7 +5230,7 @@ internal fun OnyxHomeTabContent(
                                 contentType = "section_header"
                             ) {
                                 OnyxSectionOverlineHeader(
-                                    title = "DEVICE FOLDERS",
+                                    title = stringResource(R.string.section_device_folders),
                                     horizontalPadding = if (isUnboundPocket) 16.dp else 0.dp,
                                     topPadding = if (isUnboundPocket) 16.dp else 4.dp,
                                     bottomPadding = if (isUnboundPocket) 12.dp else 2.dp
@@ -5314,6 +5365,11 @@ internal fun OnyxHomeTabContent(
                             val itemContentType = "folder_folio_${folioStyle.name}"
                             @Composable
                             fun rememberFolioCardData(folder: VideoFolder): FolioCardData {
+                                val localizedVideoCount = pluralStringResource(
+                                    R.plurals.video_count,
+                                    folder.videoCount,
+                                    folder.videoCount
+                                )
                                 return remember(
                                     folder.bucketId,
                                     folder.normalizedPath,
@@ -5328,12 +5384,13 @@ internal fun OnyxHomeTabContent(
                                     globalSettings.showFolderVideoCount,
                                     globalSettings.showFolderTotalSize,
                                     globalSettings.showFolderNewTag,
-                                    globalSettings.highlightLastMediaInFolder
+                                    globalSettings.highlightLastMediaInFolder,
+                                    localizedVideoCount
                                 ) {
                                     val previews = folder.previewVideos
                                     val subtitleText = if (isMiniFolio) {
                                         if (globalSettings.showFolderVideoCount) {
-                                            folder.videoCountLabel
+                                            localizedVideoCount
                                         } else {
                                             ""
                                         }
@@ -5468,7 +5525,7 @@ internal fun OnyxHomeTabContent(
                                     contentType = "section_header"
                                 ) {
                                     OnyxSectionOverlineHeader(
-                                        title = "PINNED",
+                                        title = stringResource(R.string.section_pinned),
                                         horizontalPadding = if (isUnboundFolio) 16.dp else 0.dp,
                                         topPadding = 4.dp,
                                         bottomPadding = if (isUnboundFolio) 12.dp else 2.dp
@@ -5505,7 +5562,7 @@ internal fun OnyxHomeTabContent(
                                     contentType = "section_header"
                                 ) {
                                     OnyxSectionOverlineHeader(
-                                        title = "DEVICE FOLDERS",
+                                        title = stringResource(R.string.section_device_folders),
                                         horizontalPadding = if (isUnboundFolio) 16.dp else 0.dp,
                                         topPadding = if (isUnboundFolio) 16.dp else 4.dp,
                                         bottomPadding = if (isUnboundFolio) 12.dp else 2.dp
@@ -5656,7 +5713,7 @@ internal fun OnyxHomeTabContent(
                                     contentType = "section_header"
                                 ) {
                                     OnyxSectionOverlineHeader(
-                                        title = "PINNED",
+                                        title = stringResource(R.string.section_pinned),
                                         horizontalPadding = 0.dp,
                                         topPadding = 4.dp,
                                         bottomPadding = 2.dp
@@ -5684,7 +5741,7 @@ internal fun OnyxHomeTabContent(
                                     contentType = "section_header"
                                 ) {
                                     OnyxSectionOverlineHeader(
-                                        title = "DEVICE FOLDERS",
+                                        title = stringResource(R.string.section_device_folders),
                                         horizontalPadding = 0.dp,
                                         topPadding = 4.dp,
                                         bottomPadding = 2.dp
@@ -5862,7 +5919,7 @@ internal fun OnyxHomeTabContent(
                             }
                             if (keyedPinnedFolders.isNotEmpty()) {
                                 item(key = "folders_header_pinned_list", contentType = "section_header") {
-                                    OnyxSectionOverlineHeader(title = "PINNED")
+                                    OnyxSectionOverlineHeader(title = stringResource(R.string.section_pinned))
                                 }
                                 itemsIndexed(keyedPinnedFolders, key = { _, item -> item.second }, contentType = { _, _ -> listItemContentType }) { index, (folder, _) ->
                                     renderListFolderItem(folder, true, resolveLibraryListSegment(index, keyedPinnedFolders.size))
@@ -5870,7 +5927,7 @@ internal fun OnyxHomeTabContent(
                             }
                             if (keyedUnpinnedFolders.isNotEmpty()) {
                                 item(key = "folders_header_list", contentType = "section_header") {
-                                    OnyxSectionOverlineHeader(title = "DEVICE FOLDERS")
+                                    OnyxSectionOverlineHeader(title = stringResource(R.string.section_device_folders))
                                 }
                                 itemsIndexed(keyedUnpinnedFolders, key = { _, item -> item.second }, contentType = { _, _ -> listItemContentType }) { index, (folder, _) ->
                                     renderListFolderItem(folder, false, resolveLibraryListSegment(index, keyedUnpinnedFolders.size))
@@ -5986,7 +6043,7 @@ private fun OnyxPermissionStateScreen(
             ) {
                 Icon(
                     imageVector = Icons.Default.VideoLibrary,
-                    contentDescription = "Video library permission",
+                    contentDescription = stringResource(R.string.cd_video_library_permission),
                     tint = if (onyxTheme.isMaterialExpressive) onyxTheme.m3Primary else onyxTheme.accentColor,
                     modifier = Modifier.size(30.dp)
                 )
@@ -5995,7 +6052,7 @@ private fun OnyxPermissionStateScreen(
             Spacer(modifier = Modifier.height(18.dp))
 
             Text(
-                text = "Video Access Required",
+                text = stringResource(R.string.permission_video_access_title),
                 fontFamily = SpaceGroteskFontFamily,
                 fontWeight = FontWeight.Bold,
                 fontSize = 20.sp,
@@ -6006,7 +6063,7 @@ private fun OnyxPermissionStateScreen(
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = "Allow Onyx to scan local folders for offline playback.",
+                text = stringResource(R.string.permission_video_access_body),
                 fontSize = 13.5.sp,
                 color = TextSecondary,
                 textAlign = TextAlign.Center
@@ -6027,7 +6084,7 @@ private fun OnyxPermissionStateScreen(
                     .testTag("grant_video_access_button")
             ) {
                 Text(
-                    text = "Grant Access",
+                    text = stringResource(R.string.action_grant_access),
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.sp
@@ -6049,7 +6106,7 @@ private fun OnyxPermissionStateScreen(
                         .testTag("open_app_settings_button")
                 ) {
                     Text(
-                        text = "App Settings",
+                        text = stringResource(R.string.action_app_settings),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 13.sp,
@@ -6065,7 +6122,7 @@ private fun OnyxPermissionStateScreen(
                         .testTag("pick_video_fallback_button")
                 ) {
                     Text(
-                        text = "Pick File",
+                        text = stringResource(R.string.action_pick_file),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 13.sp,
@@ -6111,7 +6168,7 @@ private fun OnyxEmptyStorageScreen(
         Spacer(modifier = Modifier.height(18.dp))
 
         Text(
-            text = "No Local Videos Found",
+            text = stringResource(R.string.empty_local_videos_title),
             fontFamily = SpaceGroteskFontFamily,
             fontWeight = FontWeight.Bold,
             fontSize = 20.sp,
@@ -6121,7 +6178,7 @@ private fun OnyxEmptyStorageScreen(
         Spacer(modifier = Modifier.height(6.dp))
 
         Text(
-            text = "No video files were found in your device's MediaStore folders. You can rescan storage, pick a local file, or open a network stream.",
+            text = stringResource(R.string.empty_local_videos_body),
             fontSize = 13.sp,
             color = TextSecondary,
             textAlign = TextAlign.Center
@@ -6143,7 +6200,7 @@ private fun OnyxEmptyStorageScreen(
         ) {
             Icon(Icons.Default.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(8.dp))
-            Text("Open Local Video File", fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.action_open_local_video), fontWeight = FontWeight.Bold)
         }
 
         Spacer(modifier = Modifier.height(10.dp))
@@ -6166,7 +6223,7 @@ private fun OnyxEmptyStorageScreen(
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Rescan", color = TextPrimary, fontSize = 13.sp)
+                Text(stringResource(R.string.action_rescan), color = TextPrimary, fontSize = 13.sp)
             }
             OutlinedButton(
                 onClick = onOpenNetworkStreamClick,
@@ -6182,7 +6239,7 @@ private fun OnyxEmptyStorageScreen(
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Network Stream", color = TextPrimary, fontSize = 13.sp)
+                Text(stringResource(R.string.screen_title_network_stream), color = TextPrimary, fontSize = 13.sp)
             }
         }
     }
@@ -6214,16 +6271,17 @@ private fun OnyxBorderlessFolderRow(
     val previewVideos = folder.previewVideos
     val previewUris = folder.previewUris
 
+    val localizedVideoCount = pluralStringResource(R.plurals.video_count, folder.videoCount, folder.videoCount)
     val subtitleText = remember(
-        folder.videoCountLabel,
+        localizedVideoCount,
         folder.formattedTotalSize,
-        folder.folderSubtitle,
         globalSettings.showFolderVideoCount,
         globalSettings.showFolderTotalSize
     ) {
         when {
-            globalSettings.showFolderVideoCount && globalSettings.showFolderTotalSize -> folder.folderSubtitle
-            globalSettings.showFolderVideoCount -> folder.videoCountLabel
+            globalSettings.showFolderVideoCount && globalSettings.showFolderTotalSize ->
+                if (folder.formattedTotalSize.isNotBlank()) "$localizedVideoCount • ${folder.formattedTotalSize}" else localizedVideoCount
+            globalSettings.showFolderVideoCount -> localizedVideoCount
             globalSettings.showFolderTotalSize -> folder.formattedTotalSize
             else -> ""
         }
@@ -6373,7 +6431,7 @@ private fun OnyxBorderlessFolderRow(
             OnyxAnimatedInlineCheckbox(
                 visible = isMultiSelectMode,
                 isSelected = isSelected,
-                contentDescription = "Select Folder",
+                contentDescription = stringResource(R.string.cd_select_folder),
                 checkedTint = if (isM3E) onyxTheme.m3Primary else accentColor,
                 uncheckedTint = if (isM3E) onyxTheme.m3OnSurfaceVariant else TextSecondary
             )
@@ -6509,7 +6567,7 @@ private fun OnyxBorderlessFolderRow(
                         Spacer(modifier = Modifier.width(4.dp))
                         Icon(
                             imageVector = OnyxPinTopIcon,
-                            contentDescription = "Pinned",
+                            contentDescription = stringResource(R.string.cd_pinned),
                             tint = TextSecondary.copy(alpha = 0.78f),
                             modifier = Modifier.size(13.dp)
                         )
@@ -6528,7 +6586,7 @@ private fun OnyxBorderlessFolderRow(
                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                         ) {
                             Text(
-                                text = "NEW",
+                                text = stringResource(R.string.badge_new),
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 9.sp,
@@ -6560,7 +6618,7 @@ private fun OnyxBorderlessFolderRow(
                                 .padding(horizontal = 5.dp, vertical = 1.5.dp)
                         ) {
                             Text(
-                                text = "LAST",
+                                text = stringResource(R.string.badge_last),
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 8.sp,
@@ -6587,7 +6645,7 @@ private fun OnyxBorderlessFolderRow(
             // Right side: subtle right chevron aligned with 16dp end padding (faded out during folder multi-select)
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = if (isMultiSelectMode) null else "Open Folder",
+                contentDescription = if (isMultiSelectMode) null else stringResource(R.string.cd_open_folder),
                 tint = TextSecondary,
                 modifier = Modifier
                     .size(20.dp)
@@ -6656,15 +6714,16 @@ private fun OnyxCinemaFolderGridCard(
         }
     }
 
+    val localizedVideoCount = pluralStringResource(R.plurals.video_count, folder.videoCount, folder.videoCount)
     val metaParts = remember(
-        folder.videoCountLabel,
+        localizedVideoCount,
         folder.formattedTotalSize,
         globalSettings.showFolderVideoCount,
         globalSettings.showFolderTotalSize
     ) {
         buildList {
             if (globalSettings.showFolderVideoCount) {
-                add(folder.videoCountLabel)
+                add(localizedVideoCount)
             }
             if (globalSettings.showFolderTotalSize) {
                 add(folder.formattedTotalSize)
@@ -6728,7 +6787,7 @@ private fun OnyxCinemaFolderGridCard(
             if (isMultiSelectMode) {
                 Icon(
                     imageVector = if (isSelected) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank,
-                    contentDescription = "Select Folder",
+                    contentDescription = stringResource(R.string.cd_select_folder),
                     tint = if (isM3E && isSelected) onyxTheme.m3Primary else TextPrimary,
                     modifier = Modifier
                         .align(Alignment.TopStart)
@@ -6781,7 +6840,7 @@ private fun OnyxCinemaFolderGridCard(
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
                     Text(
-                        text = "NEW",
+                        text = stringResource(R.string.badge_new),
                         fontFamily = JetBrainsMonoFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 9.sp,
@@ -6811,7 +6870,7 @@ private fun OnyxCinemaFolderGridCard(
                 Spacer(modifier = Modifier.width(4.dp))
                 Icon(
                     imageVector = OnyxPinTopIcon,
-                    contentDescription = "Pinned",
+                    contentDescription = stringResource(R.string.cd_pinned),
                     tint = (if (isM3E && isSelected) onyxTheme.m3OnSecondaryContainer else TextSecondary).copy(alpha = 0.78f),
                     modifier = Modifier.size(13.dp)
                 )
@@ -6903,7 +6962,7 @@ private fun OnyxAllVideosTabContent(
             pinnedVideoUris = pinnedVideoUris,
             isInitialScanComplete = isInitialScanComplete,
             isScanning = isScanning,
-            sectionHeaderTitle = "ALL LOCAL VIDEOS",
+            sectionHeaderTitle = stringResource(R.string.section_all_local_videos),
             isScrollSyncEnabled = isScrollSyncEnabled,
             onPlayVideo = onPlayVideo,
             onToggleSelectVideo = onToggleSelectVideo,
@@ -6988,7 +7047,7 @@ private fun OnyxFavoritesTabContent(
                 }
                 Spacer(modifier = Modifier.height(14.dp))
                 Text(
-                    text = "No Favorite Videos Yet",
+                    text = stringResource(R.string.empty_favorites_title),
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 18.sp,
@@ -6997,7 +7056,7 @@ private fun OnyxFavoritesTabContent(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Tap the heart action on any video menu or multi-select bar to pin your favorites here.",
+                    text = stringResource(R.string.empty_favorites_body),
                     fontSize = 13.sp,
                     color = TextSecondary,
                     textAlign = TextAlign.Center
@@ -7016,7 +7075,7 @@ private fun OnyxFavoritesTabContent(
         favoriteVideoUris = favoriteVideoUris,
         pinnedVideoUris = pinnedVideoUris,
         enablePinSections = false,
-        sectionHeaderTitle = "FAVORITE VIDEOS",
+        sectionHeaderTitle = stringResource(R.string.section_favorite_videos),
         isScrollSyncEnabled = isScrollSyncEnabled,
         onPlayVideo = onPlayVideo,
         onToggleSelectVideo = onToggleSelectVideo,
@@ -7048,7 +7107,7 @@ private fun OnyxVideosCollectionContent(
     isInitialScanComplete: Boolean = true,
     isScanning: Boolean = false,
     showEmptyState: Boolean = true,
-    sectionHeaderTitle: String = "ALL LOCAL VIDEOS",
+    sectionHeaderTitle: String = stringResource(R.string.section_all_local_videos),
     isScrollSyncEnabled: Boolean = true,
     onPlayVideo: (VideoItem) -> Unit,
     onToggleSelectVideo: (String) -> Unit,
@@ -7307,7 +7366,7 @@ private fun OnyxVideosCollectionContent(
                     contentType = "section_header"
                 ) {
                     OnyxSectionOverlineHeader(
-                        title = "PINNED",
+                        title = stringResource(R.string.section_pinned),
                         horizontalPadding = 0.dp,
                         topPadding = 2.dp,
                         bottomPadding = 0.dp
@@ -7607,7 +7666,7 @@ private fun OnyxVideosCollectionContent(
             val videoListContentType = if (compact) "video_compact_row" else "video_clean_row"
             if (keyedPinnedListVideos.isNotEmpty()) {
                 item(key = "videos_pinned_header", contentType = "section_header") {
-                    OnyxSectionOverlineHeader(title = "PINNED")
+                    OnyxSectionOverlineHeader(title = stringResource(R.string.section_pinned))
                 }
                 itemsIndexed(keyedPinnedListVideos, key = { _, item -> item.second }, contentType = { _, _ -> videoListContentType }) { index, (video, _) ->
                     renderVideoListRow(video, true, resolveLibraryListSegment(index, keyedPinnedListVideos.size))
@@ -7932,7 +7991,7 @@ internal fun OnyxBorderlessVideoRow(
         OnyxAnimatedInlineCheckbox(
             visible = isMultiSelectMode,
             isSelected = isSelected,
-            contentDescription = "Select Video",
+            contentDescription = stringResource(R.string.cd_select_video),
             checkedTint = if (isM3E) onyxTheme.m3Primary else accentColor,
             uncheckedTint = if (isM3E) onyxTheme.m3OnSurfaceVariant else TextSecondary
         )
@@ -8079,7 +8138,7 @@ internal fun OnyxBorderlessVideoRow(
                             .padding(horizontal = 5.dp, vertical = 1.dp)
                     ) {
                         Text(
-                            text = "PIN",
+                            text = stringResource(R.string.badge_pin),
                             fontFamily = JetBrainsMonoFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 9.sp,
@@ -8108,7 +8167,7 @@ internal fun OnyxBorderlessVideoRow(
                             .testTag("video_last_badge_${video.id}")
                     ) {
                         Text(
-                            text = "LAST",
+                            text = stringResource(R.string.badge_last),
                             fontFamily = JetBrainsMonoFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 9.sp,
@@ -8132,7 +8191,7 @@ internal fun OnyxBorderlessVideoRow(
                             .padding(horizontal = 5.dp, vertical = 1.dp)
                     ) {
                         Text(
-                            text = "NEW",
+                            text = stringResource(R.string.badge_new),
                             fontFamily = JetBrainsMonoFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 9.sp,
@@ -8162,7 +8221,7 @@ internal fun OnyxBorderlessVideoRow(
             ) {
                 Icon(
                     imageVector = Icons.Default.MoreVert,
-                    contentDescription = if (isMultiSelectMode) null else "Video Actions",
+                    contentDescription = if (isMultiSelectMode) null else stringResource(R.string.cd_video_actions),
                     tint = TextSecondary,
                     modifier = Modifier.size(18.dp)
                 )
@@ -8373,7 +8432,7 @@ private fun OnyxCinemaGridCard(
             OnyxAnimatedBadgeCheckbox(
                 visible = isMultiSelectMode,
                 isSelected = isSelected,
-                contentDescription = "Select",
+                contentDescription = stringResource(R.string.action_select),
                 accentColor = if (isM3E) onyxTheme.m3Primary else accentColor,
                 compact = true,
                 modifier = Modifier
@@ -8465,7 +8524,7 @@ private fun OnyxCinemaGridCard(
                                 .padding(horizontal = 4.dp, vertical = 1.dp)
                         ) {
                             Text(
-                                text = "PIN",
+                                text = stringResource(R.string.badge_pin),
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 9.sp,
@@ -8492,7 +8551,7 @@ private fun OnyxCinemaGridCard(
                                 .testTag("video_last_badge_${video.id}")
                         ) {
                             Text(
-                                text = "LAST",
+                                text = stringResource(R.string.badge_last),
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 9.sp,
@@ -8514,7 +8573,7 @@ private fun OnyxCinemaGridCard(
                                 .padding(horizontal = 4.dp, vertical = 1.dp)
                         ) {
                             Text(
-                                text = "NEW",
+                                text = stringResource(R.string.badge_new),
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 9.sp,
@@ -8541,7 +8600,7 @@ private fun OnyxCinemaGridCard(
                 ) {
                     Icon(
                         imageVector = Icons.Default.MoreVert,
-                        contentDescription = if (isMultiSelectMode) null else "More",
+                        contentDescription = if (isMultiSelectMode) null else stringResource(R.string.action_more),
                         tint = TextSecondary,
                         modifier = Modifier.size(16.dp)
                     )
@@ -8599,7 +8658,7 @@ private fun VideoRowActionsDropdown(
         border = BorderStroke(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor)
     ) {
         DropdownMenuItem(
-            text = { Text("Play", color = TextPrimary, fontSize = 13.sp) },
+            text = { Text(stringResource(R.string.action_play), color = TextPrimary, fontSize = 13.sp) },
             leadingIcon = {
                 Icon(Icons.Default.PlayArrow, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(17.dp))
             },
@@ -8612,7 +8671,7 @@ private fun VideoRowActionsDropdown(
             DropdownMenuItem(
                 text = {
                     Text(
-                        text = if (isPinned) "Unpin" else "Pin to Top",
+                        text = stringResource(if (isPinned) R.string.action_unpin else R.string.menu_pin_to_top),
                         color = TextPrimary,
                         fontSize = 13.sp
                     )
@@ -8634,7 +8693,7 @@ private fun VideoRowActionsDropdown(
         DropdownMenuItem(
             text = {
                 Text(
-                    text = if (isFavorite) "Remove from Favorites" else "Add to Favorites",
+                    text = stringResource(if (isFavorite) R.string.menu_remove_from_favorites else R.string.menu_add_to_favorites),
                     color = TextPrimary,
                     fontSize = 13.sp
                 )
@@ -8653,7 +8712,7 @@ private fun VideoRowActionsDropdown(
             }
         )
         DropdownMenuItem(
-            text = { Text("Add to Playlist", color = TextPrimary, fontSize = 13.sp) },
+            text = { Text(stringResource(R.string.menu_add_to_playlist), color = TextPrimary, fontSize = 13.sp) },
             leadingIcon = {
                 Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(17.dp))
             },
@@ -8676,7 +8735,7 @@ private fun VideoRowActionsDropdown(
         }
         if (onShare != null) {
             DropdownMenuItem(
-                text = { Text("Share", color = TextPrimary, fontSize = 13.sp) },
+                text = { Text(stringResource(R.string.action_share), color = TextPrimary, fontSize = 13.sp) },
                 leadingIcon = {
                     Icon(Icons.Default.Share, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(17.dp))
                 },
@@ -8687,7 +8746,7 @@ private fun VideoRowActionsDropdown(
             )
         }
         DropdownMenuItem(
-            text = { Text("Rename", color = TextPrimary, fontSize = 13.sp) },
+            text = { Text(stringResource(R.string.action_rename), color = TextPrimary, fontSize = 13.sp) },
             leadingIcon = {
                 Icon(Icons.Default.Edit, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(17.dp))
             },
@@ -8697,7 +8756,7 @@ private fun VideoRowActionsDropdown(
             }
         )
         DropdownMenuItem(
-            text = { Text("Lock in Vault", color = TextPrimary, fontSize = 13.sp) },
+            text = { Text(stringResource(R.string.menu_lock_in_vault), color = TextPrimary, fontSize = 13.sp) },
             leadingIcon = {
                 Icon(Icons.Default.Lock, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(17.dp))
             },
@@ -8709,7 +8768,7 @@ private fun VideoRowActionsDropdown(
         DropdownMenuItem(
             text = {
                 Text(
-                    text = if (isWatched) "Mark Unwatched" else "Mark Watched",
+                    text = stringResource(if (isWatched) R.string.menu_mark_unwatched else R.string.menu_mark_watched),
                     color = TextPrimary,
                     fontSize = 13.sp
                 )
@@ -8723,7 +8782,7 @@ private fun VideoRowActionsDropdown(
             }
         )
         DropdownMenuItem(
-            text = { Text("Delete", color = NocturneCoral, fontSize = 13.sp) },
+            text = { Text(stringResource(R.string.action_delete), color = NocturneCoral, fontSize = 13.sp) },
             leadingIcon = {
                 Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = NocturneCoral, modifier = Modifier.size(17.dp))
             },
@@ -8733,7 +8792,7 @@ private fun VideoRowActionsDropdown(
             }
         )
         DropdownMenuItem(
-            text = { Text("File Details", color = TextPrimary, fontSize = 13.sp) },
+            text = { Text(stringResource(R.string.menu_file_details), color = TextPrimary, fontSize = 13.sp) },
             leadingIcon = {
                 Icon(Icons.Default.Info, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(17.dp))
             },
@@ -8783,7 +8842,7 @@ private fun OnyxHistoryTabContent(
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
-                    text = "No Watch History",
+                    text = stringResource(R.string.empty_history_title),
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 18.sp,
@@ -8791,7 +8850,7 @@ private fun OnyxHistoryTabContent(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Videos you play will appear here with their exact resume timestamp.",
+                    text = stringResource(R.string.empty_history_body),
                     fontSize = 13.sp,
                     color = TextSecondary,
                     textAlign = TextAlign.Center
@@ -8876,7 +8935,7 @@ private fun OnyxHistoryTabContent(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Clear All History",
+                        text = stringResource(R.string.action_clear_all_history),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 12.sp,
@@ -8896,7 +8955,7 @@ private fun OnyxHistoryTabContent(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Clear All History",
+                        text = stringResource(R.string.action_clear_all_history),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 12.sp,
@@ -8985,6 +9044,11 @@ private fun OnyxHistoryTabContent(
         val itemPlacementSpec = remember(itemReducedMotion) {
             OnyxMotion.itemPlacementSpec(itemReducedMotion)
         }
+        val historyTodayLabel = stringResource(R.string.history_section_today)
+        val historyYesterdayLabel = stringResource(R.string.history_section_yesterday)
+        val historyEarlierLabel = stringResource(R.string.history_section_earlier)
+        val restartActionLabel = stringResource(R.string.action_restart)
+        val removeActionLabel = stringResource(R.string.action_remove)
         OnyxAutoHideScrollStateSync(
             listState = historyListState,
             enabled = isScrollSyncEnabled
@@ -8997,21 +9061,21 @@ private fun OnyxHistoryTabContent(
                 .testTag("history_list")
         ) {
             if (keyedTodayVideos.isNotEmpty()) {
-                item(key = "history_hdr_today", contentType = "history_section_header") { HistorySectionHeader("Today") }
+                item(key = "history_hdr_today", contentType = "history_section_header") { HistorySectionHeader(historyTodayLabel) }
                 itemsIndexed(keyedTodayVideos, key = { _, item -> item.second }, contentType = { _, _ -> "history_video_row" }) { index, (video, _) ->
                     val uriStr = video.uriString
                     val itemKey = video.stableItemKey
-                    val restartAction = remember(video, visibleHistoryVideos, onPlayVideoFromStart) {
+                    val restartAction = remember(video, visibleHistoryVideos, onPlayVideoFromStart, restartActionLabel) {
                         OnyxSwipeAction(
-                            label = "Restart",
+                            label = restartActionLabel,
                             icon = Icons.Default.RestartAlt,
                             tone = OnyxSwipeActionTone.UTILITY,
                             onTrigger = { onPlayVideoFromStart(video, visibleHistoryVideos) }
                         )
                     }
-                    val removeAction = remember(video, itemKey, onSwipeRemoveFromHistory) {
+                    val removeAction = remember(video, itemKey, onSwipeRemoveFromHistory, removeActionLabel) {
                         OnyxSwipeAction(
-                            label = "Remove",
+                            label = removeActionLabel,
                             icon = Icons.Default.DeleteOutline,
                             tone = OnyxSwipeActionTone.DESTRUCTIVE,
                             dismissOnTrigger = true,
@@ -9056,21 +9120,21 @@ private fun OnyxHistoryTabContent(
                 }
             }
             if (keyedYesterdayVideos.isNotEmpty()) {
-                item(key = "history_hdr_yesterday", contentType = "history_section_header") { HistorySectionHeader("Yesterday") }
+                item(key = "history_hdr_yesterday", contentType = "history_section_header") { HistorySectionHeader(historyYesterdayLabel) }
                 itemsIndexed(keyedYesterdayVideos, key = { _, item -> item.second }, contentType = { _, _ -> "history_video_row" }) { index, (video, _) ->
                     val uriStr = video.uriString
                     val itemKey = video.stableItemKey
-                    val restartAction = remember(video, visibleHistoryVideos, onPlayVideoFromStart) {
+                    val restartAction = remember(video, visibleHistoryVideos, onPlayVideoFromStart, restartActionLabel) {
                         OnyxSwipeAction(
-                            label = "Restart",
+                            label = restartActionLabel,
                             icon = Icons.Default.RestartAlt,
                             tone = OnyxSwipeActionTone.UTILITY,
                             onTrigger = { onPlayVideoFromStart(video, visibleHistoryVideos) }
                         )
                     }
-                    val removeAction = remember(video, itemKey, onSwipeRemoveFromHistory) {
+                    val removeAction = remember(video, itemKey, onSwipeRemoveFromHistory, removeActionLabel) {
                         OnyxSwipeAction(
-                            label = "Remove",
+                            label = removeActionLabel,
                             icon = Icons.Default.DeleteOutline,
                             tone = OnyxSwipeActionTone.DESTRUCTIVE,
                             dismissOnTrigger = true,
@@ -9115,21 +9179,21 @@ private fun OnyxHistoryTabContent(
                 }
             }
             if (keyedEarlierVideos.isNotEmpty()) {
-                item(key = "history_hdr_earlier", contentType = "history_section_header") { HistorySectionHeader("Earlier") }
+                item(key = "history_hdr_earlier", contentType = "history_section_header") { HistorySectionHeader(historyEarlierLabel) }
                 itemsIndexed(keyedEarlierVideos, key = { _, item -> item.second }, contentType = { _, _ -> "history_video_row" }) { index, (video, _) ->
                     val uriStr = video.uriString
                     val itemKey = video.stableItemKey
-                    val restartAction = remember(video, visibleHistoryVideos, onPlayVideoFromStart) {
+                    val restartAction = remember(video, visibleHistoryVideos, onPlayVideoFromStart, restartActionLabel) {
                         OnyxSwipeAction(
-                            label = "Restart",
+                            label = restartActionLabel,
                             icon = Icons.Default.RestartAlt,
                             tone = OnyxSwipeActionTone.UTILITY,
                             onTrigger = { onPlayVideoFromStart(video, visibleHistoryVideos) }
                         )
                     }
-                    val removeAction = remember(video, itemKey, onSwipeRemoveFromHistory) {
+                    val removeAction = remember(video, itemKey, onSwipeRemoveFromHistory, removeActionLabel) {
                         OnyxSwipeAction(
-                            label = "Remove",
+                            label = removeActionLabel,
                             icon = Icons.Default.DeleteOutline,
                             tone = OnyxSwipeActionTone.DESTRUCTIVE,
                             dismissOnTrigger = true,
@@ -9376,7 +9440,7 @@ private fun OnyxHistoryVideoRow(
             ) {
                 Icon(
                     imageVector = Icons.Default.MoreVert,
-                    contentDescription = "History Options",
+                    contentDescription = stringResource(R.string.cd_history_options),
                     tint = TextSecondary,
                     modifier = Modifier.size(18.dp)
                 )
@@ -9393,7 +9457,7 @@ private fun OnyxHistoryVideoRow(
                 DropdownMenuItem(
                     text = {
                         Text(
-                            text = if (isFavorite) "Remove from Favorites" else "Add to Favorites",
+                            text = stringResource(if (isFavorite) R.string.menu_remove_from_favorites else R.string.menu_add_to_favorites),
                             color = TextPrimary,
                             fontSize = 13.sp
                         )
@@ -9412,7 +9476,7 @@ private fun OnyxHistoryVideoRow(
                     }
                 )
                 DropdownMenuItem(
-                    text = { Text("Share", color = TextPrimary, fontSize = 13.sp) },
+                    text = { Text(stringResource(R.string.action_share), color = TextPrimary, fontSize = 13.sp) },
                     leadingIcon = {
                         Icon(Icons.Default.Share, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(17.dp))
                     },
@@ -9422,7 +9486,7 @@ private fun OnyxHistoryVideoRow(
                     }
                 )
                 DropdownMenuItem(
-                    text = { Text("Remove from History", color = TextPrimary, fontSize = 13.sp) },
+                    text = { Text(stringResource(R.string.menu_remove_from_history), color = TextPrimary, fontSize = 13.sp) },
                     leadingIcon = {
                         Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(17.dp))
                     },
@@ -9432,7 +9496,7 @@ private fun OnyxHistoryVideoRow(
                     }
                 )
                 DropdownMenuItem(
-                    text = { Text("Lock in Vault", color = TextPrimary, fontSize = 13.sp) },
+                    text = { Text(stringResource(R.string.menu_lock_in_vault), color = TextPrimary, fontSize = 13.sp) },
                     leadingIcon = {
                         Icon(Icons.Default.Lock, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(17.dp))
                     },
@@ -9442,7 +9506,7 @@ private fun OnyxHistoryVideoRow(
                     }
                 )
                 DropdownMenuItem(
-                    text = { Text("File Details", color = TextPrimary, fontSize = 13.sp) },
+                    text = { Text(stringResource(R.string.menu_file_details), color = TextPrimary, fontSize = 13.sp) },
                     leadingIcon = {
                         Icon(Icons.Default.Info, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(17.dp))
                     },
@@ -9517,7 +9581,7 @@ private fun OnyxSearchTabContent(
             onValueChange = onQueryChange,
             placeholder = {
                 Text(
-                    text = "Search local videos & folders...",
+                    text = stringResource(R.string.search_local_placeholder),
                     color = TextSecondary,
                     fontSize = 14.sp
                 )
@@ -9528,7 +9592,7 @@ private fun OnyxSearchTabContent(
             trailingIcon = {
                 if (query.isNotEmpty()) {
                     IconButton(onClick = { onQueryChange("") }) {
-                        Icon(Icons.Default.Close, contentDescription = "Clear", tint = TextSecondary)
+                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.action_clear), tint = TextSecondary)
                     }
                 }
             },
@@ -9717,7 +9781,7 @@ private fun OnyxSearchTabContent(
         ) {
             if (keyedSearchFolders.isNotEmpty()) {
                 item(key = "search_folders_header", contentType = "section_header") {
-                    OnyxSectionOverlineHeader(title = "MATCHING FOLDERS")
+                    OnyxSectionOverlineHeader(title = stringResource(R.string.section_matching_folders))
                 }
                 itemsIndexed(keyedSearchFolders, key = { _, item -> item.second }, contentType = { _, _ -> "search_folder_row" }) { index, (folder, _) ->
                     OnyxBorderlessFolderRow(
@@ -9740,7 +9804,7 @@ private fun OnyxSearchTabContent(
 
             if (keyedSearchVideos.isNotEmpty()) {
                 item(key = "search_videos_header", contentType = "section_header") {
-                    OnyxSectionOverlineHeader(title = "MATCHING LOCAL VIDEOS")
+                    OnyxSectionOverlineHeader(title = stringResource(R.string.section_matching_local_videos))
                 }
             }
 
@@ -9933,7 +9997,7 @@ private fun MultiSelectBatchActionBar(
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = "$selectedCount Selected",
+                        text = stringResource(R.string.selected_count_format, selectedCount),
                         fontFamily = JetBrainsMonoFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.sp,
@@ -9972,8 +10036,8 @@ private fun MultiSelectBatchActionBar(
                 OnyxSelectionSelectAllToggleButton(
                     allSelected = allSelected,
                     accentColor = accentColor,
-                    selectContentDescription = "Select all",
-                    deselectContentDescription = "Deselect all",
+                    selectContentDescription = stringResource(R.string.cd_select_all),
+                    deselectContentDescription = stringResource(R.string.cd_deselect_all),
                     animationLabel = "SelectAllDeselectAllMorph",
                     testTag = "batch_select_all_toggle_button",
                     onClick = onToggleSelectAll
@@ -9988,7 +10052,7 @@ private fun MultiSelectBatchActionBar(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
-                        contentDescription = "Clear Selection",
+                        contentDescription = stringResource(R.string.cd_clear_selection),
                         tint = TextSecondary,
                         modifier = Modifier.size(19.dp)
                     )
@@ -10004,7 +10068,7 @@ private fun MultiSelectBatchActionBar(
             modifier = Modifier.fillMaxWidth()
         ) {
             BatchActionButton(
-                label = "Play",
+                label = stringResource(R.string.action_play),
                 icon = Icons.Default.PlayArrow,
                 onClick = onPlaySelected,
                 modifier = Modifier
@@ -10012,7 +10076,7 @@ private fun MultiSelectBatchActionBar(
                     .testTag("batch_play_button")
             )
             BatchActionButton(
-                label = "Playlist",
+                label = stringResource(R.string.batch_playlist),
                 icon = Icons.AutoMirrored.Filled.PlaylistAdd,
                 onClick = onAddToPlaylist,
                 modifier = Modifier
@@ -10020,7 +10084,7 @@ private fun MultiSelectBatchActionBar(
                     .testTag("batch_playlist_button")
             )
             BatchActionButton(
-                label = "Fav",
+                label = stringResource(R.string.batch_fav),
                 icon = if (allSelectedAreFavorites) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                 tintColor = if (allSelectedAreFavorites) NocturneCoral else TextPrimary,
                 onClick = onToggleFavoriteSelected,
@@ -10029,7 +10093,7 @@ private fun MultiSelectBatchActionBar(
                     .testTag("batch_favorite_button")
             )
             BatchActionButton(
-                label = "Rename",
+                label = stringResource(R.string.action_rename),
                 icon = Icons.Default.Edit,
                 enabled = canRename,
                 onClick = onRenameSelected,
@@ -10038,7 +10102,7 @@ private fun MultiSelectBatchActionBar(
                     .testTag("batch_rename_button")
             )
             BatchActionButton(
-                label = "Vault",
+                label = stringResource(R.string.tab_vault),
                 icon = Icons.Default.Lock,
                 onClick = onMoveToVault,
                 modifier = Modifier
@@ -10046,7 +10110,7 @@ private fun MultiSelectBatchActionBar(
                     .testTag("batch_vault_button")
             )
             BatchActionButton(
-                label = "Delete",
+                label = stringResource(R.string.action_delete),
                 icon = Icons.Default.DeleteOutline,
                 tintColor = NocturneCoral,
                 onClick = onDeleteSelected,
@@ -10110,7 +10174,7 @@ private fun FolderMultiSelectBatchActionBar(
                     .padding(horizontal = 10.dp, vertical = 4.dp)
             ) {
                 Text(
-                    text = "$selectedCount Selected",
+                    text = stringResource(R.string.selected_count_format, selectedCount),
                     fontFamily = JetBrainsMonoFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 11.sp,
@@ -10138,8 +10202,8 @@ private fun FolderMultiSelectBatchActionBar(
                 OnyxSelectionSelectAllToggleButton(
                     allSelected = allSelected,
                     accentColor = accentColor,
-                    selectContentDescription = "Select all folders",
-                    deselectContentDescription = "Deselect all folders",
+                    selectContentDescription = stringResource(R.string.cd_select_all_folders),
+                    deselectContentDescription = stringResource(R.string.cd_deselect_all_folders),
                     animationLabel = "FolderSelectAllMorph",
                     testTag = "folder_batch_select_all_button",
                     onClick = onToggleSelectAll
@@ -10153,7 +10217,7 @@ private fun FolderMultiSelectBatchActionBar(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
-                        contentDescription = "Clear Folder Selection",
+                        contentDescription = stringResource(R.string.cd_clear_folder_selection),
                         tint = TextSecondary,
                         modifier = Modifier.size(19.dp)
                     )
@@ -10168,7 +10232,7 @@ private fun FolderMultiSelectBatchActionBar(
             modifier = Modifier.fillMaxWidth()
         ) {
             BatchActionButton(
-                label = "Play",
+                label = stringResource(R.string.action_play),
                 icon = Icons.Default.PlayArrow,
                 onClick = onPlaySelected,
                 modifier = Modifier
@@ -10176,7 +10240,7 @@ private fun FolderMultiSelectBatchActionBar(
                     .testTag("folder_batch_play_button")
             )
             BatchActionButton(
-                label = "Hide",
+                label = stringResource(R.string.action_hide),
                 icon = Icons.Default.VisibilityOff,
                 onClick = onHideSelected,
                 modifier = Modifier
@@ -10184,7 +10248,7 @@ private fun FolderMultiSelectBatchActionBar(
                     .testTag("folder_batch_hide_button")
             )
             BatchActionButton(
-                label = if (allSelectedWatched) "Unwatch" else "Watched",
+                label = stringResource(if (allSelectedWatched) R.string.batch_unwatch else R.string.batch_watched),
                 icon = Icons.Default.DoneAll,
                 onClick = onToggleWatchedSelected,
                 modifier = Modifier
@@ -10192,7 +10256,7 @@ private fun FolderMultiSelectBatchActionBar(
                     .testTag("folder_batch_watched_button")
             )
             BatchActionButton(
-                label = "Info",
+                label = stringResource(R.string.action_info),
                 icon = Icons.Default.Info,
                 enabled = canInspect,
                 onClick = onInspectSelected,
@@ -10201,7 +10265,7 @@ private fun FolderMultiSelectBatchActionBar(
                     .testTag("folder_batch_info_button")
             )
             BatchActionButton(
-                label = "Delete",
+                label = stringResource(R.string.action_delete),
                 icon = Icons.Default.DeleteOutline,
                 tintColor = if (isM3E) MaterialTheme.colorScheme.onErrorContainer else NocturneCoral,
                 containerColorOverride = if (isM3E) MaterialTheme.colorScheme.errorContainer else null,
@@ -10343,7 +10407,8 @@ private fun SelectionPinActionPill(
         allPinned -> MaterialTheme.colorScheme.surface
         else -> MaterialTheme.colorScheme.onSurface
     }
-    val label = if (allPinned) "Unpin" else "Pin"
+    val label = stringResource(if (allPinned) R.string.action_unpin else R.string.action_pin)
+    val pinCd = stringResource(if (allPinned) R.string.cd_unpin_selected else R.string.cd_pin_selected_to_top)
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -10358,7 +10423,7 @@ private fun SelectionPinActionPill(
             }
             .padding(horizontal = 10.dp, vertical = 5.dp)
             .semantics {
-                contentDescription = if (allPinned) "Unpin selected" else "Pin selected to top"
+                contentDescription = pinCd
             }
             .testTag(testTag)
     ) {
@@ -10390,6 +10455,7 @@ private fun SelectionShareActionPill(
     val onyxTheme = LocalOnyxThemeState.current
     val isM3E = onyxTheme.isMaterialExpressive
     val contentColor = if (isM3E) onyxTheme.m3OnSurface else MaterialTheme.colorScheme.onSurface
+    val shareCd = stringResource(R.string.cd_share_selected)
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -10404,7 +10470,7 @@ private fun SelectionShareActionPill(
             }
             .padding(horizontal = 9.dp, vertical = 5.dp)
             .semantics {
-                contentDescription = "Share selected"
+                contentDescription = shareCd
             }
             .testTag(testTag)
     ) {
@@ -10415,7 +10481,7 @@ private fun SelectionShareActionPill(
             modifier = Modifier.size(14.dp)
         )
         OnyxAutoSizeText(
-            text = "Share",
+            text = stringResource(R.string.action_share),
             fontFamily = SpaceGroteskFontFamily,
             fontWeight = FontWeight.SemiBold,
             maxFontSize = 11.sp,
@@ -10441,7 +10507,8 @@ private fun SelectionWatchedActionPill(
     } else {
         if (isM3E) onyxTheme.m3OnSurface else MaterialTheme.colorScheme.onSurface
     }
-    val label = if (allWatched) "Unwatch" else "Watched"
+    val label = stringResource(if (allWatched) R.string.batch_unwatch else R.string.batch_watched)
+    val watchedCd = stringResource(if (allWatched) R.string.cd_mark_selected_unwatched else R.string.cd_mark_selected_watched)
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -10456,7 +10523,7 @@ private fun SelectionWatchedActionPill(
             }
             .padding(horizontal = 8.dp, vertical = 5.dp)
             .semantics {
-                contentDescription = if (allWatched) "Mark selected as unwatched" else "Mark selected as watched"
+                contentDescription = watchedCd
             }
             .testTag(testTag)
     ) {
@@ -10735,7 +10802,7 @@ private fun OnyxFolderOptionsBottomSheet(
     val coroutineScope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var isDismissing by remember { mutableStateOf(false) }
-    val countLabel = if (folder.videoCount == 1) "1 video" else "${folder.videoCount} videos"
+    val countLabel = pluralStringResource(R.plurals.video_count, folder.videoCount, folder.videoCount)
 
     val dismissSmoothly: ((() -> Unit)?) -> Unit = { afterDismiss ->
         if (!isDismissing) {
@@ -10829,7 +10896,7 @@ private fun OnyxFolderOptionsBottomSheet(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = folder.folderSubtitle,
+                        text = if (folder.formattedTotalSize.isNotBlank()) "$countLabel • ${folder.formattedTotalSize}" else countLabel,
                         fontFamily = JetBrainsMonoFontFamily,
                         fontSize = 11.5.sp,
                         color = if (isM3E) onyxTheme.m3OnSurfaceVariant else TextSecondary,
@@ -10848,8 +10915,8 @@ private fun OnyxFolderOptionsBottomSheet(
             Column(verticalArrangement = Arrangement.spacedBy(sheetRowGap)) {
                 FolderOptionSheetRow(
                     icon = Icons.Default.PlayArrow,
-                    title = "Play Folder",
-                    subtitle = "Play folder queue from recent or first video",
+                    title = stringResource(R.string.folder_action_play_title),
+                    subtitle = stringResource(R.string.folder_action_play_subtitle),
                     iconTint = if (isM3E) onyxTheme.m3Primary else onyxTheme.accentColor,
                     segment = LibraryListSegment.FIRST,
                     testTag = "folder_action_play",
@@ -10857,8 +10924,8 @@ private fun OnyxFolderOptionsBottomSheet(
                 )
                 FolderOptionSheetRow(
                     icon = OnyxPinTopIcon,
-                    title = if (isPinned) "Unpin Folder" else "Pin Folder to Top",
-                    subtitle = if (isPinned) "Remove folder from top pinned section" else "Keep this folder pinned at the top of Home",
+                    title = stringResource(if (isPinned) R.string.folder_action_unpin_title else R.string.folder_action_pin_title),
+                    subtitle = stringResource(if (isPinned) R.string.folder_action_unpin_subtitle else R.string.folder_action_pin_subtitle),
                     iconTint = if (isM3E) onyxTheme.m3OnSurface else TextPrimary,
                     segment = LibraryListSegment.MIDDLE,
                     testTag = "folder_action_pin",
@@ -10866,8 +10933,8 @@ private fun OnyxFolderOptionsBottomSheet(
                 )
                 FolderOptionSheetRow(
                     icon = Icons.Default.VisibilityOff,
-                    title = "Hide Folder",
-                    subtitle = "Hide from library scan without deleting files",
+                    title = stringResource(R.string.folder_action_hide_title),
+                    subtitle = stringResource(R.string.folder_action_hide_subtitle),
                     iconTint = if (isM3E) onyxTheme.m3OnSurface else TextPrimary,
                     segment = LibraryListSegment.MIDDLE,
                     testTag = "folder_action_hide",
@@ -10875,8 +10942,8 @@ private fun OnyxFolderOptionsBottomSheet(
                 )
                 FolderOptionSheetRow(
                     icon = Icons.Default.DoneAll,
-                    title = if (allVideosWatched) "Mark All as Unwatched" else "Mark All as Watched",
-                    subtitle = if (allVideosWatched) "Reset watched status for all videos in folder" else "Mark every video in this folder as watched",
+                    title = stringResource(if (allVideosWatched) R.string.folder_action_unwatch_all_title else R.string.folder_action_watch_all_title),
+                    subtitle = stringResource(if (allVideosWatched) R.string.folder_action_unwatch_all_subtitle else R.string.folder_action_watch_all_subtitle),
                     iconTint = if (isM3E) onyxTheme.m3OnSurface else TextPrimary,
                     segment = LibraryListSegment.MIDDLE,
                     testTag = "folder_action_toggle_watched",
@@ -10884,8 +10951,8 @@ private fun OnyxFolderOptionsBottomSheet(
                 )
                 FolderOptionSheetRow(
                     icon = Icons.Default.Info,
-                    title = "Folder Properties",
-                    subtitle = "View directory path, size, count, and total duration",
+                    title = stringResource(R.string.folder_action_properties_title),
+                    subtitle = stringResource(R.string.folder_action_properties_subtitle),
                     iconTint = if (isM3E) onyxTheme.m3OnSurface else TextPrimary,
                     segment = LibraryListSegment.MIDDLE,
                     testTag = "folder_action_info",
@@ -10893,8 +10960,8 @@ private fun OnyxFolderOptionsBottomSheet(
                 )
                 FolderOptionSheetRow(
                     icon = Icons.Default.DeleteOutline,
-                    title = "Delete Folder Videos",
-                    subtitle = "Permanently delete all $countLabel in this folder",
+                    title = stringResource(R.string.folder_action_delete_title),
+                    subtitle = stringResource(R.string.folder_action_delete_subtitle, countLabel),
                     iconTint = if (isM3E) MaterialTheme.colorScheme.onErrorContainer else NocturneCoral,
                     titleColor = if (isM3E) MaterialTheme.colorScheme.onErrorContainer else NocturneCoral,
                     containerColorOverride = if (isM3E) MaterialTheme.colorScheme.errorContainer else null,
@@ -10977,7 +11044,7 @@ private fun OnyxFolderPropertiesDialog(
     val totalDurationMs = remember(folder.videos) {
         folder.videos.sumOf { it.durationMs.coerceAtLeast(0L) }
     }
-    val countLabel = if (folder.videoCount == 1) "1 video" else "${folder.videoCount} videos"
+    val countLabel = pluralStringResource(R.plurals.video_count, folder.videoCount, folder.videoCount)
 
     Dialog(onDismissRequest = onDismiss) {
         Column(
@@ -11014,7 +11081,7 @@ private fun OnyxFolderPropertiesDialog(
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = "Folder Properties",
+                        text = stringResource(R.string.folder_action_properties_title),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 18.sp,
@@ -11024,18 +11091,18 @@ private fun OnyxFolderPropertiesDialog(
                 IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
                     Icon(
                         imageVector = Icons.Default.Close,
-                        contentDescription = "Close",
+                        contentDescription = stringResource(R.string.action_close),
                         tint = TextSecondary
                     )
                 }
             }
 
             Spacer(modifier = Modifier.height(14.dp))
-            FolderDetailLine("Folder", folder.name)
-            FolderDetailLine("Videos", folder.videoCountLabel)
-            FolderDetailLine("Total Size", folder.formattedTotalSize)
-            FolderDetailLine("Duration", folder.formattedTotalDuration)
-            FolderDetailLine("Location", folder.path)
+            FolderDetailLine(stringResource(R.string.detail_label_folder), folder.name)
+            FolderDetailLine(stringResource(R.string.detail_label_videos), countLabel)
+            FolderDetailLine(stringResource(R.string.detail_label_total_size), folder.formattedTotalSize)
+            FolderDetailLine(stringResource(R.string.detail_label_duration), folder.formattedTotalDuration)
+            FolderDetailLine(stringResource(R.string.detail_label_location), folder.path)
         }
     }
 }

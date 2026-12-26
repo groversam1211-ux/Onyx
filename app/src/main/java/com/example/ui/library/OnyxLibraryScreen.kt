@@ -84,13 +84,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.annotation.StringRes
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.example.R
+import com.example.locale.OnyxLocaleManager
 import com.example.model.NocturneGlobalSettings
 import com.example.model.VideoItem
 import com.example.model.VideoPlaylist
@@ -118,9 +124,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Immutable
-private enum class OnyxLibraryTab(val label: String) {
-    FAVORITES("Favorites"),
-    PLAYLISTS("Playlists")
+private enum class OnyxLibraryTab(@StringRes val labelRes: Int) {
+    FAVORITES(R.string.tab_favorites),
+    PLAYLISTS(R.string.tab_playlists)
 }
 
 @Immutable
@@ -167,6 +173,7 @@ fun OnyxLibraryScreen(
     onPlayPlaylistQueue: ((String, List<VideoItem>, Boolean) -> Unit)? = null,
     playlistResumeFabOverlay: (@Composable androidx.compose.foundation.layout.BoxScope.(String, List<VideoItem>) -> Unit)? = null
 ) {
+    val context = LocalContext.current
     val onyxTheme = LocalOnyxThemeState.current
     val dockBottomClearance = LocalOnyxDockBottomClearance.current
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { OnyxLibraryTab.entries.size })
@@ -283,7 +290,10 @@ fun OnyxLibraryScreen(
                                 onRemoveFavorite = { video, index ->
                                     val uriStr = video.uri.toString()
                                     onSetFavorite(uriStr, false, null)
-                                    onShowUndoSnackbar("Removed from Favorites") {
+                                    onShowUndoSnackbar(
+                                        OnyxLocaleManager.getLocalizedContext(context)
+                                            .getString(R.string.toast_removed_favorites)
+                                    ) {
                                         onSetFavorite(uriStr, true, index)
                                     }
                                 },
@@ -306,14 +316,20 @@ fun OnyxLibraryScreen(
                                     if (resolved.videos.isNotEmpty()) {
                                         onPlayQueue(resolved.videos, false)
                                     } else {
-                                        onShowInfoSnackbar("Playlist is empty")
+                                        onShowInfoSnackbar(
+                                            OnyxLocaleManager.getLocalizedContext(context)
+                                                .getString(R.string.playlist_is_empty_message)
+                                        )
                                     }
                                 },
                                 onShuffle = { resolved ->
                                     if (resolved.videos.isNotEmpty()) {
                                         onPlayQueue(resolved.videos, true)
                                     } else {
-                                        onShowInfoSnackbar("Playlist is empty")
+                                        onShowInfoSnackbar(
+                                            OnyxLocaleManager.getLocalizedContext(context)
+                                                .getString(R.string.playlist_is_empty_message)
+                                        )
                                     }
                                 },
                                 onRenamePlaylist = { playlistToRename = it },
@@ -358,20 +374,30 @@ fun OnyxLibraryScreen(
                 onToggleFavorite = { uriStr ->
                     val wasFav = uriStr in favoriteVideoUris
                     onSetFavorite(uriStr, !wasFav, null)
-                    onShowInfoSnackbar(if (!wasFav) "Added to Favorites" else "Removed from Favorites")
+                    onShowInfoSnackbar(
+                        OnyxLocaleManager.getLocalizedContext(context).getString(
+                            if (!wasFav) R.string.toast_added_favorites else R.string.toast_removed_favorites
+                        )
+                    )
                 },
                 onAddToOtherPlaylist = onAddToPlaylist,
                 onAddVideosToThisPlaylist = { uris ->
                     if (uris.isNotEmpty()) {
                         onAddVideosToPlaylist(resolved.playlist.id, uris)
-                        val countLabel = if (uris.size == 1) "1 video" else "${uris.size} videos"
-                        onShowInfoSnackbar("Added $countLabel to \"${resolved.playlist.name}\"")
+                        val localizedCtx = OnyxLocaleManager.getLocalizedContext(context)
+                        val countLabel = localizedCtx.resources.getQuantityString(R.plurals.video_count, uris.size, uris.size)
+                        onShowInfoSnackbar(
+                            localizedCtx.getString(R.string.playlist_snackbar_added_count_to, countLabel, resolved.playlist.name)
+                        )
                     }
                 },
                 onRemoveVideoFromThisPlaylist = { video, index ->
                     val uriStr = video.uri.toString()
                     onRemoveVideoFromPlaylist(resolved.playlist.id, uriStr)
-                    onShowUndoSnackbar("Removed from \"${resolved.playlist.name}\"") {
+                    onShowUndoSnackbar(
+                        OnyxLocaleManager.getLocalizedContext(context)
+                            .getString(R.string.playlist_snackbar_removed_from, resolved.playlist.name)
+                    ) {
                         onRestoreVideoToPlaylist(resolved.playlist.id, uriStr, index)
                     }
                 },
@@ -388,13 +414,16 @@ fun OnyxLibraryScreen(
 
     if (showCreatePlaylistDialog) {
         OnyxPlaylistNameDialog(
-            title = "New Playlist",
+            title = stringResource(R.string.action_new_playlist),
             initialName = "",
-            confirmLabel = "Create",
+            confirmLabel = stringResource(R.string.action_create),
             onConfirm = { name ->
                 onCreatePlaylist(name)
                 showCreatePlaylistDialog = false
-                onShowInfoSnackbar("Created \"$name\"")
+                onShowInfoSnackbar(
+                    OnyxLocaleManager.getLocalizedContext(context)
+                        .getString(R.string.playlist_snackbar_created, name)
+                )
             },
             onDismiss = { showCreatePlaylistDialog = false }
         )
@@ -403,13 +432,16 @@ fun OnyxLibraryScreen(
     val renaming = playlistToRename
     if (renaming != null) {
         OnyxPlaylistNameDialog(
-            title = "Rename Playlist",
+            title = stringResource(R.string.playlist_rename_title),
             initialName = renaming.name,
-            confirmLabel = "Save",
+            confirmLabel = stringResource(R.string.action_save),
             onConfirm = { newName ->
                 onRenamePlaylist(renaming.id, newName)
                 playlistToRename = null
-                onShowInfoSnackbar("Renamed to \"$newName\"")
+                onShowInfoSnackbar(
+                    OnyxLocaleManager.getLocalizedContext(context)
+                        .getString(R.string.playlist_snackbar_renamed, newName)
+                )
             },
             onDismiss = { playlistToRename = null }
         )
@@ -427,7 +459,10 @@ fun OnyxLibraryScreen(
                     selectedPlaylistId = null
                 }
                 onDeletePlaylist(idToDelete)
-                onShowInfoSnackbar("Deleted \"$deletedName\"")
+                onShowInfoSnackbar(
+                    OnyxLocaleManager.getLocalizedContext(context)
+                        .getString(R.string.playlist_snackbar_deleted, deletedName)
+                )
             },
             onDismiss = { playlistToDelete = null }
         )
@@ -475,14 +510,14 @@ private fun OnyxLibraryHubTopBar(
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
+                    contentDescription = stringResource(R.string.action_back),
                     tint = TextPrimary,
                     modifier = Modifier.size(18.dp)
                 )
             }
             Spacer(modifier = Modifier.width(12.dp))
             Text(
-                text = "Library",
+                text = stringResource(R.string.screen_title_library),
                 fontFamily = SpaceGroteskFontFamily,
                 fontWeight = FontWeight.Bold,
                 fontSize = 28.sp,
@@ -550,7 +585,7 @@ private fun OnyxLibraryCreatePlaylistButton(
     ) {
         Icon(
             imageVector = Icons.Default.Add,
-            contentDescription = "New Playlist",
+            contentDescription = stringResource(R.string.action_new_playlist),
             tint = iconTint,
             modifier = Modifier.size(20.dp)
         )
@@ -696,7 +731,7 @@ private fun OnyxLibrarySegmentedSwitcher(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = tab.label,
+                            text = stringResource(tab.labelRes),
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             fontSize = 13.5.sp,
@@ -799,8 +834,8 @@ private fun OnyxLibraryFavoritesTab(
     if (favoriteVideos.isEmpty()) {
         OnyxLibraryEmptyState(
             icon = Icons.Rounded.FavoriteBorder,
-            title = "No Favorites Yet",
-            subtitle = "Tap the 3-dot menu on any video and choose Add to Favorites to pin it here for quick playback.",
+            title = stringResource(R.string.empty_library_favorites_title),
+            subtitle = stringResource(R.string.empty_library_favorites_body),
             modifier = Modifier
                 .fillMaxSize()
                 .padding(bottom = bottomClearance)
@@ -855,7 +890,7 @@ private fun OnyxLibraryFavoritesTab(
                     .padding(horizontal = 16.dp, vertical = 8.dp)
             ) {
                 OnyxLibraryActionPill(
-                    label = "Play All",
+                    label = stringResource(R.string.action_play_all),
                     icon = Icons.Default.PlayArrow,
                     primary = true,
                     onClick = onPlayAll,
@@ -864,7 +899,7 @@ private fun OnyxLibraryFavoritesTab(
                         .testTag("library_favorites_play_all")
                 )
                 OnyxLibraryActionPill(
-                    label = "Shuffle",
+                    label = stringResource(R.string.action_shuffle),
                     icon = Icons.Default.Shuffle,
                     primary = false,
                     onClick = onShuffle,
@@ -882,9 +917,10 @@ private fun OnyxLibraryFavoritesTab(
         ) { index, (video, _) ->
             val uriStr = remember(video.uri) { video.uri.toString() }
             val favKey = remember(video.uri, video.path) { "${video.uri}|${video.path}" }
-            val removeFavSwipe = remember(video, index, favKey) {
+            val unfavoriteLabel = stringResource(R.string.action_unfavorite)
+            val removeFavSwipe = remember(video, index, favKey, unfavoriteLabel) {
                 OnyxSwipeAction(
-                    label = "Unfavorite",
+                    label = unfavoriteLabel,
                     icon = Icons.Rounded.FavoriteBorder,
                     tone = OnyxSwipeActionTone.DESTRUCTIVE,
                     dismissOnTrigger = true,
@@ -967,9 +1003,9 @@ private fun OnyxLibraryPlaylistsTab(
     if (playlists.isEmpty()) {
         OnyxLibraryEmptyState(
             icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
-            title = "No Playlists Yet",
-            subtitle = "Organize movies, series, or clips into custom playlists. Removing videos from playlists never deletes your files.",
-            actionLabel = "New Playlist",
+            title = stringResource(R.string.empty_playlists_title),
+            subtitle = stringResource(R.string.empty_playlists_body),
+            actionLabel = stringResource(R.string.action_new_playlist),
             onActionClick = onCreatePlaylistClick,
             modifier = Modifier
                 .fillMaxSize()
@@ -1040,8 +1076,8 @@ private fun OnyxPlaylistCard(
         RoundedCornerShape(if (isM3E) 14.dp else onyxTheme.thumbnailCornerRadius)
     }
     val coverVideo = resolved.videos.firstOrNull()
-    val subtitleText = remember(resolved.videos.size, resolved.totalDurationMs) {
-        val videoCountLabel = if (resolved.videos.size == 1) "1 video" else "${resolved.videos.size} videos"
+    val videoCountLabel = pluralStringResource(R.plurals.video_count, resolved.videos.size, resolved.videos.size)
+    val subtitleText = remember(videoCountLabel, resolved.totalDurationMs) {
         if (resolved.totalDurationMs > 0L) {
             "$videoCountLabel • ${formatDuration(resolved.totalDurationMs)}"
         } else {
@@ -1158,7 +1194,7 @@ private fun OnyxPlaylistCard(
             ) {
                 Icon(
                     imageVector = Icons.Default.MoreVert,
-                    contentDescription = "Playlist Options",
+                    contentDescription = stringResource(R.string.cd_playlist_options),
                     tint = TextSecondary,
                     modifier = Modifier.size(19.dp)
                 )
@@ -1174,7 +1210,7 @@ private fun OnyxPlaylistCard(
                 border = BorderStroke(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor)
             ) {
                 DropdownMenuItem(
-                    text = { Text("Play All", color = TextPrimary, fontSize = 13.sp) },
+                    text = { Text(stringResource(R.string.action_play_all), color = TextPrimary, fontSize = 13.sp) },
                     leadingIcon = {
                         Icon(Icons.Default.PlayArrow, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(17.dp))
                     },
@@ -1184,7 +1220,7 @@ private fun OnyxPlaylistCard(
                     }
                 )
                 DropdownMenuItem(
-                    text = { Text("Shuffle", color = TextPrimary, fontSize = 13.sp) },
+                    text = { Text(stringResource(R.string.action_shuffle), color = TextPrimary, fontSize = 13.sp) },
                     leadingIcon = {
                         Icon(Icons.Default.Shuffle, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(17.dp))
                     },
@@ -1194,7 +1230,7 @@ private fun OnyxPlaylistCard(
                     }
                 )
                 DropdownMenuItem(
-                    text = { Text("Rename", color = TextPrimary, fontSize = 13.sp) },
+                    text = { Text(stringResource(R.string.action_rename), color = TextPrimary, fontSize = 13.sp) },
                     leadingIcon = {
                         Icon(Icons.Default.Edit, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(17.dp))
                     },
@@ -1204,7 +1240,7 @@ private fun OnyxPlaylistCard(
                     }
                 )
                 DropdownMenuItem(
-                    text = { Text("Delete", color = NocturneCoral, fontSize = 13.sp) },
+                    text = { Text(stringResource(R.string.action_delete), color = NocturneCoral, fontSize = 13.sp) },
                     leadingIcon = {
                         Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = NocturneCoral, modifier = Modifier.size(17.dp))
                     },
@@ -1248,7 +1284,7 @@ private fun OnyxPlaylistDetailOverlay(
     var showOverflowMenu by remember { mutableStateOf(false) }
     var showAddVideosSheet by remember { mutableStateOf(false) }
 
-    val countLabel = if (resolvedPlaylist.videos.size == 1) "1 video" else "${resolvedPlaylist.videos.size} videos"
+    val countLabel = pluralStringResource(R.plurals.video_count, resolvedPlaylist.videos.size, resolvedPlaylist.videos.size)
     val watchedCount = remember(resolvedPlaylist.videos) {
         resolvedPlaylist.videos.count { it.watchStatus == WatchStatus.WATCHED }
     }
@@ -1258,7 +1294,7 @@ private fun OnyxPlaylistDetailOverlay(
         countLabel
     }
     val metaLabel = if (watchedCount > 0 && resolvedPlaylist.videos.isNotEmpty()) {
-        "$baseMetaLabel • $watchedCount/${resolvedPlaylist.videos.size} watched"
+        "$baseMetaLabel • ${stringResource(R.string.watched_ratio_format, watchedCount, resolvedPlaylist.videos.size)}"
     } else {
         baseMetaLabel
     }
@@ -1297,7 +1333,7 @@ private fun OnyxPlaylistDetailOverlay(
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back to Library",
+                        contentDescription = stringResource(R.string.cd_back_to_library),
                         tint = TextPrimary,
                         modifier = Modifier.size(18.dp)
                     )
@@ -1339,7 +1375,7 @@ private fun OnyxPlaylistDetailOverlay(
                 ) {
                     Icon(
                         imageVector = Icons.Default.MoreVert,
-                        contentDescription = "Playlist Options",
+                        contentDescription = stringResource(R.string.cd_playlist_options),
                         tint = TextPrimary,
                         modifier = Modifier.size(19.dp)
                     )
@@ -1355,7 +1391,7 @@ private fun OnyxPlaylistDetailOverlay(
                     border = BorderStroke(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor)
                 ) {
                     DropdownMenuItem(
-                        text = { Text("Rename Playlist", color = TextPrimary, fontSize = 13.sp) },
+                        text = { Text(stringResource(R.string.playlist_rename_title), color = TextPrimary, fontSize = 13.sp) },
                         leadingIcon = {
                             Icon(Icons.Default.Edit, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(17.dp))
                         },
@@ -1365,7 +1401,7 @@ private fun OnyxPlaylistDetailOverlay(
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text("Delete Playlist", color = NocturneCoral, fontSize = 13.sp) },
+                        text = { Text(stringResource(R.string.playlist_delete_title), color = NocturneCoral, fontSize = 13.sp) },
                         leadingIcon = {
                             Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = NocturneCoral, modifier = Modifier.size(17.dp))
                         },
@@ -1388,7 +1424,7 @@ private fun OnyxPlaylistDetailOverlay(
         ) {
             if (resolvedPlaylist.videos.isNotEmpty()) {
                 OnyxLibraryActionPill(
-                    label = "Play All",
+                    label = stringResource(R.string.action_play_all),
                     icon = Icons.Default.PlayArrow,
                     primary = true,
                     onClick = onPlayAll,
@@ -1397,7 +1433,7 @@ private fun OnyxPlaylistDetailOverlay(
                         .testTag("playlist_detail_play_all")
                 )
                 OnyxLibraryActionPill(
-                    label = "Shuffle",
+                    label = stringResource(R.string.action_shuffle),
                     icon = Icons.Default.Shuffle,
                     primary = false,
                     onClick = onShuffle,
@@ -1407,7 +1443,7 @@ private fun OnyxPlaylistDetailOverlay(
                 )
             }
             OnyxLibraryActionPill(
-                label = "Add Videos",
+                label = stringResource(R.string.action_add_videos),
                 icon = Icons.Default.Add,
                 primary = resolvedPlaylist.videos.isEmpty(),
                 onClick = { showAddVideosSheet = true },
@@ -1422,8 +1458,8 @@ private fun OnyxPlaylistDetailOverlay(
         if (resolvedPlaylist.videos.isEmpty()) {
             OnyxLibraryEmptyState(
                 icon = Icons.AutoMirrored.Filled.PlaylistAdd,
-                title = "Playlist is Empty",
-                subtitle = "Tap Add Videos above to pick videos from your device library.",
+                title = stringResource(R.string.empty_playlist_title),
+                subtitle = stringResource(R.string.empty_playlist_body),
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(bottom = bottomClearance)
@@ -1477,9 +1513,10 @@ private fun OnyxPlaylistDetailOverlay(
                 ) { index, (video, _) ->
                     val uriStr = remember(video.uri) { video.uri.toString() }
                     val itemKey = remember(video.uri, video.path) { "${video.uri}|${video.path}" }
-                    val removeSwipe = remember(video, index, resolvedPlaylist.playlist.id, itemKey) {
+                    val removeLabel = stringResource(R.string.action_remove)
+                    val removeSwipe = remember(video, index, resolvedPlaylist.playlist.id, itemKey, removeLabel) {
                         OnyxSwipeAction(
-                            label = "Remove",
+                            label = removeLabel,
                             icon = Icons.Rounded.RemoveCircleOutline,
                             tone = OnyxSwipeActionTone.DESTRUCTIVE,
                             dismissOnTrigger = true,
@@ -1530,7 +1567,7 @@ private fun OnyxPlaylistDetailOverlay(
                                 onRenameVideo = { onRenameVideo(video) },
                                 onDeleteVideo = { onDeleteVideo(video) },
                                 onInspectVideo = { onInspectVideo(video) },
-                                removeFromPlaylistLabel = "Remove from Playlist",
+                                removeFromPlaylistLabel = stringResource(R.string.menu_remove_from_playlist),
                                 onRemoveFromPlaylist = { onRemoveVideoFromThisPlaylist(video, index) }
                             )
                         }
@@ -1647,9 +1684,9 @@ fun OnyxAddToPlaylistBottomSheet(
     var newPlaylistName by remember { mutableStateOf("") }
     val targetSet = remember(videoUrisToAdd) { videoUrisToAdd.toSet() }
     val headerTitle = if (videoUrisToAdd.size == 1) {
-        "Add to Playlist"
+        stringResource(R.string.menu_add_to_playlist)
     } else {
-        "Add ${videoUrisToAdd.size} Videos to Playlist"
+        pluralStringResource(R.plurals.add_n_videos_to_playlist_dialog, videoUrisToAdd.size, videoUrisToAdd.size)
     }
 
     val dismissSheet: () -> Unit = {
@@ -1694,7 +1731,7 @@ fun OnyxAddToPlaylistBottomSheet(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
-                        contentDescription = "Close",
+                        contentDescription = stringResource(R.string.action_close),
                         tint = TextSecondary,
                         modifier = Modifier.size(19.dp)
                     )
@@ -1733,7 +1770,7 @@ fun OnyxAddToPlaylistBottomSheet(
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     Text(
-                        text = "New Playlist",
+                        text = stringResource(R.string.action_new_playlist),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 14.5.sp,
@@ -1741,6 +1778,7 @@ fun OnyxAddToPlaylistBottomSheet(
                     )
                 }
             } else {
+                val defaultNewPlaylistName = stringResource(R.string.action_new_playlist)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1749,7 +1787,7 @@ fun OnyxAddToPlaylistBottomSheet(
                     OutlinedTextField(
                         value = newPlaylistName,
                         onValueChange = { newPlaylistName = it },
-                        placeholder = { Text("Playlist name...", color = TextSecondary, fontSize = 13.5.sp) },
+                        placeholder = { Text(stringResource(R.string.playlist_name_hint), color = TextSecondary, fontSize = 13.5.sp) },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                         colors = OutlinedTextFieldDefaults.colors(
@@ -1765,7 +1803,7 @@ fun OnyxAddToPlaylistBottomSheet(
                     )
                     Button(
                         onClick = {
-                            val trimmed = newPlaylistName.trim().ifBlank { "New Playlist" }
+                            val trimmed = newPlaylistName.trim().ifBlank { defaultNewPlaylistName }
                             onCreatePlaylistWithVideos(trimmed)
                             dismissSheet()
                         },
@@ -1778,7 +1816,7 @@ fun OnyxAddToPlaylistBottomSheet(
                         modifier = Modifier.testTag("sheet_create_and_add_button")
                     ) {
                         Text(
-                            text = "Add",
+                            text = stringResource(R.string.action_add),
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp
@@ -1791,7 +1829,7 @@ fun OnyxAddToPlaylistBottomSheet(
 
             if (customPlaylists.isEmpty()) {
                 Text(
-                    text = "No playlists yet — create one above to add right away.",
+                    text = stringResource(R.string.playlist_none_create_inline),
                     fontFamily = SpaceGroteskFontFamily,
                     fontSize = 13.sp,
                     color = TextSecondary,
@@ -1809,7 +1847,7 @@ fun OnyxAddToPlaylistBottomSheet(
                 ) {
                     items(keyedSheetPlaylists, key = { it.second }) { (pl, _) ->
                         val isAllPresent = targetSet.isNotEmpty() && targetSet.all { it in pl.videoUris }
-                        val countLabel = if (pl.videoUris.size == 1) "1 video" else "${pl.videoUris.size} videos"
+                        val countLabel = pluralStringResource(R.plurals.video_count, pl.videoUris.size, pl.videoUris.size)
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
@@ -1867,7 +1905,7 @@ fun OnyxAddToPlaylistBottomSheet(
                                 if (isAllPresent) {
                                     Icon(
                                         imageVector = Icons.Default.Check,
-                                        contentDescription = "In Playlist",
+                                        contentDescription = stringResource(R.string.cd_in_playlist),
                                         tint = contrastContentColor(onyxTheme.accentColor),
                                         modifier = Modifier.size(15.dp)
                                     )
@@ -1938,7 +1976,7 @@ private fun OnyxAddVideosToPlaylistPickerSheet(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Add Videos",
+                        text = stringResource(R.string.action_add_videos),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 18.sp,
@@ -1954,7 +1992,7 @@ private fun OnyxAddVideosToPlaylistPickerSheet(
                     )
                 }
                 IconButton(onClick = dismissSheet, modifier = Modifier.size(34.dp)) {
-                    Icon(Icons.Default.Close, contentDescription = "Close", tint = TextSecondary, modifier = Modifier.size(19.dp))
+                    Icon(Icons.Default.Close, contentDescription = stringResource(R.string.action_close), tint = TextSecondary, modifier = Modifier.size(19.dp))
                 }
             }
 
@@ -1963,14 +2001,14 @@ private fun OnyxAddVideosToPlaylistPickerSheet(
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                placeholder = { Text("Search videos or folders...", color = TextSecondary, fontSize = 13.5.sp) },
+                placeholder = { Text(stringResource(R.string.search_videos_folders_placeholder), color = TextSecondary, fontSize = 13.5.sp) },
                 leadingIcon = {
                     Icon(Icons.Default.Search, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(18.dp))
                 },
                 trailingIcon = if (searchQuery.isNotEmpty()) {
                     {
                         IconButton(onClick = { searchQuery = "" }) {
-                            Icon(Icons.Default.Close, contentDescription = "Clear Search", tint = TextSecondary, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Default.Close, contentDescription = stringResource(R.string.cd_clear_search), tint = TextSecondary, modifier = Modifier.size(16.dp))
                         }
                     }
                 } else null,
@@ -1992,7 +2030,7 @@ private fun OnyxAddVideosToPlaylistPickerSheet(
 
             if (availableVideos.isEmpty()) {
                 Text(
-                    text = if (searchQuery.isBlank()) "All device videos are already in this playlist." else "No matching videos found.",
+                    text = if (searchQuery.isBlank()) stringResource(R.string.playlist_all_videos_added) else stringResource(R.string.playlist_no_matching_videos),
                     fontFamily = SpaceGroteskFontFamily,
                     fontSize = 13.sp,
                     color = TextSecondary,
@@ -2029,7 +2067,7 @@ private fun OnyxAddVideosToPlaylistPickerSheet(
                         ) {
                             Icon(
                                 imageVector = if (checked) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank,
-                                contentDescription = if (checked) "Selected" else "Not Selected",
+                                contentDescription = stringResource(if (checked) R.string.label_selected else R.string.label_not_selected),
                                 tint = if (checked) onyxTheme.accentColor else TextSecondary,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -2094,7 +2132,11 @@ private fun OnyxAddVideosToPlaylistPickerSheet(
                     .testTag("playlist_add_videos_confirm")
             ) {
                 Text(
-                    text = if (selectedUris.isEmpty()) "Select Videos to Add" else "Add ${selectedUris.size} Video(s)",
+                    text = if (selectedUris.isEmpty()) {
+                        stringResource(R.string.playlist_select_videos_to_add)
+                    } else {
+                        pluralStringResource(R.plurals.add_n_videos_button, selectedUris.size, selectedUris.size)
+                    },
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 14.sp
@@ -2137,7 +2179,7 @@ private fun OnyxPlaylistNameDialog(
             OutlinedTextField(
                 value = text,
                 onValueChange = { text = it },
-                placeholder = { Text("Enter playlist name", color = TextSecondary, fontSize = 14.sp) },
+                placeholder = { Text(stringResource(R.string.playlist_enter_name_hint), color = TextSecondary, fontSize = 14.sp) },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 colors = OutlinedTextFieldDefaults.colors(
@@ -2159,7 +2201,7 @@ private fun OnyxPlaylistNameDialog(
             ) {
                 TextButton(onClick = onDismiss) {
                     Text(
-                        text = "Cancel",
+                        text = stringResource(R.string.action_cancel),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Medium,
                         color = TextSecondary
@@ -2213,7 +2255,7 @@ private fun OnyxDeletePlaylistConfirmDialog(
                 .testTag("onyx_delete_playlist_dialog")
         ) {
             Text(
-                text = "Delete Playlist?",
+                text = stringResource(R.string.playlist_delete_confirm_title),
                 fontFamily = SpaceGroteskFontFamily,
                 fontWeight = FontWeight.Bold,
                 fontSize = 18.sp,
@@ -2221,7 +2263,7 @@ private fun OnyxDeletePlaylistConfirmDialog(
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "Delete \"$playlistName\"? Your actual video files on this device will not be deleted.",
+                text = stringResource(R.string.playlist_delete_confirm_body, playlistName),
                 fontFamily = SpaceGroteskFontFamily,
                 fontSize = 13.5.sp,
                 color = TextSecondary
@@ -2234,7 +2276,7 @@ private fun OnyxDeletePlaylistConfirmDialog(
             ) {
                 TextButton(onClick = onDismiss) {
                     Text(
-                        text = "Cancel",
+                        text = stringResource(R.string.action_cancel),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Medium,
                         color = TextSecondary
@@ -2251,7 +2293,7 @@ private fun OnyxDeletePlaylistConfirmDialog(
                     modifier = Modifier.testTag("onyx_delete_playlist_confirm")
                 ) {
                     Text(
-                        text = "Delete",
+                        text = stringResource(R.string.action_delete),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.5.sp

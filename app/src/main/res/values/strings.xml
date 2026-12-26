@@ -30,4 +30,614 @@
     <string name="app_language_system_default_desc">Follow device language</string>
     <!-- max 16 chars: dialog cancel button -->
     <string name="action_cancel">Cancel</string>
+
+    <!-- Common Actions & Labels -->
+    <!-- max 10 chars: primary action button -->
+    <string name="action_play">Play</string>
+    <!-- max 10 chars: primary confirm button -->
+    <string name="action_done">Done</string>
+    <!-- max 10 chars: destructive action button -->
+    <string name="action_delete">Delete</string>
+    <!-- max 12 chars: rename action button -->
+    <string name="action_rename">Rename</string>
+    <!-- max 10 chars: share action button -->
+    <string name="action_share">Share</string>
+    <!-- max 10 chars: save action button -->
+    <string name="action_save">Save</string>
+    <!-- max 10 chars: close icon description or button -->
+    <string name="action_close">Close</string>
+    <!-- max 10 chars: back icon description -->
+    <string name="action_back">Back</string>
+    <!-- max 10 chars: create button -->
+    <string name="action_create">Create</string>
+    <!-- max 8 chars: add button -->
+    <string name="action_add">Add</string>
+    <!-- max 12 chars: remove button -->
+    <string name="action_remove">Remove</string>
+    <!-- max 10 chars: clear button -->
+    <string name="action_clear">Clear</string>
+    <!-- max 10 chars: undo snackbar button -->
+    <string name="action_undo">Undo</string>
+    <!-- max 10 chars: dismiss/later dialog button -->
+    <string name="action_later">Later</string>
+    <!-- max 12 chars: not now button -->
+    <string name="action_not_now">Not now</string>
+    <!-- max 12 chars: enable button -->
+    <string name="action_enable">Enable</string>
+    <!-- max 10 chars: lock action button -->
+    <string name="action_lock">Lock</string>
+    <!-- max 12 chars: restore action button -->
+    <string name="action_restore">Restore</string>
+    <!-- max 10 chars: hide action button -->
+    <string name="action_hide">Hide</string>
+    <!-- max 10 chars: pin action button -->
+    <string name="action_pin">Pin</string>
+    <!-- max 10 chars: unpin action button -->
+    <string name="action_unpin">Unpin</string>
+    <!-- max 10 chars: info action button -->
+    <string name="action_info">Info</string>
+    <!-- max 12 chars: restart swipe action -->
+    <string name="action_restart">Restart</string>
+    <!-- max 12 chars: rescan button -->
+    <string name="action_rescan">Rescan</string>
+    <!-- max 12 chars: listen button -->
+    <string name="action_listen">Listen</string>
+    <!-- max 12 chars: more options icon description -->
+    <string name="action_more">More</string>
+    <!-- max 12 chars: select icon description -->
+    <string name="action_select">Select</string>
+    <!-- max 16 chars: selection state label -->
+    <string name="label_selected">Selected</string>
+    <!-- max 18 chars: unselected accessibility label -->
+    <string name="label_not_selected">Not Selected</string>
+    <!-- max 16 chars: backspace icon description -->
+    <string name="cd_backspace">Backspace</string>
+    <!-- max 24 chars: more options icon description -->
+    <string name="cd_more_options">More Options</string>
+    <!-- max 24 chars: clear selection icon description -->
+    <string name="cd_clear_selection">Clear Selection</string>
+    <!-- max 20 chars: clear search icon description -->
+    <string name="cd_clear_search">Clear Search</string>
+    <!-- max 20 chars: select all icon description -->
+    <string name="cd_select_all">Select all</string>
+    <!-- max 20 chars: deselect all icon description -->
+    <string name="cd_deselect_all">Deselect all</string>
+    <!-- max 16 chars: pinned status icon description -->
+    <string name="cd_pinned">Pinned</string>
+    <!-- max 16 chars: previous track button description -->
+    <string name="cd_previous">Previous</string>
+    <!-- max 16 chars: play or pause button description -->
+    <string name="cd_play_pause">Play/Pause</string>
+    <!-- max 12 chars: next track button description -->
+    <string name="cd_next">Next</string>
+    <!-- max 16 chars: close PiP button description -->
+    <string name="cd_close_pip">Close PiP</string>
+    <!-- max 28 chars: expand mini player button description -->
+    <string name="cd_expand_fullscreen">Expand to Full Screen</string>
+    <!-- max 28 chars: resume last played video FAB description -->
+    <string name="cd_resume_last_played">Resume Last Played Video</string>
+    <!-- max 20 chars: search settings icon description -->
+    <string name="cd_search_settings">Search Settings</string>
+    <!-- max 18 chars: sort & view icon description -->
+    <string name="cd_sort_and_view">Sort &amp; View</string>
+    <!-- max 18 chars: back to home icon description -->
+    <string name="cd_back_to_home">Back to Home</string>
+    <!-- max 20 chars: back to library icon description -->
+    <string name="cd_back_to_library">Back to Library</string>
+    <!-- max 22 chars: back to playlists icon description -->
+    <string name="cd_back_to_playlists">Back to Playlists</string>
+
+    <!-- Navigation & Tabs -->
+    <!-- max 10 chars: bottom nav tab -->
+    <string name="tab_vault">Vault</string>
+    <!-- max 10 chars: bottom nav tab -->
+    <string name="tab_playlists">Playlists</string>
+    <!-- max 10 chars: bottom nav tab -->
+    <string name="tab_all_videos">All Videos</string>
+    <!-- max 10 chars: bottom nav tab -->
+    <string name="tab_favorites">Favorites</string>
+    <!-- max 16 chars: library screen header title -->
+    <string name="screen_title_library">Library</string>
+    <!-- max 20 chars: watch history header title -->
+    <string name="screen_title_watch_history">Watch History</string>
+    <!-- max 20 chars: media manager header title -->
+    <string name="screen_title_media_manager">Media Manager</string>
+    <!-- max 20 chars: network stream header title -->
+    <string name="screen_title_network_stream">Network Stream</string>
+    <!-- max 16 chars: music mode header title -->
+    <string name="screen_title_music_mode">Music Mode</string>
+
+    <!-- Library, Folders & Multi-Select -->
+    <!-- max 16 chars: uppercase section header -->
+    <string name="section_pinned">PINNED</string>
+    <!-- max 22 chars: uppercase section header -->
+    <string name="section_device_folders">DEVICE FOLDERS</string>
+    <!-- max 24 chars: uppercase section header -->
+    <string name="section_all_local_videos">ALL LOCAL VIDEOS</string>
+    <!-- max 22 chars: uppercase section header -->
+    <string name="section_favorite_videos">FAVORITE VIDEOS</string>
+    <!-- max 24 chars: uppercase section header -->
+    <string name="section_matching_folders">MATCHING FOLDERS</string>
+    <!-- max 28 chars: uppercase section header -->
+    <string name="section_matching_local_videos">MATCHING LOCAL VIDEOS</string>
+    <!-- max 6 chars: tiny row badge -->
+    <string name="badge_new">NEW</string>
+    <!-- max 6 chars: tiny row badge -->
+    <string name="badge_last">LAST</string>
+    <!-- max 6 chars: tiny row badge -->
+    <string name="badge_pin">PIN</string>
+    <!-- max 10 chars: batch action button -->
+    <string name="batch_fav">Fav</string>
+    <!-- max 10 chars: batch action button -->
+    <string name="batch_playlist">Playlist</string>
+    <!-- max 10 chars: batch action button -->
+    <string name="batch_watched">Watched</string>
+    <!-- max 10 chars: batch action button -->
+    <string name="batch_unwatch">Unwatch</string>
+    <!-- max 16 chars: selection counter header -->
+    <string name="selected_count_format">%1$d Selected</string>
+    <!-- max 22 chars: watched count ratio -->
+    <string name="watched_ratio_format">%1$d/%2$d watched</string>
+    <!-- max 14 chars: playlist/folder action pill -->
+    <string name="action_play_all">Play All</string>
+    <!-- max 12 chars: playlist/folder action pill -->
+    <string name="action_shuffle">Shuffle</string>
+    <!-- max 16 chars: playlist/folder action pill -->
+    <string name="action_shuffle_play">Shuffle Play</string>
+    <!-- max 14 chars: playlist action pill -->
+    <string name="action_add_videos">Add Videos</string>
+    <!-- max 16 chars: overflow menu item -->
+    <string name="menu_pin_to_top">Pin to Top</string>
+    <!-- max 24 chars: overflow menu item -->
+    <string name="menu_add_to_favorites">Add to Favorites</string>
+    <!-- max 26 chars: overflow menu item -->
+    <string name="menu_remove_from_favorites">Remove from Favorites</string>
+    <!-- max 20 chars: overflow menu item -->
+    <string name="menu_add_to_playlist">Add to Playlist</string>
+    <!-- max 24 chars: overflow menu item -->
+    <string name="menu_remove_from_playlist">Remove from Playlist</string>
+    <!-- max 18 chars: overflow menu item -->
+    <string name="menu_lock_in_vault">Lock in Vault</string>
+    <!-- max 18 chars: overflow menu item -->
+    <string name="menu_mark_watched">Mark Watched</string>
+    <!-- max 18 chars: overflow menu item -->
+    <string name="menu_mark_unwatched">Mark Unwatched</string>
+    <!-- max 18 chars: overflow menu item -->
+    <string name="menu_file_details">File Details</string>
+    <!-- max 24 chars: overflow menu item -->
+    <string name="menu_remove_from_history">Remove from History</string>
+    <!-- max 14 chars: swipe action label -->
+    <string name="action_unfavorite">Unfavorite</string>
+    <!-- max 20 chars: banner text -->
+    <string name="limited_access_banner">Limited video access • Manage</string>
+    <!-- max 36 chars: banner dismiss content description -->
+    <string name="cd_dismiss_limited_access">Dismiss limited access notice</string>
+    <!-- max 32 chars: permission icon description -->
+    <string name="cd_video_library_permission">Video library permission</string>
+    <!-- max 28 chars: permission empty state title -->
+    <string name="permission_video_access_title">Video Access Required</string>
+    <!-- max 68 chars: permission empty state body -->
+    <string name="permission_video_access_body">Allow Onyx to scan local folders for offline playback.</string>
+    <!-- max 16 chars: permission button -->
+    <string name="action_grant_access">Grant Access</string>
+    <!-- max 16 chars: app settings button -->
+    <string name="action_app_settings">App Settings</string>
+    <!-- max 14 chars: pick file button -->
+    <string name="action_pick_file">Pick File</string>
+    <!-- max 28 chars: empty library title -->
+    <string name="empty_local_videos_title">No Local Videos Found</string>
+    <string name="empty_local_videos_body">No video files were found in your device\'s MediaStore folders. You can rescan storage, pick a local file, or open a network stream.</string>
+    <!-- max 26 chars: primary empty library button -->
+    <string name="action_open_local_video">Open Local Video File</string>
+    <!-- max 28 chars: empty favorites title -->
+    <string name="empty_favorites_title">No Favorite Videos Yet</string>
+    <string name="empty_favorites_body">Tap the heart action on any video menu or multi-select bar to pin your favorites here.</string>
+    <!-- max 22 chars: library favorites empty title -->
+    <string name="empty_library_favorites_title">No Favorites Yet</string>
+    <string name="empty_library_favorites_body">Tap the 3-dot menu on any video and choose Add to Favorites to pin it here for quick playback.</string>
+    <!-- max 38 chars: search input placeholder -->
+    <string name="search_local_placeholder">Search local videos &amp; folders…</string>
+    <!-- max 34 chars: video search placeholder -->
+    <string name="search_videos_folders_placeholder">Search videos or folders…</string>
+    <!-- max 18 chars: select folder accessibility label -->
+    <string name="cd_select_folder">Select Folder</string>
+    <!-- max 16 chars: open folder accessibility label -->
+    <string name="cd_open_folder">Open Folder</string>
+    <!-- max 18 chars: select video accessibility label -->
+    <string name="cd_select_video">Select Video</string>
+    <!-- max 18 chars: video actions accessibility label -->
+    <string name="cd_video_actions">Video Actions</string>
+    <!-- max 18 chars: history options accessibility label -->
+    <string name="cd_history_options">History Options</string>
+    <!-- max 24 chars: select all folders accessibility label -->
+    <string name="cd_select_all_folders">Select all folders</string>
+    <!-- max 24 chars: deselect all folders accessibility label -->
+    <string name="cd_deselect_all_folders">Deselect all folders</string>
+    <!-- max 26 chars: clear folder selection accessibility label -->
+    <string name="cd_clear_folder_selection">Clear Folder Selection</string>
+    <!-- max 20 chars: unpin selected accessibility label -->
+    <string name="cd_unpin_selected">Unpin selected</string>
+    <!-- max 24 chars: pin selected accessibility label -->
+    <string name="cd_pin_selected_to_top">Pin selected to top</string>
+    <!-- max 20 chars: share selected accessibility label -->
+    <string name="cd_share_selected">Share selected</string>
+    <!-- max 32 chars: mark selected unwatched accessibility label -->
+    <string name="cd_mark_selected_unwatched">Mark selected as unwatched</string>
+    <!-- max 30 chars: mark selected watched accessibility label -->
+    <string name="cd_mark_selected_watched">Mark selected as watched</string>
+    <string name="folder_action_play_title">Play Folder</string>
+    <string name="folder_action_play_subtitle">Play folder queue from recent or first video</string>
+    <string name="folder_action_unpin_title">Unpin Folder</string>
+    <string name="folder_action_pin_title">Pin Folder to Top</string>
+    <string name="folder_action_unpin_subtitle">Remove folder from top pinned section</string>
+    <string name="folder_action_pin_subtitle">Keep this folder pinned at the top of Home</string>
+    <string name="folder_action_hide_title">Hide Folder</string>
+    <string name="folder_action_hide_subtitle">Hide from library scan without deleting files</string>
+    <string name="folder_action_unwatch_all_title">Mark All as Unwatched</string>
+    <string name="folder_action_watch_all_title">Mark All as Watched</string>
+    <string name="folder_action_unwatch_all_subtitle">Reset watched status for all videos in folder</string>
+    <string name="folder_action_watch_all_subtitle">Mark every video in this folder as watched</string>
+    <string name="folder_action_properties_title">Folder Properties</string>
+    <string name="folder_action_properties_subtitle">View directory path, size, count, and total duration</string>
+    <string name="folder_action_delete_title">Delete Folder Videos</string>
+    <string name="folder_action_delete_subtitle">Permanently delete all %1$s in this folder</string>
+    <string name="detail_label_folder">Folder</string>
+    <string name="detail_label_videos">Videos</string>
+    <string name="detail_label_total_size">Total Size</string>
+    <string name="detail_label_duration">Duration</string>
+    <string name="detail_label_location">Location</string>
+
+    <plurals name="video_count">
+        <item quantity="one">%d video</item>
+        <item quantity="other">%d videos</item>
+    </plurals>
+    <plurals name="folder_count">
+        <item quantity="one">%d folder</item>
+        <item quantity="other">%d folders</item>
+    </plurals>
+    <plurals name="track_count">
+        <item quantity="one">%d track</item>
+        <item quantity="other">%d tracks</item>
+    </plurals>
+    <plurals name="audio_stream_count">
+        <item quantity="one">%d audio stream</item>
+        <item quantity="other">%d audio streams</item>
+    </plurals>
+
+    <!-- Playlists & History -->
+    <!-- max 22 chars: smart auto-playlist section header -->
+    <string name="section_smart_auto_playlists">SMART AUTO-PLAYLISTS</string>
+    <!-- max 30 chars: custom video playlists section header -->
+    <string name="section_custom_playlists_format">CUSTOM VIDEO PLAYLISTS (%1$d)</string>
+    <!-- max 18 chars: new playlist button -->
+    <string name="action_new_playlist">New Playlist</string>
+    <!-- max 18 chars: rename playlist title -->
+    <string name="playlist_rename_title">Rename Playlist</string>
+    <!-- max 28 chars: create new playlist title -->
+    <string name="playlist_create_new_title">Create New Video Playlist</string>
+    <!-- max 18 chars: delete playlist title -->
+    <string name="playlist_delete_title">Delete Playlist</string>
+    <!-- max 20 chars: delete playlist confirm title -->
+    <string name="playlist_delete_confirm_title">Delete Playlist?</string>
+    <string name="playlist_delete_confirm_body">Delete \"%1$s\"? Your actual video files on this device will not be deleted.</string>
+    <!-- max 20 chars: playlist options icon description -->
+    <string name="cd_playlist_options">Playlist Options</string>
+    <!-- max 22 chars: play as audio queue description -->
+    <string name="cd_play_audio_queue">Play as Audio Queue</string>
+    <!-- max 14 chars: move track up description -->
+    <string name="cd_move_up">Move Up</string>
+    <!-- max 14 chars: move track down description -->
+    <string name="cd_move_down">Move Down</string>
+    <!-- max 16 chars: remove track description -->
+    <string name="cd_remove_track">Remove Track</string>
+    <!-- max 16 chars: in playlist icon description -->
+    <string name="cd_in_playlist">In Playlist</string>
+    <!-- max 20 chars: empty playlists title -->
+    <string name="empty_playlists_title">No Playlists Yet</string>
+    <string name="empty_playlists_body">Organize movies, series, or clips into custom playlists. Removing videos from playlists never deletes your files.</string>
+    <!-- max 20 chars: empty single playlist title -->
+    <string name="empty_playlist_title">Playlist is Empty</string>
+    <string name="empty_playlist_body">Tap Add Videos above to pick videos from your device library.</string>
+    <string name="playlist_is_empty_message">Playlist is empty</string>
+    <string name="playlist_none_create_inline">No playlists yet — create one above to add right away.</string>
+    <string name="playlist_all_videos_added">All device videos are already in this playlist.</string>
+    <string name="playlist_no_matching_videos">No matching videos found.</string>
+    <string name="playlist_name_label">Playlist Name</string>
+    <string name="playlist_name_hint">Playlist name…</string>
+    <string name="playlist_enter_name_hint">Enter playlist name</string>
+    <string name="playlist_or_new_name_hint">Or new playlist name…</string>
+    <string name="playlist_description_optional">Description (optional)</string>
+    <string name="playlist_select_initial_videos">SELECT INITIAL VIDEOS (OPTIONAL)</string>
+    <string name="playlist_default_cinema_queue">My Cinema Queue</string>
+    <string name="playlist_default_cinema_playlist">My Cinema Playlist</string>
+    <string name="playlist_default_custom_desc">Custom playlist</string>
+    <string name="playlist_create_button">Create Playlist</string>
+    <string name="playlist_add_videos_title">Add Videos to Playlist</string>
+    <string name="playlist_select_videos_to_add">Select Videos to Add</string>
+    <string name="playlist_add_count_format">Add (%1$d)</string>
+    <string name="playlist_smart_favorites_name">Favorites ⭐</string>
+    <string name="playlist_smart_favorites_desc">Starred cinema favorites &amp; reference clips</string>
+    <string name="playlist_smart_watch_later_name">Watch Later 🕒</string>
+    <string name="playlist_smart_watch_later_desc">Saved videos queued for later viewing</string>
+    <string name="playlist_smart_most_played_name">Most Played 🔥</string>
+    <string name="playlist_smart_most_played_desc">Frequently watched videos ranked by play count</string>
+    <string name="playlist_snackbar_created">Created \"%1$s\"</string>
+    <string name="playlist_snackbar_renamed">Renamed to \"%1$s\"</string>
+    <string name="playlist_snackbar_deleted">Deleted \"%1$s\"</string>
+    <string name="playlist_snackbar_added_to">Added to \"%1$s\"</string>
+    <string name="playlist_snackbar_removed_from">Removed from \"%1$s\"</string>
+    <string name="playlist_snackbar_added_count_to">Added %1$s to \"%2$s\"</string>
+    <string name="playlist_snackbar_removed_count_from">Removed %1$s from \"%2$s\"</string>
+    <!-- max 22 chars: empty history title -->
+    <string name="empty_history_title">No Watch History</string>
+    <string name="empty_history_body">Videos you play will appear here with their exact resume timestamp.</string>
+    <!-- max 14 chars: history group header -->
+    <string name="history_section_today">Today</string>
+    <!-- max 14 chars: history group header -->
+    <string name="history_section_yesterday">Yesterday</string>
+    <!-- max 14 chars: history group header -->
+    <string name="history_section_earlier">Earlier</string>
+    <!-- max 20 chars: clear all history button -->
+    <string name="action_clear_all_history">Clear All History</string>
+    <string name="history_removed_item">Removed \"%1$s\" from History</string>
+
+    <plurals name="add_videos_to_playlist_title">
+        <item quantity="one">Add to Playlist</item>
+        <item quantity="other">Add %d Videos to Playlist</item>
+    </plurals>
+    <plurals name="add_n_videos_button">
+        <item quantity="one">Add %d Video</item>
+        <item quantity="other">Add %d Videos</item>
+    </plurals>
+    <plurals name="add_n_videos_to_playlist_dialog">
+        <item quantity="one">Add %d Video to Playlist</item>
+        <item quantity="other">Add %d Videos to Playlist</item>
+    </plurals>
+
+    <!-- Modals & Dialogs -->
+    <string name="sort_sheet_title_folder_videos">Folder Videos Sort &amp; View</string>
+    <string name="sort_sheet_title_folders">Folders Sort &amp; View</string>
+    <string name="sort_sheet_title_all_videos">All Videos Sort &amp; View</string>
+    <string name="sort_section_view_mode">VIEW MODE</string>
+    <string name="sort_section_folder_layout">FOLDER LAYOUT</string>
+    <string name="sort_section_layout_mode">LAYOUT MODE</string>
+    <string name="sort_section_layout_style">LAYOUT STYLE</string>
+    <string name="sort_section_sort_by">SORT BY</string>
+    <string name="sort_section_sort_order">SORT ORDER</string>
+    <string name="sort_section_visibility">VISIBILITY</string>
+    <string name="sort_section_row_metadata">ROW METADATA FIELDS</string>
+    <string name="view_mode_folders">Folders</string>
+    <string name="layout_clean_list">Clean List</string>
+    <string name="layout_compact_list">Compact List</string>
+    <string name="layout_cinema_grid">Cinema Grid</string>
+    <string name="layout_desc_clean_list">Clean List view. Tap to switch layout.</string>
+    <string name="layout_desc_compact_list">Compact List view. Tap to switch layout.</string>
+    <string name="layout_desc_cinema_grid">Cinema Grid view. Tap to switch layout.</string>
+    <string name="sort_field_name">Name</string>
+    <string name="sort_field_date_modified">Date Modified</string>
+    <string name="sort_field_total_size">Total Size</string>
+    <string name="sort_field_video_count">Video Count</string>
+    <string name="sort_field_date_added">Date Added</string>
+    <string name="sort_field_file_size">File Size</string>
+    <string name="sort_field_duration">Duration</string>
+    <string name="sort_field_last_played">Last Played</string>
+    <string name="sort_order_a_to_z">A → Z</string>
+    <string name="sort_order_z_to_a">Z → A</string>
+    <string name="sort_order_oldest_first">Oldest First</string>
+    <string name="sort_order_newest_first">Newest First</string>
+    <string name="sort_order_recent_first">Recent First</string>
+    <string name="sort_order_smallest_first">Smallest First</string>
+    <string name="sort_order_largest_first">Largest First</string>
+    <string name="sort_order_fewest_first">Fewest First</string>
+    <string name="sort_order_most_first">Most First</string>
+    <string name="sort_order_shortest_first">Shortest First</string>
+    <string name="sort_order_longest_first">Longest First</string>
+    <string name="sort_order_ascending">Ascending</string>
+    <string name="sort_order_descending">Descending</string>
+    <string name="sort_show_hidden_folders">Show hidden folders</string>
+    <string name="sort_show_hidden_folders_desc">Include folders starting with a dot (.)</string>
+    <string name="meta_folder_size">Folder Size</string>
+    <string name="meta_new_tag_folders">NEW Tag on Recent Folders</string>
+    <string name="meta_resolution_badge">Resolution Badge (4K / 1080p)</string>
+    <string name="meta_file_size">File Size (MB / GB)</string>
+    <string name="meta_file_extension">File Extension (MKV / MP4)</string>
+    <string name="meta_new_tag_videos">NEW Tag on Recent Videos</string>
+    <string name="theme_modal_title">App Theme &amp; Smoked Glass</string>
+    <string name="theme_section_mode">APP THEME MODE</string>
+    <string name="theme_section_palette">COLOR PALETTE</string>
+    <string name="theme_section_glass_style">GLASS SURFACE STYLE</string>
+    <string name="rename_video_title">Rename Video</string>
+    <string name="rename_file_name_label">File Name</string>
+    <string name="delete_video_body">\"%1$s\" will be removed from device storage.</string>
+    <string name="names_and_more_format">%1$s and %2$d more</string>
+    <string name="lock_vault_dialog_title">Lock in Private Vault</string>
+    <string name="lock_vault_dialog_subtitle">Instant move • Unplayable outside Onyx</string>
+    <string name="lock_vault_single_prompt">Lock \'%1$s\' (%2$s) in Private Vault?</string>
+    <string name="lock_vault_multi_prompt">Lock %1$s (%2$s) in Private Vault?</string>
+    <string name="delete_folder_single_title">Delete \"%1$s\"?</string>
+    <string name="delete_folders_body">Permanently delete all %1$s across %2$s (%3$s) from device storage? This cannot be undone.</string>
+    <string name="network_stream_modal_formats">(DIRECT URL • .M3U8 • .MP4 • .MKV • .WEBM)</string>
+    <string name="network_stream_title_optional">Stream Title (optional)</string>
+    <string name="network_stream_title_hint">Leave blank to auto-detect title</string>
+    <string name="network_stream_url_label">Direct Video URL (.m3u8, .mp4, .mkv, .webm)</string>
+    <string name="network_stream_url_hint">https://example.com/stream.m3u8 or .mp4</string>
+    <string name="cd_paste_url">Paste URL</string>
+    <string name="action_play_stream">Play Stream</string>
+    <string name="detail_label_title">Title</string>
+    <string name="detail_label_resolution">Resolution</string>
+    <string name="detail_label_frame_rate">Frame Rate</string>
+    <string name="detail_label_resume_point">Resume Point</string>
+    <string name="detail_label_status">Status</string>
+    <string name="detail_label_size">Size</string>
+    <string name="detail_label_format">Format</string>
+    <string name="storage_full_access_title">Grant Full Storage Access</string>
+    <string name="storage_full_access_body">Grant Full Storage Access once so Onyx can delete videos in 1 tap without secondary OS popups and move Vault files seamlessly.</string>
+    <string name="storage_all_files_title">All Files Access Required</string>
+    <string name="storage_all_files_vault_body">Instant 0-byte Vault lock requires All Files Access so Onyx can move and header-lock videos in place without copying extra storage.</string>
+    <string name="storage_all_files_hidden_body">To scan and play videos inside hidden dot-folders (like .movies or .personal), Onyx needs All Files Access. Private Vault videos always stay locked and hidden.</string>
+
+    <plurals name="delete_videos_dialog_title">
+        <item quantity="one">Delete Video?</item>
+        <item quantity="other">Delete %d Videos?</item>
+    </plurals>
+    <plurals name="delete_folders_dialog_title">
+        <item quantity="one">Delete %d Folder?</item>
+        <item quantity="other">Delete %d Folders?</item>
+    </plurals>
+
+    <!-- Private Vault & Biometrics -->
+    <string name="vault_title">Vault</string>
+    <string name="vault_folder_title">Private Folder Vault</string>
+    <string name="vault_security_title">Vault Security</string>
+    <string name="vault_fingerprint_title">Fingerprint Unlock</string>
+    <string name="vault_fingerprint_enroll_first">Enroll a fingerprint in Android Settings first</string>
+    <string name="vault_fingerprint_class3_desc">Use Class 3 biometrics to unlock your Vault</string>
+    <string name="vault_change_pin_title">Change Vault PIN</string>
+    <string name="vault_change_pin_desc">Update your 4-digit Private Vault passcode</string>
+    <string name="vault_enable_fingerprint_prompt_title">Enable Fingerprint Unlock?</string>
+    <string name="vault_enable_fingerprint_prompt_body">Unlock your Private Vault instantly with your fingerprint. Your 4-digit Vault PIN remains the only fallback.</string>
+    <string name="vault_biometric_enable_title">Enable Fingerprint Unlock</string>
+    <string name="vault_biometric_enable_subtitle">Confirm your fingerprint for Private Vault</string>
+    <string name="vault_biometric_unlock_title">Unlock Private Vault</string>
+    <string name="vault_biometric_unlock_subtitle">Confirm your fingerprint to continue</string>
+    <string name="vault_biometric_fallback_pin">Use Vault PIN</string>
+    <string name="vault_pin_create_new_title">Create New 4-Digit Vault PIN</string>
+    <string name="vault_pin_setup_title">Set Up Private Folder Vault</string>
+    <string name="vault_pin_confirm_title">Confirm Your 4-Digit PIN</string>
+    <string name="vault_pin_enter_setup_desc">Enter a 4-digit PIN to encrypt access to your Private Folder</string>
+    <string name="vault_pin_reenter_desc">Re-enter your 4-digit PIN to confirm</string>
+    <string name="vault_pin_mismatch_error">PINs did not match. Try again.</string>
+    <string name="vault_pin_unlock_desc">Enter your 4-digit PIN for instant auto-unlock</string>
+    <string name="vault_pin_incorrect_error">Incorrect 4-digit PIN</string>
+    <string name="vault_unlock_with_recovery">Unlock with Recovery Passcode</string>
+    <string name="vault_recovery_passcode_title">Vault Recovery Passcode</string>
+    <string name="vault_recovery_phrase_hint">Enter recovery phrase…</string>
+    <string name="vault_recovery_mismatch_error">Recovery phrase did not match</string>
+    <string name="vault_unlock_action">Unlock Vault</string>
+    <string name="vault_empty_title">Your Private Vault is Empty</string>
+    <string name="vault_empty_body">Videos moved here are hidden from Home, Folders, Search, and History whenever the Vault is locked.</string>
+    <string name="vault_select_videos_cta">+ Select Videos to Hide</string>
+    <string name="vault_move_videos_title">Move Videos to Private Vault</string>
+    <string name="vault_restore_to_public">Restore to Public</string>
+    <string name="vault_delete_confirm_body">%1$s will be permanently deleted from Private Vault storage. This cannot be undone.</string>
+    <string name="vault_cd_add_videos">Add Videos to Vault</string>
+    <string name="vault_cd_select_video">Select Vault Video</string>
+    <string name="vault_cd_video_actions">Vault Video Actions</string>
+    <string name="vault_cd_restore_selected">Restore Selected</string>
+    <string name="vault_cd_delete_selected">Delete Selected</string>
+    <string name="vault_cd_unlock_fingerprint">Unlock with Fingerprint</string>
+    <string name="vault_biometric_too_many_attempts_later">Too many attempts — try again later.</string>
+    <string name="vault_biometric_too_many_attempts_pin">Too many attempts — enter your Vault PIN</string>
+
+    <plurals name="vault_delete_videos_dialog_title">
+        <item quantity="one">Delete Vault Video?</item>
+        <item quantity="other">Delete %d Vault Videos?</item>
+    </plurals>
+    <plurals name="vault_lock_n_videos">
+        <item quantity="one">Lock %d Video</item>
+        <item quantity="other">Lock %d Videos</item>
+    </plurals>
+
+    <!-- Toolkit Hub -->
+    <string name="stream_direct_url_label">Direct Stream URL</string>
+    <string name="stream_direct_url_hint">Paste direct .mp4 / .m3u8 / .mkv / .webm URL</string>
+    <string name="cd_clear_url">Clear URL</string>
+    <string name="stream_custom_title_optional">Custom Stream Title (Optional)</string>
+    <string name="stream_custom_title_hint">Leave blank to auto-detect video title</string>
+    <string name="stream_recent_header_format">RECENT &amp; FAVORITE NETWORK STREAMS (%1$d)</string>
+    <string name="stream_empty_body">No custom network streams saved yet. Launch any YouTube, HLS, or direct video URL above to save it to your history.</string>
+    <string name="cd_favorite_stream">Favorite Stream</string>
+    <string name="cd_remove_stream">Remove Stream</string>
+    <string name="media_storage_breakdown_title">STORAGE ANALYZER BREAKDOWN</string>
+    <string name="media_stat_large_format">● Large (&gt;500MB): %1$d</string>
+    <string name="media_stat_completed_format">● Completed: %1$d</string>
+    <string name="media_stat_duplicates_format">● Duplicates: %1$d</string>
+    <string name="action_move_to_vault">Move to Vault</string>
+    <string name="music_mode_title">Background Audio Music Mode</string>
+    <string name="music_mode_subtitle">Stream any folder or playlist as a pure audio queue in the bottom mini-player</string>
+    <string name="music_section_folders">PLAY FOLDER AS AUDIO QUEUE</string>
+    <string name="music_section_playlists">PLAY PLAYLIST AS AUDIO QUEUE</string>
+    <string name="cd_play_audio">Play Audio</string>
+
+    <!-- Toasts & ViewModel Messages -->
+    <string name="external_video_fallback">External Video</string>
+    <string name="toast_video_unavailable_home">Video unavailable — returned to Home</string>
+    <string name="toast_folder_hidden">Hidden \"%1$s\"</string>
+    <string name="toast_folder_already_watched">\"%1$s\" is already watched</string>
+    <string name="toast_marked_folder_watched">Marked %1$s in \"%2$s\" as Watched</string>
+    <string name="toast_marked_videos_watched">Marked %1$s as Watched</string>
+    <string name="toast_marked_videos_unwatched">Marked %1$s as Unwatched</string>
+    <string name="toast_folder_hidden_settings_hint">Folder hidden — unhide anytime in Settings › List &amp; Scanner › Folders</string>
+    <string name="toast_folders_hidden_settings_hint">%1$s hidden — unhide anytime in Settings › List &amp; Scanner › Folders</string>
+    <string name="toast_storage_permission_hidden">Storage permission required to scan hidden folders</string>
+    <string name="toast_bg_music_mode_playing">Playing in Background Music Mode: %1$s</string>
+    <string name="toast_pip_disabled_vault">PiP is disabled for Private Vault</string>
+    <string name="toast_unsupported_webpage">Direct media stream URLs only (.mp4, .m3u8, .mkv). Webpage links are not supported.</string>
+    <string name="toast_renamed_to">Renamed to \"%1$s\"</string>
+    <string name="toast_deleted_single">Deleted \"%1$s\"</string>
+    <string name="toast_deleted_single_vault">Deleted \"%1$s\" from Vault</string>
+    <string name="toast_removed_from_history">Removed from History</string>
+    <string name="toast_history_cleared">Watch History &amp; Positions Cleared</string>
+    <string name="toast_bg_play_disabled_vault">Background play disabled for Private Vault</string>
+    <string name="toast_bg_audio_on">Background Audio Play: ON</string>
+    <string name="toast_bg_audio_off">Background Audio Play: OFF</string>
+    <string name="toast_eyecare_on">Eye-Care Night Mode: ON</string>
+    <string name="toast_eyecare_off">Eye-Care Night Mode: OFF</string>
+    <string name="toast_double_tap_skip">Double-Tap Skip: %1$ds</string>
+    <string name="toast_placed_on_hud">Placed %1$s on HUD</string>
+    <string name="toast_moved_to_ribbon">Moved %1$s to Quick Ribbon</string>
+    <string name="toast_hud_slots_filled">All HUD slots are filled — tap (-) on a HUD icon first</string>
+    <string name="toast_vault_new_biometric">New biometric detected — enter your Vault PIN</string>
+    <string name="toast_vault_locate_failed">Could not locate \"%1$s\" on storage</string>
+    <string name="toast_vault_lock_safe_failed">Could not lock \"%1$s\" safely</string>
+    <string name="toast_vault_not_enough_space">Not enough free space to lock \"%1$s\" from external storage (need %2$s)</string>
+    <string name="toast_vault_header_lock_failed">Could not header-lock \"%1$s\"</string>
+    <string name="toast_vault_copy_failed">Could not copy \"%1$s\" to Vault</string>
+    <string name="toast_vault_move_failed">Could not move \"%1$s\" to Vault</string>
+    <string name="toast_vault_restore_failed">Could not restore video to original folder</string>
+    <string name="toast_vault_restore_partial">Restored %1$s; %2$d failed</string>
+    <string name="toast_pinned_to_top">Pinned to top</string>
+    <string name="toast_unpinned">Unpinned</string>
+    <string name="toast_added_favorites_star">Added to Favorites ⭐</string>
+    <string name="toast_added_favorites">Added to Favorites</string>
+    <string name="toast_removed_favorites">Removed from Favorites</string>
+    <string name="toast_added_watch_later_clock">Added to Watch Later 🕒</string>
+    <string name="toast_removed_watch_later">Removed from Watch Later</string>
+    <string name="toast_playlist_created">Playlist Created: %1$s</string>
+    <string name="toast_playlist_updated">Playlist Updated</string>
+    <string name="toast_playlist_deleted">Playlist Deleted</string>
+    <string name="toast_added_videos_to_playlist">Added %1$s to %2$s</string>
+    <string name="toast_settings_reset_defaults">All Settings Reset to Factory Defaults</string>
+    <string name="toast_display_colors_reset">Display Colors Reset</string>
+    <string name="toast_bookmark_saved">Bookmark Saved: %1$s</string>
+    <string name="toast_clip_snapshot_logged">Clip Snapshot Logged at %1$s</string>
+    <string name="toast_bookmark_removed">Bookmark Removed</string>
+    <string name="update_checking">Checking for updates…</string>
+    <string name="update_up_to_date">You\'re up to date!</string>
+    <string name="update_network_error">Couldn\'t reach server — check your connection</string>
+    <string name="update_open_link_failed">Couldn\'t open link</string>
+    <string name="update_open_browser_failed">Couldn\'t open browser link</string>
+    <string name="update_no_compatible_apk">No compatible APK download link found for this device.</string>
+    <string name="update_open_installer_failed">Couldn\'t open Android package installer.</string>
+    <string name="update_launch_installer_failed">Couldn\'t launch package installer. Try opening in browser.</string>
+    <string name="update_install_unknown_apps">Open Settings → Install unknown apps for Onyx</string>
+    <string name="toast_file_no_longer_exists">File no longer exists</string>
+    <string name="update_download_interrupted">Download interrupted. Check your connection and retry.</string>
+
+    <plurals name="toast_deleted_videos">
+        <item quantity="one">Deleted %d video</item>
+        <item quantity="other">Deleted %d videos</item>
+    </plurals>
+    <plurals name="toast_deleted_videos_vault">
+        <item quantity="one">Deleted %d video from Vault</item>
+        <item quantity="other">Deleted %d videos from Vault</item>
+    </plurals>
+    <plurals name="toast_added_videos_favorites">
+        <item quantity="one">Added %d video to Favorites</item>
+        <item quantity="other">Added %d videos to Favorites</item>
+    </plurals>
+    <plurals name="toast_removed_videos_favorites">
+        <item quantity="one">Removed %d video from Favorites</item>
+        <item quantity="other">Removed %d videos from Favorites</item>
+    </plurals>
 </resources>

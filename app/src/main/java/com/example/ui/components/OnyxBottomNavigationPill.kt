@@ -68,6 +68,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.stringResource
+import com.example.R
 import com.example.model.AppUiTheme
 import com.example.model.BottomTab
 import com.example.ui.theme.LocalOnyxThemeState
@@ -90,6 +92,17 @@ private const val M3E_DOCK_PILL_MAX_POP_X = 0.055f
 private const val M3E_DOCK_PILL_MAX_POP_Y = 0.025f
 private const val DOCK_PILL_DRAG_LIFT = 0.04f
 private const val DOCK_ICON_ARRIVAL_DELAY_MS = 45
+
+private fun bottomTabLabelRes(tab: BottomTab): Int = when (tab) {
+    BottomTab.HOME -> R.string.tab_home
+    BottomTab.HISTORY -> R.string.tab_history
+    BottomTab.SEARCH -> R.string.tab_search
+    BottomTab.SETTINGS -> R.string.tab_settings
+    BottomTab.VAULT -> R.string.tab_vault
+    BottomTab.PLAYLISTS -> R.string.tab_playlists
+    BottomTab.ALL_VIDEOS -> R.string.tab_all_videos
+    BottomTab.FAVORITES -> R.string.tab_favorites
+}
 
 fun onyxDockPillHeightDp(
     showLabels: Boolean,
@@ -521,6 +534,37 @@ fun OnyxBottomNavigationPill(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center
                             ) {
+                                    val tabLabel = stringResource(bottomTabLabelRes(tab))
+                                    OnyxDockAnimatedIcon(
+                                        tab = tab,
+                                        isSelected = visuallySelected,
+                                        baseInk = contentColor,
+                                        accentColor = iconAccentColor,
+                                        pillBackgroundColor = onyxTheme.activeTabPillColor,
+                                        isLightTheme = onyxTheme.isLightTheme,
+                                        triggerKey = tabTriggerKey,
+                                        arrivalDelayMs = tabArrivalDelay,
+                                        animationsEnabled = animationsEnabled,
+                                        contentDescription = tabLabel,
+                                        modifier = Modifier.size(iconSize)
+                                    )
+                                    Spacer(modifier = Modifier.height(spacerDp))
+                                    OnyxAutoSizeText(
+                                        text = tabLabel,
+                                        fontFamily = SpaceGroteskFontFamily,
+                                        fontWeight = if (isM3Expressive && visuallySelected) FontWeight.SemiBold else FontWeight.Medium,
+                                        maxFontSize = labelSp,
+                                        minFontSize = 8.sp,
+                                        color = contentColor,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Clip
+                                    )
+                                }
+                            } else {
+                                val baseIconDp = if (isDenseFiveTabLayout) 23f else 25f
+                                val iconSize = (baseIconDp * heightScale.coerceIn(0.82f, 1.24f)).dp
+                                val tabLabel = stringResource(bottomTabLabelRes(tab))
                                 OnyxDockAnimatedIcon(
                                     tab = tab,
                                     isSelected = visuallySelected,
@@ -531,39 +575,10 @@ fun OnyxBottomNavigationPill(
                                     triggerKey = tabTriggerKey,
                                     arrivalDelayMs = tabArrivalDelay,
                                     animationsEnabled = animationsEnabled,
-                                    contentDescription = tab.label,
+                                    contentDescription = tabLabel,
                                     modifier = Modifier.size(iconSize)
                                 )
-                                Spacer(modifier = Modifier.height(spacerDp))
-                                OnyxAutoSizeText(
-                                    text = tab.label,
-                                    fontFamily = SpaceGroteskFontFamily,
-                                    fontWeight = if (isM3Expressive && visuallySelected) FontWeight.SemiBold else FontWeight.Medium,
-                                    maxFontSize = labelSp,
-                                    minFontSize = 8.sp,
-                                    color = contentColor,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Clip
-                                )
                             }
-                        } else {
-                            val baseIconDp = if (isDenseFiveTabLayout) 23f else 25f
-                            val iconSize = (baseIconDp * heightScale.coerceIn(0.82f, 1.24f)).dp
-                            OnyxDockAnimatedIcon(
-                                tab = tab,
-                                isSelected = visuallySelected,
-                                baseInk = contentColor,
-                                accentColor = iconAccentColor,
-                                pillBackgroundColor = onyxTheme.activeTabPillColor,
-                                isLightTheme = onyxTheme.isLightTheme,
-                                triggerKey = tabTriggerKey,
-                                arrivalDelayMs = tabArrivalDelay,
-                                animationsEnabled = animationsEnabled,
-                                contentDescription = tab.label,
-                                modifier = Modifier.size(iconSize)
-                            )
-                        }
                     }
                 }
             }

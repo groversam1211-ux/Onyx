@@ -58,10 +58,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.CustomStreamEntry
 import com.example.data.NetworkStreamThumbnail
 import com.example.model.DecoderMode
@@ -151,7 +154,7 @@ fun NetworkStreamHubScreen(
                     .padding(16.dp)
             ) {
                 Text(
-                    text = "(DIRECT URL • .M3U8 • .MP4 • .MKV • .WEBM)",
+                    text = stringResource(R.string.network_stream_modal_formats),
                     fontFamily = JetBrainsMonoFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 11.sp,
@@ -162,10 +165,10 @@ fun NetworkStreamHubScreen(
                 OutlinedTextField(
                     value = urlInput,
                     onValueChange = { urlInput = it },
-                    label = { Text("Direct Stream URL") },
+                    label = { Text(stringResource(R.string.stream_direct_url_label)) },
                     placeholder = {
                         Text(
-                            text = "Paste direct .mp4 / .m3u8 / .mkv / .webm URL",
+                            text = stringResource(R.string.stream_direct_url_hint),
                             color = TextMuted,
                             fontSize = 12.sp
                         )
@@ -179,7 +182,7 @@ fun NetworkStreamHubScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Close,
-                                        contentDescription = "Clear URL",
+                                        contentDescription = stringResource(R.string.cd_clear_url),
                                         tint = TextSecondary,
                                         modifier = Modifier.size(16.dp)
                                     )
@@ -198,7 +201,7 @@ fun NetworkStreamHubScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.ContentPaste,
-                                    contentDescription = "Paste URL",
+                                    contentDescription = stringResource(R.string.cd_paste_url),
                                     tint = NocturneCyan,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -222,10 +225,10 @@ fun NetworkStreamHubScreen(
                 OutlinedTextField(
                     value = titleInput,
                     onValueChange = { titleInput = it },
-                    label = { Text("Custom Stream Title (Optional)") },
+                    label = { Text(stringResource(R.string.stream_custom_title_optional)) },
                     placeholder = {
                         Text(
-                            text = "Leave blank to auto-detect video title",
+                            text = stringResource(R.string.stream_custom_title_hint),
                             color = TextMuted,
                             fontSize = 12.sp
                         )
@@ -265,7 +268,7 @@ fun NetworkStreamHubScreen(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Play Stream",
+                        text = stringResource(R.string.action_play_stream),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
@@ -277,7 +280,7 @@ fun NetworkStreamHubScreen(
 
         item {
             Text(
-                text = "RECENT & FAVORITE NETWORK STREAMS (${recentStreams.size})",
+                text = stringResource(R.string.stream_recent_header_format, recentStreams.size),
                 fontFamily = JetBrainsMonoFontFamily,
                 fontWeight = FontWeight.Bold,
                 fontSize = 11.sp,
@@ -295,7 +298,7 @@ fun NetworkStreamHubScreen(
                         .padding(20.dp)
                 ) {
                     Text(
-                        text = "No custom network streams saved yet. Launch any YouTube, HLS, or direct video URL above to save it to your history.",
+                        text = stringResource(R.string.stream_empty_body),
                         fontSize = 13.sp,
                         color = TextSecondary
                     )
@@ -360,7 +363,7 @@ fun NetworkStreamHubScreen(
                     ) {
                         Icon(
                             imageVector = if (isFav) Icons.Default.Star else Icons.Default.StarBorder,
-                            contentDescription = "Favorite Stream",
+                            contentDescription = stringResource(R.string.cd_favorite_stream),
                             tint = if (isFav) NocturneAmber else TextSecondary,
                             modifier = Modifier.size(19.dp)
                         )
@@ -371,7 +374,7 @@ fun NetworkStreamHubScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.DeleteOutline,
-                            contentDescription = "Remove Stream",
+                            contentDescription = stringResource(R.string.cd_remove_stream),
                             tint = NocturneCoral,
                             modifier = Modifier.size(18.dp)
                         )
@@ -446,7 +449,7 @@ fun MediaManagerScreen(
             ) {
                 Column {
                     Text(
-                        text = "STORAGE ANALYZER BREAKDOWN",
+                        text = stringResource(R.string.media_storage_breakdown_title),
                         fontFamily = JetBrainsMonoFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.sp,
@@ -501,26 +504,35 @@ fun MediaManagerScreen(
             Spacer(modifier = Modifier.height(8.dp))
 
             Row(
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = "● Large (>500MB): ${largeVideos.size}",
+                    text = stringResource(R.string.media_stat_large_format, largeVideos.size),
                     fontFamily = JetBrainsMonoFontFamily,
                     fontSize = 10.sp,
-                    color = NocturneCoral
+                    color = NocturneCoral,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
                 Text(
-                    text = "● Completed: ${completedVideos.size}",
+                    text = stringResource(R.string.media_stat_completed_format, completedVideos.size),
                     fontFamily = JetBrainsMonoFontFamily,
                     fontSize = 10.sp,
-                    color = NocturneEmerald
+                    color = NocturneEmerald,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
                 Text(
-                    text = "● Duplicates: ${duplicateVideos.size}",
+                    text = stringResource(R.string.media_stat_duplicates_format, duplicateVideos.size),
                     fontFamily = JetBrainsMonoFontFamily,
                     fontSize = 10.sp,
-                    color = NocturneAmber
+                    color = NocturneAmber,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
             }
         }
@@ -610,7 +622,10 @@ fun MediaManagerScreen(
                                     .padding(horizontal = 8.dp, vertical = 3.dp)
                             ) {
                                 Text(
-                                    text = if (video.watchStatus == WatchStatus.WATCHED) "Mark Unwatched" else "Mark Watched",
+                                    text = stringResource(
+                                        if (video.watchStatus == WatchStatus.WATCHED) R.string.menu_mark_unwatched
+                                        else R.string.menu_mark_watched
+                                    ),
                                     fontSize = 10.sp,
                                     color = NocturneEmerald
                                 )
@@ -623,7 +638,7 @@ fun MediaManagerScreen(
                                     .padding(horizontal = 8.dp, vertical = 3.dp)
                             ) {
                                 Text(
-                                    text = "Move to Vault",
+                                    text = stringResource(R.string.action_move_to_vault),
                                     fontSize = 10.sp,
                                     color = NocturneAmber
                                 )
@@ -697,14 +712,14 @@ fun BackgroundMusicModeScreen(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Text(
-                            text = "Background Audio Music Mode",
+                            text = stringResource(R.string.music_mode_title),
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 16.sp,
                             color = TextPrimary
                         )
                         Text(
-                            text = "Stream any folder or playlist as a pure audio queue in the bottom mini-player",
+                            text = stringResource(R.string.music_mode_subtitle),
                             fontSize = 11.sp,
                             color = TextSecondary
                         )
@@ -719,7 +734,7 @@ fun BackgroundMusicModeScreen(
 
         item {
             Text(
-                text = "PLAY FOLDER AS AUDIO QUEUE",
+                text = stringResource(R.string.music_section_folders),
                 fontFamily = JetBrainsMonoFontFamily,
                 fontWeight = FontWeight.Bold,
                 fontSize = 11.sp,
@@ -756,7 +771,7 @@ fun BackgroundMusicModeScreen(
                             color = TextPrimary
                         )
                         Text(
-                            text = "${folder.videoCount} audio streams",
+                            text = pluralStringResource(R.plurals.audio_stream_count, folder.videoCount, folder.videoCount),
                             fontFamily = JetBrainsMonoFontFamily,
                             fontSize = 11.sp,
                             color = TextSecondary
@@ -770,7 +785,7 @@ fun BackgroundMusicModeScreen(
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                 ) {
                     Text(
-                        text = "Listen",
+                        text = stringResource(R.string.action_listen),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp,
@@ -784,7 +799,7 @@ fun BackgroundMusicModeScreen(
             item {
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "PLAY PLAYLIST AS AUDIO QUEUE",
+                    text = stringResource(R.string.music_section_playlists),
                     fontFamily = JetBrainsMonoFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 11.sp,
@@ -815,7 +830,7 @@ fun BackgroundMusicModeScreen(
                             color = TextPrimary
                         )
                         Text(
-                            text = "${tracks.size} tracks",
+                            text = pluralStringResource(R.plurals.track_count, tracks.size, tracks.size),
                             fontFamily = JetBrainsMonoFontFamily,
                             fontSize = 11.sp,
                             color = TextSecondary
@@ -823,7 +838,7 @@ fun BackgroundMusicModeScreen(
                     }
                     Icon(
                         imageVector = Icons.Default.PlayArrow,
-                        contentDescription = "Play Audio",
+                        contentDescription = stringResource(R.string.cd_play_audio),
                         tint = NocturneCyan
                     )
                 }

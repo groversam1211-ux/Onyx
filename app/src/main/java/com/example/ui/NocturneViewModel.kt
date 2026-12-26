@@ -23,13 +23,17 @@ import android.widget.Toast
 import java.util.Calendar
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
+import androidx.annotation.PluralsRes
+import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.R
 import com.example.data.ActivePlayerSessionSnapshot
+import com.example.locale.OnyxLocaleManager
 import com.example.data.BackupExportResult
 import com.example.data.BackupRestoreResult
 import com.example.data.CustomStreamEntry
@@ -1069,6 +1073,12 @@ class NocturneViewModel @JvmOverloads constructor(
     private val _vaultBiometricNotice = MutableStateFlow<String?>(null)
     val vaultBiometricNotice: StateFlow<String?> = _vaultBiometricNotice.asStateFlow()
 
+    private fun localizedString(@StringRes resId: Int, vararg args: Any): String =
+        OnyxLocaleManager.getLocalizedContext(getApplication()).getString(resId, *args)
+
+    private fun localizedPlural(@PluralsRes resId: Int, quantity: Int, vararg args: Any): String =
+        OnyxLocaleManager.getLocalizedContext(getApplication()).resources.getQuantityString(resId, quantity, *args)
+
     private val _isPlayingFromVault = MutableStateFlow(false)
     val isPlayingFromVault: StateFlow<Boolean> = _isPlayingFromVault.asStateFlow()
 
@@ -1224,7 +1234,7 @@ class NocturneViewModel @JvmOverloads constructor(
 
         // Android 7-10: relies on existing READ_EXTERNAL_STORAGE permission
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R && !checkVideoPermission(getApplication())) {
-            playerEngine.showGlassToast("Storage permission required to scan hidden folders")
+            playerEngine.showGlassToast(localizedString(R.string.toast_storage_permission_hidden))
             return
         }
 
@@ -3557,7 +3567,7 @@ class NocturneViewModel @JvmOverloads constructor(
             if (_globalSettings.value.rememberState.backgroundPlay) {
                 prefs.backgroundPlayEnabled = true
             }
-            playerEngine.showGlassToast("Playing in Background Music Mode: ${video.title}")
+            playerEngine.showGlassToast(localizedString(R.string.toast_bg_music_mode_playing, video.title))
         } else {
             com.example.player.resolvePreferredPlayerOrientation(
                 defaultOrientation = _globalSettings.value.defaultOrientation,
@@ -3680,7 +3690,7 @@ class NocturneViewModel @JvmOverloads constructor(
     ) {
         val app = getApplication<Application>()
         val uri = request.uri
-        val resolvedName = request.title.ifBlank { "External Video" }
+        val resolvedName = request.title.ifBlank { localizedString(R.string.external_video_fallback) }
         val cleanTitle = if (request.hasExplicitTitle) {
             resolvedName
         } else {
@@ -4020,7 +4030,7 @@ class NocturneViewModel @JvmOverloads constructor(
         initiatedByUserLeave: Boolean = false
     ): Boolean {
         if (_isPlayingFromVault.value) {
-            playerEngine.showGlassToast("PiP is disabled for Private Vault", isCritical = true)
+            playerEngine.showGlassToast(localizedString(R.string.toast_pip_disabled_vault), isCritical = true)
             return false
         }
         if (!com.example.player.OnyxSystemPipController.isSystemPipSupported(activity)) {
@@ -4118,7 +4128,7 @@ class NocturneViewModel @JvmOverloads constructor(
         moveToBack: Boolean = true
     ): Boolean {
         if (_isPlayingFromVault.value) {
-            playerEngine.showGlassToast("PiP is disabled for Private Vault", isCritical = true)
+            playerEngine.showGlassToast(localizedString(R.string.toast_pip_disabled_vault), isCritical = true)
             return false
         }
         closeDedicatedSystemPipIfActive(pausePlayback = false)
@@ -4471,7 +4481,7 @@ class NocturneViewModel @JvmOverloads constructor(
                 }
 
                 // DELETED-FILE FALLBACK PATH: Show Toast & walk reverse-chronological WatchHistory chain
-                showShortSystemToast("File no longer exists")
+                showShortSystemToast(localizedString(R.string.toast_file_no_longer_exists))
                 val chainCandidates = buildInternalResumeHistoryChain(primaryTarget)
                 val result = resolveFirstAccessibleResumeCandidate(chainCandidates) { item ->
                     isVideoUriAccessible(app, item.uri, item.path)
@@ -4541,7 +4551,7 @@ class NocturneViewModel @JvmOverloads constructor(
                     return@launch
                 }
 
-                showShortSystemToast("File no longer exists")
+                showShortSystemToast(localizedString(R.string.toast_file_no_longer_exists))
                 val deadSet = linkedSetOf(uriStr)
                 val wasLastPlayed = _lastPlayedVideo.value?.uri?.toString() == uriStr ||
                     prefs.lastPublicLocalVideoUri == uriStr ||
@@ -4595,7 +4605,7 @@ class NocturneViewModel @JvmOverloads constructor(
 
         if (NetworkStreamResolver.isUnsupportedWebpageUrl(trimmedUrl)) {
             playerEngine.showGlassToast(
-                NetworkStreamResolver.UNSUPPORTED_WEBPAGE_TOAST,
+                localizedString(R.string.toast_unsupported_webpage),
                 isCritical = true
             )
             return
@@ -4785,7 +4795,7 @@ class NocturneViewModel @JvmOverloads constructor(
             }
             _pinnedVideos.value = nextPinned
         }
-        playerEngine.showGlassToast("Renamed to \"$cleanTitle\"")
+        playerEngine.showGlassToast(localizedString(R.string.toast_renamed_to, cleanTitle))
 
         // 2. Perform MediaStore / filesystem rename, prefs migration, and silent MediaScannerConnection on Dispatchers.IO
         val app = getApplication<Application>()
@@ -5185,8 +5195,8 @@ class NocturneViewModel @JvmOverloads constructor(
         clearMultiSelection()
         optimisticallyRemoveFromPublicLists(deletedIdentifiers, closeIfSelectedFolderEmpty = true)
         playerEngine.showGlassToast(
-            if (videos.size == 1) "Deleted \"${videos.first().title}\""
-            else "Deleted ${videos.size} videos"
+            if (videos.size == 1) localizedString(R.string.toast_deleted_single, videos.first().title)
+            else localizedPlural(R.plurals.toast_deleted_videos, videos.size, videos.size)
         )
 
         // 2. Offload prefs writes, thumbnail cache eviction, and disk/MediaStore deletion to Dispatchers.IO
@@ -5297,7 +5307,7 @@ class NocturneViewModel @JvmOverloads constructor(
             lastPlayedTimestamp = 0L,
             explicitWatched = null
         )
-        playerEngine.showGlassToast("Removed from History")
+        playerEngine.showGlassToast(localizedString(R.string.toast_removed_from_history))
         viewModelScope.launch(Dispatchers.IO) {
             prefs.removeVideoFromHistory(uriStr)
         }
@@ -5345,7 +5355,7 @@ class NocturneViewModel @JvmOverloads constructor(
     fun clearWatchHistory() {
         prefs.clearWatchHistory()
         refreshSavedMetadataOnItems()
-        playerEngine.showGlassToast("Watch History & Positions Cleared")
+        playerEngine.showGlassToast(localizedString(R.string.toast_history_cleared))
     }
 
     fun toggleBackgroundPlay() {
@@ -5357,7 +5367,7 @@ class NocturneViewModel @JvmOverloads constructor(
                 owner = playerEngine,
                 clearActivePlayer = false
             )
-            playerEngine.showGlassToast("Background play disabled for Private Vault", isCritical = true)
+            playerEngine.showGlassToast(localizedString(R.string.toast_bg_play_disabled_vault), isCritical = true)
             return
         }
         val next = !_isBackgroundPlayEnabled.value
@@ -5377,7 +5387,7 @@ class NocturneViewModel @JvmOverloads constructor(
             )
         }
         playerEngine.showGlassToast(
-            if (next) "Background Audio Play: ON" else "Background Audio Play: OFF"
+            localizedString(if (next) R.string.toast_bg_audio_on else R.string.toast_bg_audio_off)
         )
     }
 
@@ -5398,14 +5408,14 @@ class NocturneViewModel @JvmOverloads constructor(
             prefs.nightModeEnabled = next
         }
         playerEngine.showGlassToast(
-            if (next) "Eye-Care Night Mode: ON" else "Eye-Care Night Mode: OFF"
+            localizedString(if (next) R.string.toast_eyecare_on else R.string.toast_eyecare_off)
         )
     }
 
     fun setDoubleTapSkipSeconds(seconds: Int) {
         _doubleTapSkipSec.value = seconds
         updateGestureConfig { it.copy(doubleTapSkipSec = seconds) }
-        playerEngine.showGlassToast("Double-Tap Skip: ${seconds}s")
+        playerEngine.showGlassToast(localizedString(R.string.toast_double_tap_skip, seconds))
     }
 
     fun setVirtualBrightness(value: Float) {
@@ -5457,7 +5467,7 @@ class NocturneViewModel @JvmOverloads constructor(
         currentMap[fromSlot] = toItem
         _hudSlotAssignments.value = currentMap
         prefs.saveHudSlotAssignments(currentMap)
-        playerEngine.showGlassToast("Placed ${fromItem.label} on HUD")
+        playerEngine.showGlassToast(localizedString(R.string.toast_placed_on_hud, fromItem.label))
     }
 
     fun removeHudSlotToRibbon(slot: HudSlotPosition) {
@@ -5473,14 +5483,14 @@ class NocturneViewModel @JvmOverloads constructor(
             _pinnedRibbonItems.value = currentRibbon
             prefs.pinnedRibbonIds = currentRibbon.map { it.id }
         }
-        playerEngine.showGlassToast("Moved ${removedItem.label} to Quick Ribbon")
+        playerEngine.showGlassToast(localizedString(R.string.toast_moved_to_ribbon, removedItem.label))
     }
 
     fun assignRibbonItemToHudSlot(item: QuickActionItem, targetSlot: HudSlotPosition? = null) {
         val currentMap = _hudSlotAssignments.value.toMutableMap()
         val slotToUse = targetSlot ?: HudSlotPosition.entries.firstOrNull { currentMap[it] == null }
         if (slotToUse == null) {
-            playerEngine.showGlassToast("All HUD slots are filled — tap (-) on a HUD icon first")
+            playerEngine.showGlassToast(localizedString(R.string.toast_hud_slots_filled))
             return
         }
         val previousItemInSlot = currentMap[slotToUse]
@@ -5501,7 +5511,7 @@ class NocturneViewModel @JvmOverloads constructor(
         }
         _pinnedRibbonItems.value = currentRibbon
         prefs.pinnedRibbonIds = currentRibbon.map { it.id }
-        playerEngine.showGlassToast("Placed ${item.label} on HUD")
+        playerEngine.showGlassToast(localizedString(R.string.toast_placed_on_hud, item.label))
     }
 
     fun applyHudSlotAssignments(
@@ -5621,7 +5631,7 @@ class NocturneViewModel @JvmOverloads constructor(
         prefs.vaultBiometricEnabled = false
         _isVaultBiometricEnabled.value = false
         com.example.security.OnyxVaultBiometricHelper.clearKeystoreGuard()
-        _vaultBiometricNotice.value = "New biometric detected — enter your Vault PIN"
+        _vaultBiometricNotice.value = localizedString(R.string.toast_vault_new_biometric)
     }
 
     fun postVaultBiometricNotice(message: String) {
@@ -5722,7 +5732,7 @@ class NocturneViewModel @JvmOverloads constructor(
                 val srcFile = originalFilePath.takeIf { it.isNotBlank() }?.let { File(it) }
                 if (srcFile == null || !srcFile.exists() || !srcFile.isFile) {
                     if (failureMessage == null) {
-                        failureMessage = "Could not locate \"${video.title}\" on storage"
+                        failureMessage = localizedString(R.string.toast_vault_locate_failed, video.title)
                     }
                     return@forEach
                 }
@@ -5758,7 +5768,7 @@ class NocturneViewModel @JvmOverloads constructor(
                         } catch (_: Throwable) {
                         }
                         if (failureMessage == null) {
-                            failureMessage = "Could not lock \"${video.title}\" safely"
+                            failureMessage = localizedString(R.string.toast_vault_lock_safe_failed, video.title)
                         }
                     }
                 } else {
@@ -5771,7 +5781,11 @@ class NocturneViewModel @JvmOverloads constructor(
                     }
                     if (availableBytes < requiredBytes) {
                         if (failureMessage == null) {
-                            failureMessage = "Not enough free space to lock \"${video.title}\" from external storage (need ${formatFileSize(requiredBytes)})"
+                            failureMessage = localizedString(
+                                R.string.toast_vault_not_enough_space,
+                                video.title,
+                                formatFileSize(requiredBytes)
+                            )
                         }
                     } else {
                         val tmpFile = File(primaryVaultDir, "$vaultId.tmp")
@@ -5802,17 +5816,17 @@ class NocturneViewModel @JvmOverloads constructor(
                                     } catch (_: Throwable) {
                                     }
                                     if (failureMessage == null) {
-                                        failureMessage = "Could not header-lock \"${video.title}\""
+                                        failureMessage = localizedString(R.string.toast_vault_header_lock_failed, video.title)
                                     }
                                 }
                             } else if (failureMessage == null) {
-                                failureMessage = "Could not copy \"${video.title}\" to Vault"
+                                failureMessage = localizedString(R.string.toast_vault_copy_failed, video.title)
                             }
                         } catch (ce: CancellationException) {
                             throw ce
                         } catch (_: Throwable) {
                             if (failureMessage == null) {
-                                failureMessage = "Could not move \"${video.title}\" to Vault"
+                                failureMessage = localizedString(R.string.toast_vault_move_failed, video.title)
                             }
                         } finally {
                             if (tmpFile.exists()) {
@@ -6412,14 +6426,18 @@ class NocturneViewModel @JvmOverloads constructor(
                             _showVaultAllFilesAccessDialog.value = true
                         } else {
                             playerEngine.showGlassToast(
-                                "Could not restore video to original folder",
+                                localizedString(R.string.toast_vault_restore_failed),
                                 isCritical = true
                             )
                         }
                     }
                     failedCount > 0 -> {
                         playerEngine.showGlassToast(
-                            "Restored $restoredCount video(s); $failedCount failed",
+                            localizedString(
+                                R.string.toast_vault_restore_partial,
+                                localizedPlural(R.plurals.video_count, restoredCount, restoredCount),
+                                failedCount
+                            ),
                             isCritical = true
                         )
                     }
@@ -6514,8 +6532,8 @@ class NocturneViewModel @JvmOverloads constructor(
             withContext(Dispatchers.Main) {
                 _lockedVaultUris.value = updated
                 playerEngine.showGlassToast(
-                    if (videos.size == 1) "Deleted \"${videos.first().title}\" from Vault"
-                    else "Deleted ${videos.size} videos from Vault"
+                    if (videos.size == 1) localizedString(R.string.toast_deleted_single_vault, videos.first().title)
+                    else localizedPlural(R.plurals.toast_deleted_videos_vault, videos.size, videos.size)
                 )
             }
         }
@@ -6645,8 +6663,10 @@ class NocturneViewModel @JvmOverloads constructor(
         clearMultiSelection()
         refreshSavedMetadataOnItems()
         playerEngine.showGlassToast(
-            if (watched) "Marked ${selected.size} video(s) Watched"
-            else "Marked ${selected.size} video(s) Unwatched"
+            localizedString(
+                if (watched) R.string.toast_marked_videos_watched else R.string.toast_marked_videos_unwatched,
+                localizedPlural(R.plurals.video_count, selected.size, selected.size)
+            )
         )
     }
 
@@ -6663,8 +6683,11 @@ class NocturneViewModel @JvmOverloads constructor(
         _favoriteVideoUris.value = updated
         clearMultiSelection()
         playerEngine.showGlassToast(
-            if (markFavorite) "Added ${selected.size} video(s) to Favorites"
-            else "Removed ${selected.size} video(s) from Favorites"
+            localizedPlural(
+                if (markFavorite) R.plurals.toast_added_videos_favorites else R.plurals.toast_removed_videos_favorites,
+                selected.size,
+                selected.size
+            )
         )
     }
 
@@ -6686,7 +6709,9 @@ class NocturneViewModel @JvmOverloads constructor(
         prefs.pinnedFolders = committed
         applySortingAndGrouping(_rawScannedVideos.value)
         if (showToast) {
-            playerEngine.showGlassToast(if (pinnedNow) "Pinned to top" else "Unpinned")
+            playerEngine.showGlassToast(
+                localizedString(if (pinnedNow) R.string.toast_pinned_to_top else R.string.toast_unpinned)
+            )
         }
     }
 
@@ -6708,7 +6733,9 @@ class NocturneViewModel @JvmOverloads constructor(
         prefs.pinnedVideos = committed
         applySortingAndGrouping(_rawScannedVideos.value)
         if (showToast) {
-            playerEngine.showGlassToast(if (pinnedNow) "Pinned to top" else "Unpinned")
+            playerEngine.showGlassToast(
+                localizedString(if (pinnedNow) R.string.toast_pinned_to_top else R.string.toast_unpinned)
+            )
         }
     }
 
@@ -6720,33 +6747,37 @@ class NocturneViewModel @JvmOverloads constructor(
         val updated = prefs.toggleFavoriteVideo(uriString)
         _favoriteVideoUris.value = updated
         val isFav = uriString in updated
-        playerEngine.showGlassToast(if (isFav) "Added to Favorites ⭐" else "Removed from Favorites")
+        playerEngine.showGlassToast(
+            localizedString(if (isFav) R.string.toast_added_favorites_star else R.string.toast_removed_favorites)
+        )
     }
 
     fun toggleWatchLaterVideo(uriString: String) {
         val updated = prefs.toggleWatchLaterVideo(uriString)
         _watchLaterVideoUris.value = updated
         val isAdded = uriString in updated
-        playerEngine.showGlassToast(if (isAdded) "Added to Watch Later 🕒" else "Removed from Watch Later")
+        playerEngine.showGlassToast(
+            localizedString(if (isAdded) R.string.toast_added_watch_later_clock else R.string.toast_removed_watch_later)
+        )
     }
 
     fun createPlaylist(name: String, description: String, initialUris: List<String> = emptyList()) {
         val updated = prefs.createCustomPlaylist(name, description, initialUris)
         _customPlaylists.value = updated
         clearMultiSelection()
-        playerEngine.showGlassToast("Playlist Created: $name")
+        playerEngine.showGlassToast(localizedString(R.string.toast_playlist_created, name))
     }
 
     fun renamePlaylist(playlistId: String, newName: String, newDescription: String) {
         val updated = prefs.renameCustomPlaylist(playlistId, newName, newDescription)
         _customPlaylists.value = updated
-        playerEngine.showGlassToast("Playlist Updated")
+        playerEngine.showGlassToast(localizedString(R.string.toast_playlist_updated))
     }
 
     fun deletePlaylist(playlistId: String) {
         val updated = prefs.deleteCustomPlaylist(playlistId)
         _customPlaylists.value = updated
-        playerEngine.showGlassToast("Playlist Deleted")
+        playerEngine.showGlassToast(localizedString(R.string.toast_playlist_deleted))
     }
 
     fun addVideosToPlaylist(playlistId: String, uris: Collection<String>) {
@@ -6754,8 +6785,14 @@ class NocturneViewModel @JvmOverloads constructor(
         val updated = prefs.addVideosToPlaylist(playlistId, uris)
         _customPlaylists.value = updated
         clearMultiSelection()
-        val plName = updated.find { it.id == playlistId }?.name ?: "Playlist"
-        playerEngine.showGlassToast("Added ${uris.size} video(s) to $plName")
+        val plName = updated.find { it.id == playlistId }?.name ?: localizedString(R.string.batch_playlist)
+        playerEngine.showGlassToast(
+            localizedString(
+                R.string.toast_added_videos_to_playlist,
+                localizedPlural(R.plurals.video_count, uris.size, uris.size),
+                plName
+            )
+        )
     }
 
     fun removeVideoFromPlaylist(playlistId: String, uriString: String) {
@@ -6777,7 +6814,9 @@ class NocturneViewModel @JvmOverloads constructor(
         val updated = prefs.setFavoriteVideo(uriString, isFavorite, insertIndex)
         _favoriteVideoUris.value = updated
         if (showToast) {
-            playerEngine.showGlassToast(if (isFavorite) "Added to Favorites" else "Removed from Favorites")
+            playerEngine.showGlassToast(
+                localizedString(if (isFavorite) R.string.toast_added_favorites else R.string.toast_removed_favorites)
+            )
         }
     }
 
@@ -7248,7 +7287,7 @@ class NocturneViewModel @JvmOverloads constructor(
         playerEngine.switchDecoder(DecoderMode.HW_PLUS)
         playerEngine.resetEqualizer()
         refreshLibrary()
-        playerEngine.showGlassToast("All Settings Reset to Factory Defaults")
+        playerEngine.showGlassToast(localizedString(R.string.toast_settings_reset_defaults))
     }
 
     // ========================================================================
@@ -7429,7 +7468,7 @@ class NocturneViewModel @JvmOverloads constructor(
 
     fun resetVideoColorFilters() {
         updateVideoDisplaySettings { it.withPresetApplied(VideoPicturePreset.ORIGINAL) }
-        playerEngine.showGlassToast("Display Colors Reset")
+        playerEngine.showGlassToast(localizedString(R.string.toast_display_colors_reset))
     }
 
     fun updateGestureConfig(transform: (GestureCustomizationConfig) -> GestureCustomizationConfig) {
@@ -7450,7 +7489,7 @@ class NocturneViewModel @JvmOverloads constructor(
         val label = customLabel.trim().ifBlank { "Scene @ ${formatDuration(pos)}" }
         val updated = prefs.addBookmark(video.uri.toString(), pos, label)
         _currentVideoBookmarks.value = updated
-        playerEngine.showGlassToast("Bookmark Saved: $label")
+        playerEngine.showGlassToast(localizedString(R.string.toast_bookmark_saved, label))
     }
 
     fun saveCutSnapshotMarker() {
@@ -7459,14 +7498,14 @@ class NocturneViewModel @JvmOverloads constructor(
         val label = "Cut / Snapshot (${playerEngine.videoWidth.value}x${playerEngine.videoHeight.value}) @ ${formatDuration(pos)}"
         val updated = prefs.addBookmark(video.uri.toString(), pos, label)
         _currentVideoBookmarks.value = updated
-        playerEngine.showGlassToast("Clip Snapshot Logged at ${formatDuration(pos)}")
+        playerEngine.showGlassToast(localizedString(R.string.toast_clip_snapshot_logged, formatDuration(pos)))
     }
 
     fun deleteBookmark(bookmarkId: String) {
         val video = playerEngine.currentVideo.value ?: return
         val updated = prefs.deleteBookmark(video.uri.toString(), bookmarkId)
         _currentVideoBookmarks.value = updated
-        playerEngine.showGlassToast("Bookmark Removed")
+        playerEngine.showGlassToast(localizedString(R.string.toast_bookmark_removed))
     }
 
     fun setAutoCheckUpdates(enabled: Boolean) {
@@ -7496,7 +7535,7 @@ class NocturneViewModel @JvmOverloads constructor(
         if (!ENABLE_IN_APP_UPDATER) return
         if (_isCheckingForUpdates.value) return
         _isCheckingForUpdates.value = true
-        _manualUpdateStatusMessage.value = "Checking for updates…"
+        _manualUpdateStatusMessage.value = localizedString(R.string.update_checking)
         viewModelScope.launch {
             val result = UpdateNoticeManager.fetchManifest()
             _isCheckingForUpdates.value = false
@@ -7515,17 +7554,18 @@ class NocturneViewModel @JvmOverloads constructor(
                     }
                     UpdateCheckOutcome.UpToDate,
                     UpdateCheckOutcome.Skipped -> {
-                        _manualUpdateStatusMessage.value = "You're up to date!"
-                        playerEngine.showGlassToast("You're up to date!")
+                        val msg = localizedString(R.string.update_up_to_date)
+                        _manualUpdateStatusMessage.value = msg
+                        playerEngine.showGlassToast(msg)
                     }
                     is UpdateCheckOutcome.NetworkError -> {
-                        val msg = "Couldn't reach server — check your connection"
+                        val msg = localizedString(R.string.update_network_error)
                         _manualUpdateStatusMessage.value = msg
                         playerEngine.showGlassToast(msg)
                     }
                 }
             }.onFailure {
-                val msg = "Couldn't reach server — check your connection"
+                val msg = localizedString(R.string.update_network_error)
                 _manualUpdateStatusMessage.value = msg
                 playerEngine.showGlassToast(msg)
             }
@@ -7556,14 +7596,14 @@ class NocturneViewModel @JvmOverloads constructor(
         _activeUpdateNotice.value = null
         _updateDownloadState.value = UpdateDownloadState.Idle
         if (!opened) {
-            playerEngine.showGlassToast("Couldn't open link")
+            playerEngine.showGlassToast(localizedString(R.string.update_open_link_failed))
         }
     }
 
     fun openUpdateFallbackUrl(url: String) {
         val opened = UpdateNoticeManager.openUrlInBrowser(getApplication(), url)
         if (!opened) {
-            playerEngine.showGlassToast("Couldn't open browser link")
+            playerEngine.showGlassToast(localizedString(R.string.update_open_browser_failed))
         }
     }
 
@@ -7573,7 +7613,7 @@ class NocturneViewModel @JvmOverloads constructor(
         val browserFallbackUrl = manifest.actionUrl.takeIf { it.isNotBlank() } ?: bestApkUrl
         if (bestApkUrl.isNullOrBlank()) {
             _updateDownloadState.value = UpdateDownloadState.Error(
-                message = "No compatible APK download link found for this device.",
+                message = localizedString(R.string.update_no_compatible_apk),
                 fallbackUrl = browserFallbackUrl
             )
             return
@@ -7600,7 +7640,7 @@ class NocturneViewModel @JvmOverloads constructor(
                         val launched = UpdateNoticeManager.launchApkInstaller(getApplication(), apkFile)
                         if (!launched) {
                             _updateDownloadState.value = UpdateDownloadState.Error(
-                                message = "Couldn't open Android package installer.",
+                                message = localizedString(R.string.update_open_installer_failed),
                                 fallbackUrl = browserFallbackUrl
                             )
                         }
@@ -7613,7 +7653,7 @@ class NocturneViewModel @JvmOverloads constructor(
                 }.onFailure { err ->
                     _updateDownloadState.value = UpdateDownloadState.Error(
                         message = err.message?.takeIf { it.isNotBlank() }
-                            ?: "Download interrupted. Check your connection and retry.",
+                            ?: localizedString(R.string.update_download_interrupted),
                         fallbackUrl = browserFallbackUrl
                     )
                 }
@@ -7634,7 +7674,7 @@ class NocturneViewModel @JvmOverloads constructor(
     fun openInstallPermissionSettings() {
         val opened = UpdateNoticeManager.openUnknownSourcesSettings(getApplication())
         if (!opened) {
-            playerEngine.showGlassToast("Open Settings → Install unknown apps for Onyx")
+            playerEngine.showGlassToast(localizedString(R.string.update_install_unknown_apps))
         }
     }
 
@@ -7660,7 +7700,7 @@ class NocturneViewModel @JvmOverloads constructor(
                 UpdateNoticeManager.selectBestApkUrl(it.apkUrls)
             }
             _updateDownloadState.value = UpdateDownloadState.Error(
-                message = "Couldn't launch package installer. Try opening in browser.",
+                message = localizedString(R.string.update_launch_installer_failed),
                 fallbackUrl = fallback
             )
         }
