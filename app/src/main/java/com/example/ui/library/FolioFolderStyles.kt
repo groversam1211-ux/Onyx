@@ -62,6 +62,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -96,11 +97,14 @@ import com.example.ui.components.performSelectionToggleHaptic
 import com.example.ui.components.rememberFolderSelectionProgress
 import com.example.ui.components.rememberUnselectedDimAlpha
 import com.example.ui.theme.AppThemePalette
+import com.example.ui.theme.AureoleCoatButtonDots
+import com.example.ui.theme.AureoleEarringGlint
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalOnyxThemeState
 import com.example.ui.theme.OnyxThemeState
 import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.buildPureGlassDiagonalRimBrush
+import com.example.ui.theme.resolveAureoleExtraColors
 import com.example.ui.theme.resolveM3eFolderPastelPair
 import com.example.ui.theme.resolveSolidFallbackBorderColor
 import com.example.ui.theme.resolveSolidFallbackSurfaceColor
@@ -1318,13 +1322,15 @@ internal fun FolioCompactStatusPills(
             } else {
                 Color(0xFFF6F7FB)
             }
+            val isAureolePill = onyxTheme.isAureoleTheme
+            val aureolePillColors = if (isAureolePill) resolveAureoleExtraColors(isLight) else null
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .clip(pillShape)
-                    .background(newBg)
+                    .background(if (isAureolePill && aureolePillColors != null) aureolePillColors.scarfBlue.copy(alpha = if (isLight) 0.92f else 0.88f) else newBg)
                     .then(
-                        if (!isM3E) {
+                        if (!isM3E && !isAureolePill) {
                             Modifier.border(
                                 width = borderWidth,
                                 color = newBorder,
@@ -1347,13 +1353,17 @@ internal fun FolioCompactStatusPills(
                     maxLines = 1,
                     softWrap = false,
                     style = FolioBadgeTextStyle,
-                    color = newText
+                    color = if (isAureolePill) Color(0xFF142130) else newText
                 )
             }
         }
         if (showLast) {
             val isM3E = onyxTheme.isMaterialExpressive
-            val lastBg = if (isM3E) {
+            val isAureolePill = onyxTheme.isAureoleTheme
+            val aureolePillColors = if (isAureolePill) resolveAureoleExtraColors(isLight) else null
+            val lastBg = if (isAureolePill) {
+                if (isLight) Color(0xFFF8EED6) else Color(0xFF332D22)
+            } else if (isM3E) {
                 onyxTheme.m3TertiaryContainer
             } else if (isLight) {
                 Color(0xFF161920)
@@ -1361,14 +1371,18 @@ internal fun FolioCompactStatusPills(
                 val accent = onyxTheme.accentColor
                 if (isWireframe || accent.luminance() < 0.28f) Color(0xFFF4F6FA) else accent
             }
-            val lastText = if (isM3E) {
+            val lastText = if (isAureolePill) {
+                if (isLight) Color(0xFF4C3A16) else Color(0xFFF3DFB1)
+            } else if (isM3E) {
                 onyxTheme.m3OnTertiaryContainer
             } else if (lastBg.luminance() > 0.52f) {
                 Color(0xFF0E1015)
             } else {
                 Color.White
             }
-            val lastBorder = if (isM3E) {
+            val lastBorder = if (isAureolePill && aureolePillColors != null) {
+                aureolePillColors.staffGold.copy(alpha = 0.78f)
+            } else if (isM3E) {
                 Color.Transparent
             } else if (isLight) {
                 Color.White.copy(alpha = 0.90f)
@@ -1395,19 +1409,30 @@ internal fun FolioCompactStatusPills(
                     )
                     .padding(horizontal = horizontalPad, vertical = verticalPad)
             ) {
-                OnyxAutoSizeText(
-                    text = stringResource(R.string.badge_last),
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    maxFontSize = 7.5.sp,
-                    minFontSize = 5.sp,
-                    letterSpacing = labelLetterSpacing,
-                    lineHeight = labelLineHeight,
-                    maxLines = 1,
-                    softWrap = false,
-                    style = FolioBadgeTextStyle,
-                    color = lastText
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    if (isAureolePill) {
+                        AureoleEarringGlint(
+                            isLight = isLight,
+                            modifier = Modifier.size(width = 4.dp, height = 7.dp)
+                        )
+                    }
+                    OnyxAutoSizeText(
+                        text = stringResource(R.string.badge_last),
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        maxFontSize = 7.5.sp,
+                        minFontSize = 5.sp,
+                        letterSpacing = labelLetterSpacing,
+                        lineHeight = labelLineHeight,
+                        maxLines = 1,
+                        softWrap = false,
+                        style = FolioBadgeTextStyle,
+                        color = lastText
+                    )
+                }
             }
         }
     }
@@ -1860,7 +1885,14 @@ internal fun OnyxFolioFolderCard(
                         } else {
                             val blurBrush = shaderBrushHolder.getOrCreate(glowBitmapState.value, size)
                             drawPath(frontFlapPath, color = themeSpec.backBaseColor)
-                            if (blurBrush != null) {
+                            if (onyxTheme.isAureoleTheme) {
+                                val aureolePalette = resolveAureoleExtraColors(onyxTheme.isLightTheme)
+                                val tint = aureolePalette.folderTintFor(data.bucketId.hashCode())
+                                drawPath(
+                                    path = frontFlapPath,
+                                    color = tint.copy(alpha = if (onyxTheme.isLightTheme) 0.22f else 0.14f)
+                                )
+                            } else if (blurBrush != null) {
                                 drawPath(frontFlapPath, brush = blurBrush)
                             } else {
                                 drawPath(frontFlapPath, brush = themeSpec.frostGlowFallback)
@@ -1870,6 +1902,14 @@ internal fun OnyxFolioFolderCard(
                                 dstOffset = IntOffset(-chromeEntry.padPx, -chromeEntry.padPx),
                                 dstSize = IntSize(chromeEntry.bitmap.width, chromeEntry.bitmap.height)
                             )
+                            if (onyxTheme.isAureoleTheme) {
+                                val gold = resolveAureoleExtraColors(onyxTheme.isLightTheme).staffGold
+                                drawPath(
+                                    path = frontFlapPath,
+                                    color = gold.copy(alpha = if (onyxTheme.isLightTheme) 0.56f else 0.42f),
+                                    style = Stroke(width = 1.dp.toPx(), join = StrokeJoin.Round)
+                                )
+                            }
                         }
                         // Subtle, refined highlight strictly along front S-curve lip (never on backTabPath)
                         val p = selectionProgressState.value
@@ -1913,7 +1953,11 @@ internal fun OnyxFolioFolderCard(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .fillMaxWidth()
-                    .padding(start = horizPad, end = horizPad, bottom = bottomPad)
+                    .padding(
+                        start = horizPad,
+                        end = if (onyxTheme.isAureoleTheme) horizPad + 16.dp else horizPad,
+                        bottom = bottomPad
+                    )
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -1951,6 +1995,17 @@ internal fun OnyxFolioFolderCard(
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
+            }
+
+            if (onyxTheme.isAureoleTheme) {
+                AureoleCoatButtonDots(
+                    isLight = onyxTheme.isLightTheme,
+                    dotSize = if (isMini) 2.8.dp else 3.2.dp,
+                    spacing = 3.5.dp,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = horizPad, bottom = bottomPad + 2.dp)
+                )
             }
 
             // Open top-right notch badges: opaque high-contrast pills across Classic & Mini (compact)

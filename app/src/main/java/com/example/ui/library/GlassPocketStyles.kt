@@ -488,6 +488,7 @@ internal fun pureGlassBleedAlpha(onyxTheme: OnyxThemeState): Float {
         HudGlassStyle.OBSIDIAN_ACRYLIC -> if (isLight) 0.62f else 0.58f
         HudGlassStyle.DEEP_OBSIDIAN -> if (isLight) 0.54f else 0.60f
         HudGlassStyle.MATERIAL_TONAL -> 1.0f
+        HudGlassStyle.STRAHL_GLASS -> if (isLight) 0.84f else 0.78f
     }
 }
 
@@ -572,6 +573,12 @@ internal fun pureGlassFrostedVeilBrush(onyxTheme: OnyxThemeState): Brush {
             topAlpha = 1f
             midAlpha = 1f
             bottomAlpha = 1f
+        }
+        HudGlassStyle.STRAHL_GLASS -> {
+            tintBase = if (isLight) Color(0xFFFAF7F0) else Color(0xFF1B202E)
+            topAlpha = if (isLight) 0.76f else 0.70f
+            midAlpha = if (isLight) 0.84f else 0.78f
+            bottomAlpha = if (isLight) 0.90f else 0.86f
         }
     }
     return Brush.verticalGradient(

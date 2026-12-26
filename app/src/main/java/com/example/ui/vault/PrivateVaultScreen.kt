@@ -101,6 +101,7 @@ import com.example.security.OnyxVaultBiometricHelper
 import com.example.security.VaultBiometricStatus
 import com.example.security.VaultCryptoPrepResult
 import com.example.ui.components.OnyxSwitch
+import com.example.ui.theme.AureoleMimicChestDoodle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -563,12 +564,16 @@ fun PrivateVaultScreen(
                             .padding(32.dp)
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(
-                                imageVector = Icons.Default.Security,
-                                contentDescription = null,
-                                tint = accent.copy(alpha = 0.75f),
-                                modifier = Modifier.size(56.dp)
-                            )
+                            if (onyxTheme.isAureoleTheme) {
+                                AureoleMimicChestDoodle(isLight = onyxTheme.isLightTheme)
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.Security,
+                                    contentDescription = null,
+                                    tint = accent.copy(alpha = 0.75f),
+                                    modifier = Modifier.size(56.dp)
+                                )
+                            }
                             Spacer(modifier = Modifier.height(14.dp))
                             Text(
                                 text = stringResource(R.string.vault_empty_title),
@@ -579,7 +584,10 @@ fun PrivateVaultScreen(
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = stringResource(R.string.vault_empty_body),
+                                text = stringResource(
+                                    if (onyxTheme.isAureoleTheme) R.string.theme_aureole_empty_vault
+                                    else R.string.vault_empty_body
+                                ),
                                 fontSize = 13.sp,
                                 color = TextSecondary,
                                 textAlign = TextAlign.Center

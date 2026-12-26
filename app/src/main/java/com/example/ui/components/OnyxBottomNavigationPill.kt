@@ -72,10 +72,12 @@ import androidx.compose.ui.res.stringResource
 import com.example.R
 import com.example.model.AppUiTheme
 import com.example.model.BottomTab
+import com.example.ui.theme.AureoleStarDot
 import com.example.ui.theme.LocalOnyxThemeState
 import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.buildPureGlassTopEdgeSheenBrush
 import com.example.ui.theme.onyxGlassSurface
+import com.example.ui.theme.resolveAureoleExtraColors
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -285,6 +287,13 @@ fun OnyxBottomNavigationPill(
                             )
                         }
                     }
+                } else if (onyxTheme.isAureoleTheme) {
+                    val gold = resolveAureoleExtraColors(onyxTheme.isLightTheme).staffGold
+                    Modifier.border(
+                        width = 1.dp,
+                        color = gold.copy(alpha = if (onyxTheme.isLightTheme) 0.56f else 0.44f),
+                        shape = navBarShape
+                    )
                 } else {
                     Modifier
                 }
@@ -579,6 +588,15 @@ fun OnyxBottomNavigationPill(
                                     modifier = Modifier.size(iconSize)
                                 )
                             }
+                        if (onyxTheme.isAureoleTheme && visuallySelected) {
+                            AureoleStarDot(
+                                isLight = onyxTheme.isLightTheme,
+                                starSize = 4.5.dp,
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(bottom = 2.dp)
+                            )
+                        }
                     }
                 }
             }

@@ -110,6 +110,7 @@ import com.example.ui.components.OnyxSwipeAction
 import com.example.ui.components.OnyxSwipeActionRow
 import com.example.ui.components.OnyxSwipeActionTone
 import com.example.ui.components.rememberOnyxReducedMotion
+import com.example.ui.theme.AureoleKeepsakeNotebookDoodle
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.onyxGlassSurface
 import com.example.ui.theme.LocalOnyxDockBottomClearance
@@ -376,7 +377,15 @@ fun OnyxLibraryScreen(
                     onSetFavorite(uriStr, !wasFav, null)
                     onShowInfoSnackbar(
                         OnyxLocaleManager.getLocalizedContext(context).getString(
-                            if (!wasFav) R.string.toast_added_favorites else R.string.toast_removed_favorites
+                            if (!wasFav) {
+                                if (globalSettings.appUiTheme == com.example.model.AppUiTheme.AUREOLE) {
+                                    R.string.theme_aureole_toast_favorite
+                                } else {
+                                    R.string.toast_added_favorites
+                                }
+                            } else {
+                                R.string.toast_removed_favorites
+                            }
                         )
                     )
                 },
@@ -835,7 +844,13 @@ private fun OnyxLibraryFavoritesTab(
         OnyxLibraryEmptyState(
             icon = Icons.Rounded.FavoriteBorder,
             title = stringResource(R.string.empty_library_favorites_title),
-            subtitle = stringResource(R.string.empty_library_favorites_body),
+            subtitle = stringResource(
+                if (onyxTheme.isAureoleTheme) R.string.theme_aureole_empty_favorites
+                else R.string.empty_library_favorites_body
+            ),
+            doodleContent = if (onyxTheme.isAureoleTheme) {
+                { AureoleKeepsakeNotebookDoodle(isLight = onyxTheme.isLightTheme) }
+            } else null,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(bottom = bottomClearance)
@@ -1000,11 +1015,18 @@ private fun OnyxLibraryPlaylistsTab(
 ) {
     val listState = rememberLazyListState()
 
+    val onyxTheme = LocalOnyxThemeState.current
     if (playlists.isEmpty()) {
         OnyxLibraryEmptyState(
             icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
             title = stringResource(R.string.empty_playlists_title),
-            subtitle = stringResource(R.string.empty_playlists_body),
+            subtitle = stringResource(
+                if (onyxTheme.isAureoleTheme) R.string.theme_aureole_empty_favorites
+                else R.string.empty_playlists_body
+            ),
+            doodleContent = if (onyxTheme.isAureoleTheme) {
+                { AureoleKeepsakeNotebookDoodle(isLight = onyxTheme.isLightTheme) }
+            } else null,
             actionLabel = stringResource(R.string.action_new_playlist),
             onActionClick = onCreatePlaylistClick,
             modifier = Modifier
@@ -1459,7 +1481,13 @@ private fun OnyxPlaylistDetailOverlay(
             OnyxLibraryEmptyState(
                 icon = Icons.AutoMirrored.Filled.PlaylistAdd,
                 title = stringResource(R.string.empty_playlist_title),
-                subtitle = stringResource(R.string.empty_playlist_body),
+                subtitle = stringResource(
+                    if (onyxTheme.isAureoleTheme) R.string.theme_aureole_empty_favorites
+                    else R.string.empty_playlist_body
+                ),
+                doodleContent = if (onyxTheme.isAureoleTheme) {
+                    { AureoleKeepsakeNotebookDoodle(isLight = onyxTheme.isLightTheme) }
+                } else null,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(bottom = bottomClearance)
@@ -1609,6 +1637,7 @@ private fun OnyxLibraryEmptyState(
     subtitle: String,
     actionLabel: String? = null,
     onActionClick: (() -> Unit)? = null,
+    doodleContent: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val onyxTheme = LocalOnyxThemeState.current
@@ -1617,20 +1646,24 @@ private fun OnyxLibraryEmptyState(
         verticalArrangement = Arrangement.Center,
         modifier = modifier.padding(horizontal = 32.dp)
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(68.dp)
-                .clip(CircleShape)
-                .background(onyxTheme.glassSurfaceColor)
-                .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, CircleShape)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = TextSecondary,
-                modifier = Modifier.size(30.dp)
-            )
+        if (doodleContent != null) {
+            doodleContent()
+        } else {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(68.dp)
+                    .clip(CircleShape)
+                    .background(onyxTheme.glassSurfaceColor)
+                    .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, CircleShape)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = TextSecondary,
+                    modifier = Modifier.size(30.dp)
+                )
+            }
         }
         Spacer(modifier = Modifier.height(16.dp))
         Text(

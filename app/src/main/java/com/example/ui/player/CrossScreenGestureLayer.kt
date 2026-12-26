@@ -1558,6 +1558,31 @@ private fun ThemedCenterPlayPauseOverlay(
                 }
             }
         }
+
+        PlayerControlsTheme.ENDE -> {
+            // 10. Ende: Twilight-navy pill circle with antique staff-gold rim & scarf-blue glyph
+            val ende = com.example.ui.theme.DefaultEndeHudTokens
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(78.dp)
+                    .clip(CircleShape)
+                    .background(ende.capsuleFill)
+                    .border(
+                        width = ende.capsuleBorderWidth,
+                        color = ende.capsuleBorder,
+                        shape = CircleShape
+                    )
+                    .testTag("center_play_pause_feedback_circle")
+            ) {
+                Icon(
+                    imageVector = glyphIcon,
+                    contentDescription = glyphDescription,
+                    tint = ende.iconTint,
+                    modifier = Modifier.size(38.dp)
+                )
+            }
+        }
     }
 }
 
@@ -1706,6 +1731,7 @@ internal fun defaultVerticalMeterHeightDp(theme: PlayerControlsTheme): Dp = when
     PlayerControlsTheme.DYNAMIC_ACCENT_GLOW -> 158.dp
     PlayerControlsTheme.PURE_GLASS -> 158.dp
     PlayerControlsTheme.MATERIAL_EXPRESSIVE -> 160.dp
+    PlayerControlsTheme.ENDE -> 158.dp
 }
 
 internal fun expandedVerticalMeterHeightDp(
@@ -2438,6 +2464,60 @@ private fun ThemedVerticalGestureMeter(
                 }
             }
         }
+
+        PlayerControlsTheme.ENDE -> {
+            // 10. Ende: Twilight-navy capsule with gold hairline & scarf-blue fill
+            val ende = com.example.ui.theme.DefaultEndeHudTokens
+            val meterWidth = 40.dp + widthExtraDp
+            val cornerRadius = meterWidth / 2f
+            val meterShape = RoundedCornerShape(cornerRadius)
+            val meterFill = if (isOverdrive) ende.rubyHighlight else ende.staffGold
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .width(meterWidth)
+                    .height(meterHeightDp)
+                    .clip(meterShape)
+                    .background(ende.capsuleFill)
+                    .border(ende.capsuleBorderWidth, if (isOverdrive) ende.rubyHighlight.copy(alpha = 0.72f) else ende.capsuleBorder, meterShape)
+                    .padding(vertical = verticalPadDp, horizontal = 3.dp + hPadExtraDp)
+            ) {
+                Text(
+                    text = readoutText,
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = readoutFontSize,
+                    lineHeight = readoutLineHeight,
+                    maxLines = 1,
+                    softWrap = false,
+                    color = if (isOverdrive) ende.rubyHighlight else ende.iconTint
+                )
+                Spacer(modifier = Modifier.height(6.dp + gapExtraDp))
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .width(6.dp + trackExtraDp)
+                        .clip(CircleShape)
+                        .background(ende.iconTint.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.BottomCenter
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .fillMaxHeight(fillFraction)
+                            .clip(CircleShape)
+                            .background(meterFill)
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp + gapExtraDp))
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = ende.activeToggleFill,
+                    modifier = Modifier.size(16.dp + iconExtraDp)
+                )
+            }
+        }
     }
 }
 
@@ -2866,6 +2946,34 @@ private fun ThemedDoubleTapSkipBadge(
                     label = label,
                     iconTint = m3.primary,
                     textColor = m3.onSurface,
+                    iconSize = stackedIconSize,
+                    labelFontSize = stackedLabelSize,
+                    textShadow = legibleTextShadow
+                )
+            }
+        }
+
+        PlayerControlsTheme.ENDE -> {
+            // 10. Ende: Twilight-navy badge with antique gold hairline & scarf-blue glyph
+            val ende = com.example.ui.theme.DefaultEndeHudTokens
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(80.dp)
+                    .clip(CircleShape)
+                    .background(ende.capsuleFill)
+                    .border(
+                        width = ende.capsuleBorderWidth,
+                        color = ende.capsuleBorder,
+                        shape = CircleShape
+                    )
+                    .testTag(badgeTestTag)
+            ) {
+                DoubleTapSkipBadgeContent(
+                    icon = icon,
+                    label = label,
+                    iconTint = ende.activeToggleFill,
+                    textColor = ende.iconTint,
                     iconSize = stackedIconSize,
                     labelFontSize = stackedLabelSize,
                     textShadow = legibleTextShadow

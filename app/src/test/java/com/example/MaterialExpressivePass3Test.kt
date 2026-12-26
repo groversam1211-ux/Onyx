@@ -26,19 +26,21 @@ class MaterialExpressivePass3Test {
 
     @Test
     fun `player controls and slider enums include material expressive as 9th entry`() {
-        assertEquals(9, PlayerControlsTheme.entries.size)
+        assertEquals(10, PlayerControlsTheme.entries.size)
         assertEquals("Material Expressive", PlayerControlsTheme.MATERIAL_EXPRESSIVE.label)
         assertEquals(
             PlayerControlsTheme.MATERIAL_EXPRESSIVE,
-            PlayerControlsTheme.entries.last()
+            PlayerControlsTheme.entries[8]
         )
+        assertEquals(PlayerControlsTheme.ENDE, PlayerControlsTheme.entries.last())
 
-        assertEquals(9, PlayerSliderTheme.entries.size)
+        assertEquals(10, PlayerSliderTheme.entries.size)
         assertEquals("Material Expressive", PlayerSliderTheme.MATERIAL_EXPRESSIVE.label)
         assertEquals(
             PlayerSliderTheme.MATERIAL_EXPRESSIVE,
-            PlayerSliderTheme.entries.last()
+            PlayerSliderTheme.entries[8]
         )
+        assertEquals(PlayerSliderTheme.ERA, PlayerSliderTheme.entries.last())
     }
 
     @Test

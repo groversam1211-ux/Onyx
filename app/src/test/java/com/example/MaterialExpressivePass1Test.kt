@@ -27,14 +27,14 @@ class MaterialExpressivePass1Test {
 
     @Test
     fun `material expressive and material tonal enum serialization and flags`() {
-        assertEquals(9, AppUiTheme.entries.size)
+        assertEquals(10, AppUiTheme.entries.size)
         assertEquals("Material Expressive", AppUiTheme.MATERIAL_EXPRESSIVE.label)
         assertEquals(
             AppUiTheme.MATERIAL_EXPRESSIVE,
             AppUiTheme.entries.find { it.name == AppUiTheme.MATERIAL_EXPRESSIVE.name }
         )
 
-        assertEquals(9, HudGlassStyle.entries.size)
+        assertEquals(10, HudGlassStyle.entries.size)
         assertEquals("Material Tonal", HudGlassStyle.MATERIAL_TONAL.label)
         assertEquals(
             HudGlassStyle.MATERIAL_TONAL,

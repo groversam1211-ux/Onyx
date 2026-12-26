@@ -12,6 +12,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -139,6 +140,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -202,6 +204,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.delay
 import com.example.update.ENABLE_IN_APP_UPDATER
@@ -273,7 +276,11 @@ import com.example.ui.theme.OnyxThemeState
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.AureoleHeaderPetals
+import com.example.ui.theme.StrahlButterflyGlint
+import com.example.ui.theme.drawEraSliderThumbAndTrack
 import com.example.ui.theme.resolveAppThemePalette
+import com.example.ui.theme.resolveAureoleExtraColors
 import com.example.ui.theme.resolveMaterialTonalTokens
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -695,7 +702,17 @@ fun NocturneSettingsScreen(
 
     val renderCategoryHeader: @Composable (SettingsCategory) -> Unit = { category ->
         if (isEmbeddedTab && category == SettingsCategory.ROOT) {
-            embeddedRootHeader?.invoke()
+            Box(modifier = Modifier.fillMaxWidth()) {
+                if (onyxTheme.isAureoleTheme) {
+                    AureoleHeaderPetals(
+                        isLight = onyxTheme.isLightTheme,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 6.dp, end = 44.dp)
+                    )
+                }
+                embeddedRootHeader?.invoke()
+            }
         } else {
             renderSubPageTopBar(category)
         }
@@ -1784,13 +1801,32 @@ private fun SettingsCategoryCard(
             .padding(16.dp)
             .testTag("settings_category_${category.name.lowercase(java.util.Locale.ROOT)}")
     ) {
+        val aureoleCatTint = if (onyxTheme.isAureoleTheme) {
+            resolveAureoleExtraColors(onyxTheme.isLightTheme).folderTintFor(category.ordinal)
+        } else {
+            null
+        }
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .size(46.dp)
                 .clip(SettingsCategoryIconShape)
-                .background(onyxTheme.glassElevatedColor)
-                .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, SettingsCategoryIconShape)
+                .background(
+                    if (aureoleCatTint != null) {
+                        aureoleCatTint.copy(alpha = if (onyxTheme.isLightTheme) 0.24f else 0.18f)
+                    } else {
+                        onyxTheme.glassElevatedColor
+                    }
+                )
+                .border(
+                    onyxTheme.glassBorderWidth,
+                    if (aureoleCatTint != null) {
+                        aureoleCatTint.copy(alpha = if (onyxTheme.isLightTheme) 0.56f else 0.42f)
+                    } else {
+                        onyxTheme.glassBorderColor
+                    },
+                    SettingsCategoryIconShape
+                )
         ) {
             Icon(
                 imageVector = icon,
@@ -2682,8 +2718,18 @@ private fun AppUiThemePreviewCard(
         }
     }
 
+    val isAureoleCard = theme == AppUiTheme.AUREOLE
+    val secretScope = rememberCoroutineScope()
+    val secretWiggleOffset = remember { Animatable(0f) }
+    var secretTapCount by remember { mutableIntStateOf(0) }
+    var secretLastTapMs by remember { mutableLongStateOf(0L) }
+    var secretLineIndex by remember { mutableIntStateOf(0) }
+
     Column(
         modifier = modifier
+            .graphicsLayer {
+                translationX = if (isAureoleCard) secretWiggleOffset.value else 0f
+            }
             .clip(RoundedCornerShape(14.dp))
             .background(cardBackground)
             .border(
@@ -2691,7 +2737,38 @@ private fun AppUiThemePreviewCard(
                 color = if (selected) selectedBorderColor else onyxTheme.glassBorderColor,
                 shape = RoundedCornerShape(14.dp)
             )
-            .clickable(onClick = onClick)
+            .clickable {
+                onClick()
+                if (isAureoleCard) {
+                    val now = android.os.SystemClock.uptimeMillis()
+                    if (now - secretLastTapMs <= 1400L) {
+                        secretTapCount += 1
+                    } else {
+                        secretTapCount = 1
+                    }
+                    secretLastTapMs = now
+                    if (secretTapCount >= 5) {
+                        secretTapCount = 0
+                        val msgRes = if (secretLineIndex % 2 == 0) {
+                            R.string.theme_aureole_secret_1
+                        } else {
+                            R.string.theme_aureole_secret_2
+                        }
+                        secretLineIndex += 1
+                        Toast.makeText(previewContext, previewContext.getString(msgRes), Toast.LENGTH_SHORT).show()
+                        if (onyxTheme.enableFolderEffects) {
+                            secretScope.launch {
+                                listOf(-10f, 10f, -7f, 7f, -3f, 3f, 0f).forEach { target ->
+                                    secretWiggleOffset.animateTo(
+                                        targetValue = target,
+                                        animationSpec = tween(durationMillis = 48, easing = FastOutSlowInEasing)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             .padding(10.dp)
     ) {
         // Miniature live mode-aware UI preview box showing exact canvas gradient, 2 miniature list rows, and floating dock
@@ -2856,14 +2933,22 @@ private fun AppUiThemePreviewCard(
                                 .height(6.5.dp)
                                 .clip(RoundedCornerShape(2.dp))
                                 .background(
-                                    previewInk.copy(
-                                        alpha = when {
-                                            isPreviewLight && rowIdx == 0 -> 0.16f
-                                            isPreviewLight -> 0.11f
-                                            rowIdx == 0 -> 0.22f
-                                            else -> 0.15f
+                                    if (theme == AppUiTheme.AUREOLE) {
+                                        if (rowIdx == 0) {
+                                            if (isPreviewLight) Color(0xFF79B4D2) else Color(0xFF8EC5E2)
+                                        } else {
+                                            if (isPreviewLight) Color(0xFFC49A45) else Color(0xFFDDB668)
                                         }
-                                    )
+                                    } else {
+                                        previewInk.copy(
+                                            alpha = when {
+                                                isPreviewLight && rowIdx == 0 -> 0.16f
+                                                isPreviewLight -> 0.11f
+                                                rowIdx == 0 -> 0.22f
+                                                else -> 0.15f
+                                            }
+                                        )
+                                    }
                                 )
                         )
                         Spacer(modifier = Modifier.width(4.dp))
@@ -2920,12 +3005,18 @@ private fun AppUiThemePreviewCard(
                             }
                         )
                 )
-                repeat(3) {
+                repeat(3) { dotIdx ->
                     Box(
                         modifier = Modifier
                             .size(3.5.dp)
                             .clip(CircleShape)
-                            .background(previewPalette.secondaryText.copy(alpha = 0.7f))
+                            .background(
+                                if (theme == AppUiTheme.AUREOLE && dotIdx == 2) {
+                                    if (isPreviewLight) Color(0xFFB83B48) else Color(0xFFD45B66)
+                                } else {
+                                    previewPalette.secondaryText.copy(alpha = 0.7f)
+                                }
+                            )
                     )
                 }
             }
@@ -3317,6 +3408,43 @@ private fun PlayerControlsThemePreviewCard(
                                 center = Offset(meterX + 7.7.dp.toPx(), cy)
                             )
                         }
+                        PlayerControlsTheme.ENDE -> {
+                            val endeCapsule = Color(0xFF171C28).copy(alpha = 0.84f)
+                            val endeGold = Color(0xFFDDB668)
+                            val endeFrost = Color(0xFF8EC5E2)
+                            val endeCream = Color(0xFFEFECE4)
+                            val endeRuby = Color(0xFFD45B66)
+                            drawRoundRect(
+                                color = endeCapsule,
+                                topLeft = Offset(cx - 34.dp.toPx(), cy - 12.dp.toPx()),
+                                size = Size(68.dp.toPx(), 24.dp.toPx()),
+                                cornerRadius = CornerRadius(12.dp.toPx())
+                            )
+                            drawRoundRect(
+                                color = endeGold.copy(alpha = 0.72f),
+                                topLeft = Offset(cx - 34.dp.toPx(), cy - 12.dp.toPx()),
+                                size = Size(68.dp.toPx(), 24.dp.toPx()),
+                                cornerRadius = CornerRadius(12.dp.toPx()),
+                                style = Stroke(width = 1.dp.toPx())
+                            )
+                            drawCircle(endeGold.copy(alpha = 0.28f), radius = 11.dp.toPx(), center = Offset(cx, cy))
+                            drawCircle(endeCream, radius = 7.5.dp.toPx(), center = Offset(cx, cy))
+                            drawCircle(endeFrost.copy(alpha = 0.90f), radius = 4.2.dp.toPx(), center = Offset(cx - 19.dp.toPx(), cy))
+                            drawCircle(endeCream.copy(alpha = 0.78f), radius = 4.2.dp.toPx(), center = Offset(cx + 19.dp.toPx(), cy))
+                            drawCircle(endeRuby, radius = 2.dp.toPx(), center = Offset(meterX, cy - 8.5.dp.toPx()))
+                            drawRoundRect(
+                                color = endeCapsule,
+                                topLeft = Offset(meterX - 3.dp.toPx(), cy - 4.dp.toPx()),
+                                size = Size(6.dp.toPx(), 15.dp.toPx()),
+                                cornerRadius = CornerRadius(3.dp.toPx())
+                            )
+                            drawRoundRect(
+                                color = endeGold,
+                                topLeft = Offset(meterX - 3.dp.toPx(), cy + 2.dp.toPx()),
+                                size = Size(6.dp.toPx(), 9.dp.toPx()),
+                                cornerRadius = CornerRadius(3.dp.toPx())
+                            )
+                        }
                     }
                 } else {
                     when (style) {
@@ -3603,6 +3731,43 @@ private fun PlayerControlsThemePreviewCard(
                                 color = m3Preview.onPrimaryContainer,
                                 radius = 2.dp.toPx(),
                                 center = Offset(meterX + 7.7.dp.toPx(), cy)
+                            )
+                        }
+                        PlayerControlsTheme.ENDE -> {
+                            val endeCapsule = Color(0xFF171C28).copy(alpha = 0.72f)
+                            val endeGold = Color(0xFFDDB668)
+                            val endeFrost = Color(0xFF8EC5E2)
+                            val endeCream = Color(0xFFEFECE4)
+                            val endeRuby = Color(0xFFD45B66)
+                            drawRoundRect(
+                                color = endeCapsule,
+                                topLeft = Offset(cx - 34.dp.toPx(), cy - 12.dp.toPx()),
+                                size = Size(68.dp.toPx(), 24.dp.toPx()),
+                                cornerRadius = CornerRadius(12.dp.toPx())
+                            )
+                            drawRoundRect(
+                                color = endeGold.copy(alpha = 0.42f),
+                                topLeft = Offset(cx - 34.dp.toPx(), cy - 12.dp.toPx()),
+                                size = Size(68.dp.toPx(), 24.dp.toPx()),
+                                cornerRadius = CornerRadius(12.dp.toPx()),
+                                style = Stroke(width = 1.dp.toPx())
+                            )
+                            drawCircle(endeGold.copy(alpha = 0.22f), radius = 11.5.dp.toPx(), center = Offset(cx, cy))
+                            drawCircle(endeCream, radius = 7.5.dp.toPx(), center = Offset(cx, cy))
+                            drawCircle(endeFrost.copy(alpha = 0.90f), radius = 4.2.dp.toPx(), center = Offset(cx - 19.dp.toPx(), cy))
+                            drawCircle(endeCream.copy(alpha = 0.78f), radius = 4.2.dp.toPx(), center = Offset(cx + 19.dp.toPx(), cy))
+                            drawCircle(endeRuby, radius = 2.dp.toPx(), center = Offset(meterX, cy - 8.5.dp.toPx()))
+                            drawRoundRect(
+                                color = endeCapsule,
+                                topLeft = Offset(meterX - 3.dp.toPx(), cy - 4.dp.toPx()),
+                                size = Size(6.dp.toPx(), 15.dp.toPx()),
+                                cornerRadius = CornerRadius(3.dp.toPx())
+                            )
+                            drawRoundRect(
+                                color = endeGold,
+                                topLeft = Offset(meterX - 3.dp.toPx(), cy + 2.dp.toPx()),
+                                size = Size(6.dp.toPx(), 9.dp.toPx()),
+                                cornerRadius = CornerRadius(3.dp.toPx())
                             )
                         }
                     }
@@ -4045,6 +4210,19 @@ private fun PlayerSliderThemePreviewCard(
                             topLeft = Offset(thumbX - handleW / 2f, centerY - handleH / 2f),
                             size = Size(handleW, handleH),
                             cornerRadius = CornerRadius(handleW / 2f, handleW / 2f)
+                        )
+                    }
+
+                    PlayerSliderTheme.ERA -> {
+                        drawEraSliderThumbAndTrack(
+                            progress = 0.58f,
+                            bufferedFraction = 0.78f,
+                            isDragging = false,
+                            isLight = isLight,
+                            trackHeightPx = 3.6.dp.toPx(),
+                            thumbCenterY = centerY,
+                            startX = 0f,
+                            endX = size.width
                         )
                     }
                 }
@@ -7110,7 +7288,11 @@ private fun VisualStylingSettingsSubScreen(
                                     } else {
                                         Modifier.border(
                                             width = 1.dp,
-                                            color = if (selected) accentColor else NocturneBorder,
+                                            color = when {
+                                                selected -> accentColor
+                                                style == HudGlassStyle.STRAHL_GLASS -> if (onyxTheme.isLightTheme) Color(0xFFDFD4BE) else Color(0x5CDDB668)
+                                                else -> NocturneBorder
+                                            },
                                             shape = chipShape
                                         )
                                     }
@@ -7119,6 +7301,14 @@ private fun VisualStylingSettingsSubScreen(
                                 .padding(horizontal = 12.dp, vertical = 10.dp)
                                 .testTag("glass_style_${style.name.lowercase(java.util.Locale.ROOT)}")
                         ) {
+                            if (style == HudGlassStyle.STRAHL_GLASS) {
+                                StrahlButterflyGlint(
+                                    isLight = onyxTheme.isLightTheme,
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(top = 0.dp, end = 0.dp)
+                                )
+                            }
                             Text(
                                 text = style.localizedLabel(),
                                 fontFamily = SpaceGroteskFontFamily,
@@ -7898,6 +8088,20 @@ private fun AboutSettingsSubScreen(
                         }
                     }
                 }
+            }
+        }
+        if (onyxTheme.isAureoleTheme) {
+            item(key = "aureole_about_footnote") {
+                Text(
+                    text = stringResource(R.string.theme_aureole_about_footnote),
+                    fontFamily = InterFontFamily,
+                    fontSize = 12.sp,
+                    color = TextMuted,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp, bottom = 12.dp)
+                )
             }
         }
     }

@@ -283,6 +283,8 @@ import com.example.ui.theme.OnyxThemeState
 import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.EndeCrystalLockAccent
+import com.example.ui.theme.drawEraSliderThumbAndTrack
 import com.example.ui.theme.onyxPlayerGlassSurface
 import com.example.ui.vault.VaultPinPadLockView
 import androidx.media3.common.C
@@ -2350,8 +2352,12 @@ fun NocturnePlayerScreen(
             QuickActionItem.MUTE -> playerEngine.toggleMute()
             QuickActionItem.SLEEP_TIMER -> activeModal = ActivePlayerModal.SLEEP_TIMER
             QuickActionItem.AB_REPEAT -> {
+                val hadAOnly = abPointAMs != null && abPointBMs == null
                 val active = playerEngine.cycleAbRepeatQuickAction()
                 showAbControls = active
+                if (globalSettings.appUiTheme == com.example.model.AppUiTheme.AUREOLE && hadAOnly && active && playerEngine.abLoopEndMs.value != null) {
+                    playerEngine.showGlassToast(localizedContext.getString(R.string.theme_aureole_toast_loop))
+                }
             }
             QuickActionItem.EQUALIZER -> {
                 activeRightDrawer = ActiveRightDrawer.PRO_EQUALIZER
@@ -3736,6 +3742,42 @@ fun NocturnePlayerScreen(
                             .testTag("unlock_padlock_button")
                     ) {
                         padlockContent()
+                    }
+                }
+
+                PlayerControlsTheme.ENDE -> {
+                    // 10. Ende: Twilight-navy circle with antique staff-gold hairline & crystal lock shimmer (locked-only)
+                    val ende = com.example.ui.theme.DefaultEndeHudTokens
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(50.dp)
+                            .then(scaleModifier)
+                    ) {
+                        EndeCrystalLockAccent(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .graphicsLayer {
+                                    scaleX = 1.14f
+                                    scaleY = 1.14f
+                                }
+                        )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .matchParentSize()
+                                .clip(CircleShape)
+                                .background(ende.capsuleFill)
+                                .border(
+                                    width = ende.capsuleBorderWidth,
+                                    color = ende.capsuleBorder,
+                                    shape = CircleShape
+                                )
+                                .clickable(onClick = handleUnlockClick)
+                                .testTag("unlock_padlock_button")
+                        ) {
+                            padlockContent()
+                        }
                     }
                 }
             }
@@ -5946,7 +5988,12 @@ fun NocturnePlayerScreen(
                 SleepTimerDialog(
                     remainingSec = sleepTimerRemainingSec?.toLong(),
                     sleepAtEnd = sleepAtEndOfVideo,
-                    onSelectMinutes = { mins, end -> playerEngine.startSleepTimer(mins, end) },
+                    onSelectMinutes = { mins, end ->
+                        playerEngine.startSleepTimer(mins, end)
+                        if (globalSettings.appUiTheme == com.example.model.AppUiTheme.AUREOLE && (end || (mins != null && mins > 0))) {
+                            playerEngine.showGlassToast(localizedContext.getString(R.string.theme_aureole_toast_sleep_timer))
+                        }
+                    },
                     onDismiss = {
                         activeModal = ActivePlayerModal.NONE
                         lastOverlayDismissRealtimeMs = android.os.SystemClock.elapsedRealtime()
@@ -7249,6 +7296,81 @@ private fun ThemedTransportCluster(
                 }
             }
         }
+
+        PlayerControlsTheme.ENDE -> {
+            // 10. Ende: Phase 1 neutral twilight-navy transport cluster with antique gold rim
+            val ende = com.example.ui.theme.DefaultEndeHudTokens
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(spacing),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(
+                    onClick = onPrevious,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(ende.capsuleFill)
+                        .border(ende.capsuleBorderWidth, ende.capsuleBorder, CircleShape)
+                        .testTag("previous_video_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.SkipPrevious,
+                        contentDescription = stringResource(R.string.cd_previous_video),
+                        tint = ende.iconTint,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(centerSize)
+                        .drawBehind {
+                            val haloR = (size.minDimension / 2f) * 1.24f
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    0.00f to Color.Transparent,
+                                    0.66f to ende.playHalo,
+                                    1.00f to Color.Transparent,
+                                    center = center,
+                                    radius = haloR
+                                ),
+                                radius = haloR,
+                                center = center
+                            )
+                        }
+                        .clip(CircleShape)
+                        .background(ende.capsuleFill)
+                        .border(1.2.dp, ende.staffGold.copy(alpha = 0.72f), CircleShape)
+                        .clickable(onClick = onPlayPause)
+                        .testTag("play_pause_button")
+                ) {
+                    Icon(
+                        imageVector = playIcon,
+                        contentDescription = playContentDesc,
+                        tint = ende.activeToggleFill,
+                        modifier = Modifier.size(30.dp)
+                    )
+                }
+
+                IconButton(
+                    onClick = onNext,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(ende.capsuleFill)
+                        .border(ende.capsuleBorderWidth, ende.capsuleBorder, CircleShape)
+                        .testTag("next_video_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.SkipNext,
+                        contentDescription = stringResource(R.string.cd_next_video),
+                        tint = ende.iconTint,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+        }
     }
     }
 }
@@ -8313,6 +8435,24 @@ private fun OnyxCapsuleTimelineScrubber(
                         cornerRadius = CornerRadius(thumbW / 2f, thumbW / 2f)
                     )
                 }
+
+                PlayerSliderTheme.ERA -> {
+                    val bufferedFrac = if (bufferedPositionMs != null && bufferedPositionMs > 0L && safeDur > 1L) {
+                        (bufferedPositionMs.toFloat() / safeDur.toFloat()).coerceIn(0f, 1f)
+                    } else {
+                        displayFraction
+                    }
+                    drawEraSliderThumbAndTrack(
+                        progress = displayFraction,
+                        bufferedFraction = bufferedFrac,
+                        isDragging = isDragging,
+                        isLight = false,
+                        trackHeightPx = 5.dp.toPx(),
+                        thumbCenterY = centerY,
+                        startX = 0f,
+                        endX = totalW
+                    )
+                }
             }
 
             // Native MKV/MP4 Chapter Divider Ticks (drawn only when chapters are present, works across all 7 slider styles)
@@ -8412,6 +8552,10 @@ private fun resolveRibbonButtonSpec(
             Color.Transparent // Optical lens + illuminated frosted glass layers drawn directly inside drawPureGlassDisc
         PlayerControlsTheme.MATERIAL_EXPRESSIVE ->
             if (isLit) m3Ribbon!!.primaryContainer else M3eSoloButtonFill
+        PlayerControlsTheme.ENDE -> {
+            val ende = com.example.ui.theme.DefaultEndeHudTokens
+            if (isLit) ende.activeToggleFill else ende.capsuleFill
+        }
     }
 
     val rimColor = when {
@@ -8436,6 +8580,10 @@ private fun resolveRibbonButtonSpec(
                 if (isLit) Color.White.copy(alpha = 0.78f) else Color.White.copy(alpha = 0.52f)
             PlayerControlsTheme.MATERIAL_EXPRESSIVE ->
                 Color.Transparent
+            PlayerControlsTheme.ENDE -> {
+                val ende = com.example.ui.theme.DefaultEndeHudTokens
+                if (isAbActiveVisual) ende.rubyHighlight else ende.capsuleBorder
+            }
         }
     }
 
@@ -8450,6 +8598,10 @@ private fun resolveRibbonButtonSpec(
             Color.White
         PlayerControlsTheme.MATERIAL_EXPRESSIVE ->
             if (isLit) m3Ribbon!!.onPrimaryContainer else M3eSoloInactiveIcon
+        PlayerControlsTheme.ENDE -> {
+            val ende = com.example.ui.theme.DefaultEndeHudTokens
+            if (isLit) ende.activeToggleContent else ende.iconTint
+        }
         else ->
             if (isLit) Color(0xFF0A0C10) else Color(0xFFF2F5FA)
     }
@@ -8468,6 +8620,7 @@ private fun resolveRibbonButtonSpec(
         PlayerControlsTheme.DYNAMIC_ACCENT_GLOW -> if (isLit) 1.8.dp else 1.3.dp
         PlayerControlsTheme.PURE_GLASS -> if (isLit) 1.25.dp else 1.0.dp
         PlayerControlsTheme.MATERIAL_EXPRESSIVE -> 0.dp
+        PlayerControlsTheme.ENDE -> com.example.ui.theme.DefaultEndeHudTokens.capsuleBorderWidth
     }
 
     val coreInset = if (controlsTheme == PlayerControlsTheme.MATERIAL_EXPRESSIVE) {
@@ -10645,6 +10798,15 @@ private fun resolvePlayerHudPillTokens(
                 textShadow = shadow
             )
         }
+        PlayerControlsTheme.ENDE -> {
+            val ende = com.example.ui.theme.DefaultEndeHudTokens
+            PlayerHudPillVisualTokens(
+                textColor = ende.iconTint,
+                accentIconTint = ende.staffGold,
+                speedChevronTint = ende.activeToggleFill,
+                textShadow = shadow
+            )
+        }
     }
 }
 
@@ -10663,6 +10825,7 @@ private fun resolveHudPillGlassAlpha(
         HudGlassStyle.OBSIDIAN_ACRYLIC -> 0.92f
         HudGlassStyle.PURE_GLASS -> 0.76f
         HudGlassStyle.MATERIAL_TONAL -> 1.00f
+        HudGlassStyle.STRAHL_GLASS -> 0.90f
     }
     return (baseAlpha * factor).coerceIn(minLegibleAlpha, 0.98f)
 }
@@ -10675,6 +10838,11 @@ private fun resolveHudPillGlassSheenBrush(
     HudGlassStyle.SIMPLE_LIQUID_GLASS,
     HudGlassStyle.ULTRA_TRANSPARENT,
     HudGlassStyle.MATERIAL_TONAL -> null
+    HudGlassStyle.STRAHL_GLASS -> Brush.verticalGradient(
+        0.00f to Color(0xFF8EC5E2).copy(alpha = 0.12f),
+        0.32f to Color.Transparent,
+        1.00f to Color.Transparent
+    )
     HudGlassStyle.LIGHT_BLUR -> Brush.verticalGradient(
         0.00f to Color.White.copy(alpha = 0.11f),
         0.48f to Color.Transparent,
@@ -11001,6 +11169,15 @@ private fun ThemedPlayerHudPill(
             Modifier
                 .clip(CircleShape)
                 .background(M3eSoloButtonFill)
+        }
+
+        PlayerControlsTheme.ENDE -> {
+            // 10. Ende: Twilight-slate capsule with antique-gold hairline rim
+            val ende = com.example.ui.theme.DefaultEndeHudTokens
+            Modifier
+                .clip(CircleShape)
+                .background(ende.capsuleFill)
+                .border(ende.capsuleBorderWidth, ende.capsuleBorder, CircleShape)
         }
     }
 

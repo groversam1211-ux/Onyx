@@ -3056,4 +3056,63 @@ We need to move now.</string>
     <string name="action_download">Download</string>
     <!-- max 12 chars: acknowledge notice button -->
     <string name="action_got_it">Got it</string>
+
+    <!-- 10th Theme Suite: Aureole / Strahl Glass / Ende / Era -->
+    <!-- Proper theme name; do not translate -->
+    <string name="theme_aureole_name" translatable="false">Aureole</string>
+    <!-- max 48 chars: calm, cozy subtitle for the Aureole UI theme -->
+    <string name="theme_aureole_subtitle">Warm cream, twilight skies, unhurried pace</string>
+    <!-- Proper surface style name; do not translate -->
+    <string name="surface_style_strahl_glass_name" translatable="false">Strahl Glass</string>
+    <!-- max 48 chars: subtitle for the Strahl Glass surface style -->
+    <string name="surface_style_strahl_glass_subtitle">Frosted linen &amp; starlight gold hairline</string>
+    <!-- Proper player HUD theme name; do not translate -->
+    <string name="player_controls_theme_ende_name" translatable="false">Ende</string>
+    <!-- max 48 chars: subtitle for the Ende player HUD theme -->
+    <string name="player_controls_theme_ende_subtitle">Twilight capsules, brass rims &amp; warm glow</string>
+    <!-- Proper player slider theme name; do not translate -->
+    <string name="player_slider_theme_era_name" translatable="false">Era</string>
+    <!-- max 48 chars: subtitle for the Era timeline slider theme -->
+    <string name="player_slider_theme_era_subtitle">Antique gold rail &amp; ruby crescent orb</string>
+
+    <!-- Dry, sleepy, cozy Easter-egg whispers on scarf logo tap -->
+    <string name="theme_aureole_scarf_toast_1">five more minutes…</string>
+    <!-- Dry, sleepy, unhurried whisper -->
+    <string name="theme_aureole_scarf_toast_2">it\'s still early. probably.</string>
+    <!-- Dry humor about taking a very long time to get ready -->
+    <string name="theme_aureole_scarf_toast_3">only took a few decades to open this.</string>
+    <!-- Cozy, lazy whisper about being too snug in a scarf -->
+    <string name="theme_aureole_scarf_toast_4">too warm in this scarf to move.</string>
+    <!-- Dry, unhurried whisper about taking a nap -->
+    <string name="theme_aureole_scarf_toast_5">just one quick nap first.</string>
+    <!-- Dry, sleepy whisper about simple everyday magic -->
+    <string name="theme_aureole_scarf_toast_6">learned a spell to flip pancakes. still can\'t wake up on time.</string>
+    <!-- Dry, patient whisper about centuries passing slowly -->
+    <string name="theme_aureole_scarf_toast_7">a bridge takes 200 years. your video can wait two seconds.</string>
+
+    <!-- Cozy, deadpan empty-state messages -->
+    <string name="theme_aureole_empty_history">nothing watched yet… take your time.</string>
+    <!-- Deadpan empty search state -->
+    <string name="theme_aureole_empty_search">couldn\'t find it. probably misplaced it.</string>
+    <!-- Quiet, warm empty favorites state -->
+    <string name="theme_aureole_empty_favorites">a quiet spot for the ones worth keeping.</string>
+    <!-- Playful dry joke about an empty treasure chest / vault -->
+    <string name="theme_aureole_empty_vault">99% sure there\'s treasure in here… nope, empty.</string>
+
+    <!-- Secret 5-tap lines on the Aureole theme card -->
+    <string name="theme_aureole_secret_1">99% chance this is just a normal video player…</string>
+    <!-- Deadpan line from getting stuck inside an empty chest -->
+    <string name="theme_aureole_secret_2">it\'s dark in here! wait — wrong chest.</string>
+
+    <!-- Cozy action toast messages -->
+    <string name="theme_aureole_toast_sleep_timer">resting soon… wake me before noon ( -_-)zzZ</string>
+    <!-- Relaxed toast when enabling loop mode -->
+    <string name="theme_aureole_toast_loop">running this moment back — no rush</string>
+    <!-- Cozy toast when saving a favorite -->
+    <string name="theme_aureole_toast_favorite">tucked away in the trunk ✦</string>
+    <!-- Unhurried toast when scanning library folders -->
+    <string name="theme_aureole_toast_scan">tidying things up… slowly</string>
+
+    <!-- Subtle, quiet footnote for the About screen -->
+    <string name="theme_aureole_about_footnote">✦ A quiet journey to the north.</string>
 </resources>

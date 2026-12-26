@@ -80,6 +80,7 @@ import com.example.ui.components.rememberCheckboxToggleBounce
 import com.example.ui.components.rememberFolderSelectionProgress
 import com.example.ui.components.rememberSelectionProgress
 import com.example.ui.components.rememberUnselectedDimAlpha
+import com.example.ui.theme.AureoleEarringGlint
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalOnyxThemeState
 import com.example.ui.theme.OnyxThemeState
@@ -87,6 +88,7 @@ import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.onyxGlassSurface
+import com.example.ui.theme.resolveAureoleExtraColors
 import com.example.ui.theme.resolveM3eFolderPastelPair
 import com.example.ui.theme.resolveSolidFallbackBorderColor
 import com.example.ui.theme.resolveSolidFallbackSurfaceColor
@@ -558,6 +560,8 @@ internal fun FolderOverlayStatusBadges(
         horizontalArrangement = Arrangement.spacedBy(if (extraCompact) 3.dp else 4.dp),
         modifier = modifier
     ) {
+        val isAureoleBadges = onyxTheme.isAureoleTheme
+        val aureoleBadgeColors = if (isAureoleBadges) resolveAureoleExtraColors(onyxTheme.isLightTheme) else null
         if (showNew) {
             val isM3E = onyxTheme.isMaterialExpressive
             Box(
@@ -565,13 +569,14 @@ internal fun FolderOverlayStatusBadges(
                     .clip(pillShape)
                     .background(
                         when {
+                            isAureoleBadges && aureoleBadgeColors != null -> aureoleBadgeColors.scarfBlue.copy(alpha = if (onyxTheme.isLightTheme) 0.92f else 0.88f)
                             isM3E -> onyxTheme.m3PrimaryContainer
                             onDarkMedia -> Color(0xD410131B)
                             else -> onyxTheme.badgeFillColor
                         }
                     )
                     .then(
-                        if (isM3E) {
+                        if (isM3E || isAureoleBadges) {
                             Modifier
                         } else {
                             Modifier.border(
@@ -596,6 +601,7 @@ internal fun FolderOverlayStatusBadges(
                     maxLines = 1,
                     softWrap = false,
                     color = when {
+                        isAureoleBadges -> Color(0xFF142130)
                         isM3E -> onyxTheme.m3OnPrimaryContainer
                         onDarkMedia -> Color.White
                         else -> TextPrimary
@@ -615,6 +621,7 @@ internal fun FolderOverlayStatusBadges(
                     .clip(pillShape)
                     .background(
                         when {
+                            isAureoleBadges && aureoleBadgeColors != null -> if (onyxTheme.isLightTheme) Color(0xFFF8EED6) else Color(0xFF332D22)
                             isM3E -> onyxTheme.m3TertiaryContainer
                             onDarkMedia -> Color(0xCC10131B)
                             onyxTheme.appThemePalette.isWireframe -> Color.Transparent
@@ -624,6 +631,12 @@ internal fun FolderOverlayStatusBadges(
                     .then(
                         if (isM3E) {
                             Modifier
+                        } else if (isAureoleBadges && aureoleBadgeColors != null) {
+                            Modifier.border(
+                                width = 0.8.dp,
+                                color = aureoleBadgeColors.staffGold.copy(alpha = 0.78f),
+                                shape = pillShape
+                            )
                         } else {
                             Modifier.border(
                                 width = if (!onDarkMedia && onyxTheme.appThemePalette.isWireframe) 1.1.dp else 0.8.dp,
@@ -638,20 +651,35 @@ internal fun FolderOverlayStatusBadges(
                     )
                     .padding(horizontal = hPadLast, vertical = vPad)
             ) {
-                OnyxAutoSizeText(
-                    text = stringResource(R.string.badge_last),
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    maxFontSize = when {
-                        extraCompact -> 6.5.sp
-                        compact -> 7.5.sp
-                        else -> 8.5.sp
-                    },
-                    minFontSize = 5.sp,
-                    maxLines = 1,
-                    softWrap = false,
-                    color = if (isM3E) onyxTheme.m3OnTertiaryContainer else accentPillColor
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    if (isAureoleBadges) {
+                        AureoleEarringGlint(
+                            isLight = onyxTheme.isLightTheme,
+                            modifier = Modifier.size(width = 4.dp, height = 7.dp)
+                        )
+                    }
+                    OnyxAutoSizeText(
+                        text = stringResource(R.string.badge_last),
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        maxFontSize = when {
+                            extraCompact -> 6.5.sp
+                            compact -> 7.5.sp
+                            else -> 8.5.sp
+                        },
+                        minFontSize = 5.sp,
+                        maxLines = 1,
+                        softWrap = false,
+                        color = when {
+                            isAureoleBadges -> if (onyxTheme.isLightTheme) Color(0xFF4C3A16) else Color(0xFFF3DFB1)
+                            isM3E -> onyxTheme.m3OnTertiaryContainer
+                            else -> accentPillColor
+                        }
+                    )
+                }
             }
         }
     }
@@ -994,6 +1022,18 @@ fun OnyxGlassPocketFolderCard(
                             .border(
                                 width = 1.dp,
                                 color = resolveSolidFallbackBorderColor(onyxTheme),
+                                shape = pocketLipShape
+                            )
+                    } else if (onyxTheme.isAureoleTheme) {
+                        val aureolePalette = resolveAureoleExtraColors(onyxTheme.isLightTheme)
+                        val tint = aureolePalette.folderTintFor(folder.bucketId.hashCode())
+                        val sleeveBase = if (onyxTheme.isLightTheme) Color(0xFFFBF9F4) else Color(0xFF1D2230)
+                        Modifier
+                            .clip(pocketLipShape)
+                            .background(lerp(sleeveBase, tint, if (onyxTheme.isLightTheme) 0.22f else 0.16f))
+                            .border(
+                                width = 1.dp,
+                                color = aureolePalette.staffGold.copy(alpha = if (onyxTheme.isLightTheme) 0.48f else 0.36f),
                                 shape = pocketLipShape
                             )
                     } else {

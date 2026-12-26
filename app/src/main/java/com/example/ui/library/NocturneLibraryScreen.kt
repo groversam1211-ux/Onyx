@@ -293,6 +293,12 @@ import com.example.model.resolveContextResumeTarget
 import com.example.model.withUniqueLazyKeys
 import com.example.ui.NocturneViewModel
 import com.example.ui.components.LocalOnyxAutoHideScrollController
+import com.example.ui.theme.AureoleKeepsakeNotebookDoodle
+import com.example.ui.theme.AureoleLostSearchDoodle
+import com.example.ui.theme.AureoleScarfedWordmark
+import com.example.ui.theme.AureoleSleepyHistoryDoodle
+import com.example.ui.theme.AureoleTrunkFabOverlay
+import com.example.ui.theme.resolveAureoleExtraColors
 import com.example.ui.components.OnyxAnimatedBadgeCheckbox
 import com.example.ui.components.OnyxAnimatedInlineCheckbox
 import com.example.ui.components.OnyxAutoHideScrollStateSync
@@ -654,7 +660,12 @@ fun NocturneLibraryScreen(
             }
         } else {
             viewModel.setFavoriteVideo(uriStr, isFavorite = true, insertIndex = 0, showToast = false)
-            showInfoSnackbar(localizedContext.getString(R.string.toast_added_favorites))
+            val addedResId = if (globalSettings.appUiTheme == com.example.model.AppUiTheme.AUREOLE) {
+                R.string.theme_aureole_toast_favorite
+            } else {
+                R.string.toast_added_favorites
+            }
+            showInfoSnackbar(localizedContext.getString(addedResId))
         }
     }
 
@@ -3576,11 +3587,66 @@ private fun OnyxCleanHeaderBar(
             }
 
             if (!showBackArrow && title.equals("Onyx", ignoreCase = true)) {
-                OnyxDuneWordmark(
-                    color = if (onyxTheme.isMaterialExpressive) onyxTheme.m3OnSurface else TextPrimary,
-                    capHeight = 20.dp,
-                    modifier = Modifier.testTag("onyx_header_title")
-                )
+                if (onyxTheme.isAureoleTheme) {
+                    val scarfContext = LocalContext.current
+                    val reducedMotion = rememberOnyxReducedMotion()
+                    var scarfTapCount by remember { mutableIntStateOf(0) }
+                    var scarfBouncePulse by remember { mutableIntStateOf(0) }
+                    val scarfScale by animateFloatAsState(
+                        targetValue = if (scarfBouncePulse % 2 == 1) 1.07f else 1f,
+                        animationSpec = if (reducedMotion) snap() else spring(
+                            dampingRatio = 0.45f,
+                            stiffness = Spring.StiffnessMediumLow
+                        ),
+                        label = "aureoleScarfBounce"
+                    )
+                    LaunchedEffect(scarfBouncePulse) {
+                        if (scarfBouncePulse % 2 == 1) {
+                            delay(140L)
+                            scarfBouncePulse += 1
+                        }
+                    }
+                    val scarfToastIds = remember {
+                        intArrayOf(
+                            R.string.theme_aureole_scarf_toast_1,
+                            R.string.theme_aureole_scarf_toast_2,
+                            R.string.theme_aureole_scarf_toast_3,
+                            R.string.theme_aureole_scarf_toast_4,
+                            R.string.theme_aureole_scarf_toast_5,
+                            R.string.theme_aureole_scarf_toast_6,
+                            R.string.theme_aureole_scarf_toast_7
+                        )
+                    }
+                    AureoleScarfedWordmark(
+                        isLight = onyxTheme.isLightTheme,
+                        textColor = TextPrimary,
+                        enableMotion = !reducedMotion && onyxTheme.enableFolderEffects,
+                        fontSize = 22.sp,
+                        modifier = Modifier
+                            .graphicsLayer {
+                                scaleX = scarfScale
+                                scaleY = scarfScale
+                            }
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                val msg = scarfContext.getString(scarfToastIds[scarfTapCount % scarfToastIds.size])
+                                scarfTapCount += 1
+                                if (!reducedMotion) {
+                                    scarfBouncePulse += 1
+                                }
+                                android.widget.Toast.makeText(scarfContext, msg, android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                            .testTag("onyx_header_title")
+                    )
+                } else {
+                    OnyxDuneWordmark(
+                        color = if (onyxTheme.isMaterialExpressive) onyxTheme.m3OnSurface else TextPrimary,
+                        capHeight = 20.dp,
+                        modifier = Modifier.testTag("onyx_header_title")
+                    )
+                }
             } else {
                 Column(modifier = Modifier.weight(1f, fill = false)) {
                     Text(
@@ -3995,6 +4061,8 @@ private fun OnyxFloatingResumeFab(
     }
     val rimWidthDp = if (isLight) 1.0.dp else 0.85.dp
     val isM3E = onyxTheme.isMaterialExpressive
+    val isAureoleFab = onyxTheme.isAureoleTheme
+    val aureoleColors = if (isAureoleFab) resolveAureoleExtraColors(isLight) else null
     val m3eCornerDp by animateDpAsState(
         targetValue = if (isPressed && isInteractable) 26.dp else 18.dp,
         animationSpec = if (reducedMotion) snap() else spring(dampingRatio = 0.68f, stiffness = 480f),
@@ -4005,10 +4073,16 @@ private fun OnyxFloatingResumeFab(
         animationSpec = if (reducedMotion) snap() else spring(dampingRatio = 0.68f, stiffness = 480f),
         label = "resumeFabM3ePressScale"
     )
-    val fabShape = if (isM3E) RoundedCornerShape(m3eCornerDp) else CircleShape
+    val fabShape = when {
+        isM3E -> RoundedCornerShape(m3eCornerDp)
+        isAureoleFab -> RoundedCornerShape(18.dp)
+        else -> CircleShape
+    }
     val effectivePressScale = if (isM3E) m3ePressScale else pressScale
     val trackColor = if (isM3E) {
         onyxTheme.m3OnPrimaryContainer.copy(alpha = 0.16f)
+    } else if (isAureoleFab) {
+        Color(0xFFFBF8F1).copy(alpha = 0.22f)
     } else if (isLight) {
         Color(0x20111318)
     } else {
@@ -4016,6 +4090,8 @@ private fun OnyxFloatingResumeFab(
     }
     val progressArcColor = if (isM3E) {
         onyxTheme.m3OnPrimaryContainer
+    } else if (isAureoleFab) {
+        Color(0xFFFBF8F1)
     } else if (isLight) {
         if (onyxTheme.accentOption == com.example.model.AccentThemeOption.OBSIDIAN_MONOCHROME) {
             Color(0xFF14161C)
@@ -4025,7 +4101,7 @@ private fun OnyxFloatingResumeFab(
     } else {
         Color(0xFFF4F6FA)
     }
-    val progressSheenColor = if (isM3E) {
+    val progressSheenColor = if (isM3E || isAureoleFab) {
         Color.Transparent
     } else if (isLight) {
         progressArcColor.copy(alpha = 0.14f)
@@ -4047,15 +4123,14 @@ private fun OnyxFloatingResumeFab(
         animationSpec = if (reducedMotion) snap() else tween(durationMillis = 320, easing = FastOutSlowInEasing),
         label = "resumeFabM3eIcon"
     )
-    val playIconTint = if (isM3E) {
-        m3eFabIcon
-    } else if (isLight) {
-        Color(0xFF111318)
-    } else {
-        Color.White
+    val playIconTint = when {
+        isM3E -> m3eFabIcon
+        isAureoleFab -> Color(0xFFFBF8F1)
+        isLight -> Color(0xFF111318)
+        else -> Color.White
     }
 
-    val isBackdropGlass = !isM3E && (onyxTheme.glassStyle.isBackdropGlass || onyxTheme.isPureGlassActive)
+    val isBackdropGlass = !isM3E && !isAureoleFab && (onyxTheme.glassStyle.isBackdropGlass || onyxTheme.isPureGlassActive)
 
     Box(
         contentAlignment = Alignment.Center,
@@ -4064,7 +4139,7 @@ private fun OnyxFloatingResumeFab(
             .graphicsLayer {
                 scaleX = effectivePressScale
                 scaleY = effectivePressScale
-                if (isM3E) {
+                if (isM3E || isAureoleFab) {
                     shape = fabShape
                     shadowElevation = 6.dp.toPx()
                     ambientShadowColor = if (isLight) Color(0xFF0F172A).copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.36f)
@@ -4077,6 +4152,10 @@ private fun OnyxFloatingResumeFab(
                     isM3E -> Modifier
                         .clip(fabShape)
                         .background(m3eFabBg)
+                    isAureoleFab && aureoleColors != null -> Modifier
+                        .clip(fabShape)
+                        .background(aureoleColors.trunkLeather)
+                        .border(1.dp, aureoleColors.staffGold.copy(alpha = 0.72f), fabShape)
                     isBackdropGlass -> Modifier.onyxGlassSurface(
                         shape = CircleShape,
                         theme = onyxTheme,
@@ -4093,7 +4172,7 @@ private fun OnyxFloatingResumeFab(
                 indication = ripple(
                     bounded = true,
                     radius = 28.dp,
-                    color = if (isM3E) m3eFabIcon else if (isLight) Color(0xFF111318) else Color.White
+                    color = if (isM3E) m3eFabIcon else if (isAureoleFab) Color(0xFFFBF8F1) else if (isLight) Color(0xFF111318) else Color.White
                 ),
                 onClick = {
                     if (isInteractable) {
@@ -4104,7 +4183,13 @@ private fun OnyxFloatingResumeFab(
             )
             .testTag("floating_resume_fab")
     ) {
-        if (!isM3E) {
+        if (isAureoleFab) {
+            AureoleTrunkFabOverlay(
+                isLight = isLight,
+                cornerRadius = 18.dp,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else if (!isM3E) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val baseRadius = size.minDimension / 2f - 0.5.dp.toPx()
 
@@ -7046,20 +7131,24 @@ private fun OnyxFavoritesTabContent(
                     )
                     .padding(horizontal = 24.dp, vertical = 28.dp)
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(52.dp)
-                        .clip(CircleShape)
-                        .background(onyxTheme.glassElevatedColor)
-                        .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, CircleShape)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.FavoriteBorder,
-                        contentDescription = null,
-                        tint = onyxTheme.accentColor,
-                        modifier = Modifier.size(26.dp)
-                    )
+                if (onyxTheme.isAureoleTheme) {
+                    AureoleKeepsakeNotebookDoodle(isLight = onyxTheme.isLightTheme)
+                } else {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(52.dp)
+                            .clip(CircleShape)
+                            .background(onyxTheme.glassElevatedColor)
+                            .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, CircleShape)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FavoriteBorder,
+                            contentDescription = null,
+                            tint = onyxTheme.accentColor,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
                 }
                 Spacer(modifier = Modifier.height(14.dp))
                 Text(
@@ -7072,7 +7161,10 @@ private fun OnyxFavoritesTabContent(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = stringResource(R.string.empty_favorites_body),
+                    text = stringResource(
+                        if (onyxTheme.isAureoleTheme) R.string.theme_aureole_empty_favorites
+                        else R.string.empty_favorites_body
+                    ),
                     fontSize = 13.sp,
                     color = TextSecondary,
                     textAlign = TextAlign.Center
@@ -8859,13 +8951,18 @@ private fun OnyxHistoryTabContent(
                 .padding(32.dp)
                 .testTag("empty_history_state")
         ) {
+            val historyTheme = LocalOnyxThemeState.current
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(
-                    imageVector = Icons.Rounded.History,
-                    contentDescription = null,
-                    tint = TextSecondary,
-                    modifier = Modifier.size(40.dp)
-                )
+                if (historyTheme.isAureoleTheme) {
+                    AureoleSleepyHistoryDoodle(isLight = historyTheme.isLightTheme)
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.History,
+                        contentDescription = null,
+                        tint = TextSecondary,
+                        modifier = Modifier.size(40.dp)
+                    )
+                }
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
                     text = stringResource(R.string.empty_history_title),
@@ -8876,7 +8973,10 @@ private fun OnyxHistoryTabContent(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = stringResource(R.string.empty_history_body),
+                    text = stringResource(
+                        if (historyTheme.isAureoleTheme) R.string.theme_aureole_empty_history
+                        else R.string.empty_history_body
+                    ),
                     fontSize = 13.sp,
                     color = TextSecondary,
                     textAlign = TextAlign.Center
@@ -9800,6 +9900,28 @@ private fun OnyxSearchTabContent(
             listState = searchListState,
             enabled = isScrollSyncEnabled
         )
+        if (onyxTheme.isAureoleTheme && keyedSearchFolders.isEmpty() && keyedSearchVideos.isEmpty() && (query.isNotBlank() || activePill != null)) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 32.dp)
+                    .padding(bottom = searchBottomPadding)
+                    .testTag("empty_search_state")
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    AureoleLostSearchDoodle(isLight = onyxTheme.isLightTheme)
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = stringResource(R.string.theme_aureole_empty_search),
+                        fontSize = 13.sp,
+                        color = TextSecondary,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+            return
+        }
         LazyColumn(
             state = searchListState,
             contentPadding = PaddingValues(bottom = searchBottomPadding),

@@ -772,6 +772,34 @@ private fun buildAmoledPalette(
             isGlassTheme = true
         )
         AppUiTheme.MATERIAL_EXPRESSIVE -> error("Handled in resolveAppThemePalette")
+        AppUiTheme.AUREOLE -> AppThemePalette(
+            canvasGradientTop = Color(0xFF000000),
+            canvasGradientMid = Color(0xFF000000),
+            canvasGradientLower = Color(0xFF000000),
+            canvasGradientBottom = Color(0xFF000000),
+            canvasStops = listOf(
+                0.00f to Color(0xFF000000),
+                0.50f to Color(0xFF000000),
+                1.00f to Color(0xFF000000)
+            ),
+            surfaceCard = Color(0xFF161A24),
+            surfaceElevated = Color(0xFF1D2230),
+            modalSurface = Color(0xFF1D2230),
+            surfaceBorder = Color(0xFF2E3446),
+            borderWidthDp = 1.0f,
+            dockBorderColor = Color(0x42DDB668),
+            dockBorderWidthDp = 1.0f,
+            badgeFill = Color(0xFF252B3B),
+            badgeBorder = Color(0x38DDB668),
+            badgeBorderWidthDp = 0.85f,
+            dockActivePill = Color(0xFF252B3B),
+            dockActivePillBorder = Color(0x42DDB668),
+            primaryText = Color(0xFFEFECE4),
+            secondaryText = Color(0xFF9BA4B5),
+            themeAmbientTint = Color(0xFF8EC5E2),
+            isWireframe = false,
+            isLightPalette = false
+        )
     }
 }
 
@@ -1035,6 +1063,34 @@ private fun buildDarkPalette(
             isGlassTheme = true
         )
         AppUiTheme.MATERIAL_EXPRESSIVE -> error("Handled in resolveAppThemePalette")
+        AppUiTheme.AUREOLE -> AppThemePalette(
+            canvasGradientTop = Color(0xFF141720),
+            canvasGradientMid = Color(0xFF141720),
+            canvasGradientLower = Color(0xFF141720),
+            canvasGradientBottom = Color(0xFF141720),
+            canvasStops = listOf(
+                0.00f to Color(0xFF141720),
+                0.50f to Color(0xFF141720),
+                1.00f to Color(0xFF141720)
+            ),
+            surfaceCard = Color(0xFF1D212D),
+            surfaceElevated = Color(0xFF252B3B),
+            modalSurface = Color(0xFF252B3B),
+            surfaceBorder = Color(0xFF2E3446),
+            borderWidthDp = 1.0f,
+            dockBorderColor = Color(0x42DDB668),
+            dockBorderWidthDp = 1.0f,
+            badgeFill = Color(0xFF252B3B),
+            badgeBorder = Color(0x38DDB668),
+            badgeBorderWidthDp = 0.85f,
+            dockActivePill = Color(0xFF252B3B),
+            dockActivePillBorder = Color(0x42DDB668),
+            primaryText = Color(0xFFEFECE4),
+            secondaryText = Color(0xFF9BA4B5),
+            themeAmbientTint = Color(0xFF8EC5E2),
+            isWireframe = false,
+            isLightPalette = false
+        )
     }
 }
 
@@ -1310,6 +1366,34 @@ private fun buildLightPalette(
             isGlassTheme = true
         )
         AppUiTheme.MATERIAL_EXPRESSIVE -> error("Handled in resolveAppThemePalette")
+        AppUiTheme.AUREOLE -> AppThemePalette(
+            canvasGradientTop = Color(0xFFF5F1E8),
+            canvasGradientMid = Color(0xFFF5F1E8),
+            canvasGradientLower = Color(0xFFF5F1E8),
+            canvasGradientBottom = Color(0xFFF5F1E8),
+            canvasStops = listOf(
+                0.00f to Color(0xFFF5F1E8),
+                0.50f to Color(0xFFF5F1E8),
+                1.00f to Color(0xFFF5F1E8)
+            ),
+            surfaceCard = Color(0xFFFBF9F4),
+            surfaceElevated = Color(0xFFEAEFF3),
+            modalSurface = Color(0xFFFBF9F4),
+            surfaceBorder = Color(0xFFDFD4BE),
+            borderWidthDp = 1.0f,
+            dockBorderColor = Color(0xFFDFD4BE),
+            dockBorderWidthDp = 1.0f,
+            badgeFill = Color(0xFFEAEFF3),
+            badgeBorder = Color(0xFFDFD4BE),
+            badgeBorderWidthDp = 0.85f,
+            dockActivePill = Color(0xFFEAEFF3),
+            dockActivePillBorder = Color(0x55C49A45),
+            primaryText = Color(0xFF2A2D36),
+            secondaryText = Color(0xFF636973),
+            themeAmbientTint = Color(0xFF79B4D2),
+            isWireframe = false,
+            isLightPalette = true
+        )
     }
 }
 
@@ -1386,6 +1470,12 @@ data class OnyxThemeState(
 
     val isMaterialTonalSurfaceActive: Boolean
         get() = isMaterialExpressive || glassStyle == HudGlassStyle.MATERIAL_TONAL
+
+    val isStrahlGlassActive: Boolean
+        get() = !isMaterialExpressive && glassStyle == HudGlassStyle.STRAHL_GLASS
+
+    val isAureoleTheme: Boolean
+        get() = appUiTheme == AppUiTheme.AUREOLE
 
     /**
      * Used inside the fullscreen video player so the cinema backdrop is ALWAYS strictly
@@ -1476,6 +1566,7 @@ fun computeOnyxThemeState(
     }
     val isPureGlassTheme = !isM3Expressive && settings.appUiTheme == AppUiTheme.PURE_GLASS
     val isPureGlass = !isM3TonalSurface && (isPureGlassTheme || settings.hudGlassStyle == HudGlassStyle.PURE_GLASS)
+    val isStrahlGlass = !isM3TonalSurface && settings.hudGlassStyle == HudGlassStyle.STRAHL_GLASS
     val surfaceColor = when {
         isM3TonalSurface -> when {
             isLight -> m3Tokens.m3SurfaceContainerLowest
@@ -1522,7 +1613,11 @@ fun computeOnyxThemeState(
                 baseMode == AppBaseThemeMode.AMOLED -> m3Tokens.m3SurfaceContainerLow
                 else -> m3Tokens.m3SurfaceContainer
             }
+            HudGlassStyle.STRAHL_GLASS ->
+                if (isLight) Color(0xFFFAF7F0).copy(alpha = 0.84f) else Color(0xFF1B202E).copy(alpha = 0.78f)
         }
+        isStrahlGlass ->
+            if (isLight) Color(0xFFFAF7F0).copy(alpha = 0.84f) else Color(0xFF1B202E).copy(alpha = 0.78f)
         isPureGlass ->
             when {
                 isLight -> Color(0xFFFFFFFF).copy(alpha = 0.48f)
@@ -1562,7 +1657,11 @@ fun computeOnyxThemeState(
             HudGlassStyle.DEEP_OBSIDIAN ->
                 if (isLight) Color(0xFFC6D0DF).copy(alpha = 0.60f) else Color(0xFF090C11).copy(alpha = 0.70f)
             HudGlassStyle.MATERIAL_TONAL -> m3Tokens.m3SurfaceContainerHigh
+            HudGlassStyle.STRAHL_GLASS ->
+                if (isLight) Color(0xFFF4F1EA).copy(alpha = 0.88f) else Color(0xFF22283A).copy(alpha = 0.84f)
         }
+        isStrahlGlass ->
+            if (isLight) Color(0xFFF4F1EA).copy(alpha = 0.88f) else Color(0xFF22283A).copy(alpha = 0.84f)
         isPureGlass ->
             when {
                 isLight -> Color(0xFFFFFFFF).copy(alpha = 0.56f)
@@ -1611,7 +1710,11 @@ fun computeOnyxThemeState(
                 baseMode == AppBaseThemeMode.AMOLED -> m3Tokens.m3SurfaceContainerHigh
                 else -> m3Tokens.m3SurfaceContainer
             }
+            HudGlassStyle.STRAHL_GLASS ->
+                if (isLight) Color(0xFFFAF7F0).copy(alpha = 0.94f) else Color(0xFF1B202E).copy(alpha = 0.92f)
         }
+        isStrahlGlass ->
+            if (isLight) Color(0xFFFAF7F0).copy(alpha = 0.94f) else Color(0xFF1B202E).copy(alpha = 0.92f)
         isPureGlass ->
             when {
                 isLight -> Color(0xFFFFFFFF).copy(alpha = 0.90f)
@@ -1631,6 +1734,7 @@ fun computeOnyxThemeState(
     val baseBorderWidth = effectivePalette.borderWidthDp.dp
     val borderWidth = when {
         isM3TonalSurface -> 0.dp
+        isStrahlGlass -> 1.0.dp
         isPureGlassTheme -> (1.05f + glow * 0.30f).dp
         isPureGlass -> (1.0f + extraGlowFactor * 0.28f).dp
         settings.hudGlassStyle == HudGlassStyle.SUSPENDED_LIQUID_GLASS -> (0.85f + extraGlowFactor * 0.25f).dp
@@ -1642,6 +1746,7 @@ fun computeOnyxThemeState(
 
     val borderColor = when {
         isM3TonalSurface -> Color.Transparent
+        isStrahlGlass -> if (isLight) Color(0xFFDFD4BE) else Color(0x42DDB668)
         isPureGlassTheme -> {
             val baseRim = if (isLight) Color.White.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.38f)
             if (glow <= 0.01f) {
@@ -1703,6 +1808,7 @@ fun computeOnyxThemeState(
 
     val dockBorderWidth = when {
         isM3TonalSurface -> if (baseMode == AppBaseThemeMode.AMOLED) 1.0.dp else 0.dp
+        isStrahlGlass -> 1.0.dp
         isPureGlassTheme -> (1.10f + glow * 0.25f).dp
         isPureGlass -> (1.0f + extraGlowFactor * 0.24f).dp
         settings.hudGlassStyle == HudGlassStyle.SUSPENDED_LIQUID_GLASS -> (0.85f + extraGlowFactor * 0.20f).dp
@@ -1717,6 +1823,8 @@ fun computeOnyxThemeState(
         } else {
             Color.Transparent
         }
+    } else if (isStrahlGlass) {
+        borderColor
     } else if (isPureGlass || settings.hudGlassStyle.isBackdropGlass) {
         borderColor
     } else if (extraGlowFactor > 0.01f && !effectivePalette.isWireframe) {
@@ -1728,6 +1836,7 @@ fun computeOnyxThemeState(
 
     val resolvedActiveTabPillColor = when {
         isM3Expressive -> m3Tokens.m3SecondaryContainer
+        isStrahlGlass -> if (isLight) Color(0xFFEAEFF3).copy(alpha = 0.86f) else Color(0xFF252B3B).copy(alpha = 0.86f)
         isPureGlassTheme -> when (settings.hudGlassStyle) {
             HudGlassStyle.PURE_GLASS, HudGlassStyle.CRYSTAL_CLEAR_GLASS ->
                 if (isLight) Color.White.copy(alpha = 0.48f) else Color.White.copy(alpha = 0.14f)
@@ -1749,6 +1858,7 @@ fun computeOnyxThemeState(
 
     val resolvedActiveTabPillBorderColor = when {
         isM3Expressive -> Color.Transparent
+        isStrahlGlass -> if (isLight) Color(0xFFDFD4BE) else Color(0x42DDB668)
         isPureGlassTheme -> {
             val basePillRim = if (isLight) Color.White.copy(alpha = 0.86f) else Color.White.copy(alpha = 0.42f)
             if (glow <= 0.25f) {
@@ -2661,6 +2771,12 @@ private fun buildOnyxBackdropGlassVisuals(
                 fallbackAlpha = 1f
                 blurRadiusDp = 0f
             }
+            HudGlassStyle.STRAHL_GLASS -> {
+                baseColor = if (isLight) Color(0xFFFAF7F0) else Color(0xFF1B202E)
+                liveTintAlpha = if (isLight) 0.84f else 0.78f
+                fallbackAlpha = if (isModal) (if (isLight) 0.94f else 0.92f) else liveTintAlpha
+                blurRadiusDp = 0f
+            }
         }
         return OnyxBackdropGlassVisuals(
             hazeStyle = HazeStyle(
@@ -2924,6 +3040,45 @@ private fun buildOnyxBackdropGlassVisuals(
             )
         }
 
+        HudGlassStyle.STRAHL_GLASS -> {
+            // Lightweight 144 Hz frosted linen (Light) / moonlit twilight frost (Dark) — zero heavy blur recomposition
+            val baseColor = if (isLight) Color(0xFFFAF7F0) else Color(0xFF1B202E)
+            val tintAlpha = if (isModal) {
+                if (isLight) 0.94f else 0.92f
+            } else {
+                if (isLight) 0.84f else 0.78f
+            }
+            val topSheenColor = if (isLight) {
+                Color(0xFF79B4D2).copy(alpha = 0.18f)
+            } else {
+                Color(0xFF8EC5E2).copy(alpha = 0.12f)
+            }
+            val rimColor = if (isLight) {
+                Color(0xFFDFD4BE)
+            } else {
+                Color(0x42DDB668)
+            }
+            OnyxBackdropGlassVisuals(
+                hazeStyle = HazeStyle(
+                    backgroundColor = baseColor.copy(alpha = tintAlpha),
+                    tint = HazeTint(color = baseColor.copy(alpha = tintAlpha)),
+                    blurRadius = 0.dp,
+                    noiseFactor = 0f
+                ),
+                fallbackTint = baseColor.copy(alpha = tintAlpha),
+                sheenBrush = Brush.verticalGradient(
+                    0.00f to topSheenColor,
+                    0.28f to Color.Transparent,
+                    1.00f to Color.Transparent
+                ),
+                rimBrush = Brush.verticalGradient(
+                    0.00f to rimColor,
+                    1.00f to rimColor
+                ),
+                rimWidth = 1.0.dp
+            )
+        }
+
         // Default backdrop glass spec: SUSPENDED_LIQUID_GLASS
         else -> {
             val baseColor = if (isLight) {
@@ -3068,6 +3223,31 @@ fun Modifier.onyxGlassSurface(
                 }
             )
     }
+    if (theme.isStrahlGlassActive) {
+        val fill = if (theme.enableBackdropBlur) {
+            when {
+                isModal -> if (theme.isLightTheme) Color(0xFFFAF7F0).copy(alpha = 0.94f) else Color(0xFF1B202E).copy(alpha = 0.92f)
+                else -> if (theme.isLightTheme) Color(0xFFFAF7F0).copy(alpha = 0.84f) else Color(0xFF1B202E).copy(alpha = 0.78f)
+            }
+        } else {
+            if (theme.isLightTheme) Color(0xFFFAF7F0) else Color(0xFF1B202E)
+        }
+        val rim = if (theme.isLightTheme) Color(0xFFDFD4BE) else Color(0x42DDB668)
+        val topSheen = if (theme.enableBackdropBlur) {
+            Brush.verticalGradient(
+                0.00f to if (theme.isLightTheme) Color(0xFF79B4D2).copy(alpha = 0.18f) else Color(0xFF8EC5E2).copy(alpha = 0.12f),
+                0.26f to Color.Transparent,
+                1.00f to Color.Transparent
+            )
+        } else {
+            null
+        }
+        return this
+            .clip(shape)
+            .background(fill)
+            .then(if (topSheen != null) Modifier.background(topSheen) else Modifier)
+            .border(1.dp, rim, shape)
+    }
     val useFloatingBackdrop = theme.isPureGlassActive ||
         theme.glassStyle.isBackdropGlass ||
         (isDock && theme.glassStyle == HudGlassStyle.SIMPLE_LIQUID_GLASS)
@@ -3168,6 +3348,23 @@ fun Modifier.onyxPlayerGlassSurface(
         return this
             .clip(shape)
             .background(theme.m3SurfaceContainerHigh)
+    }
+    if (theme.isStrahlGlassActive) {
+        val fill = if (theme.enableBackdropBlur) Color(0xFF1B202E).copy(alpha = 0.78f) else Color(0xFF1B202E)
+        val topSheen = if (theme.enableBackdropBlur) {
+            Brush.verticalGradient(
+                0.00f to Color(0xFF8EC5E2).copy(alpha = 0.12f),
+                0.28f to Color.Transparent,
+                1.00f to Color.Transparent
+            )
+        } else {
+            null
+        }
+        return this
+            .clip(shape)
+            .background(fill)
+            .then(if (topSheen != null) Modifier.background(topSheen) else Modifier)
+            .border(1.dp, Color(0x42DDB668), shape)
     }
     if (!theme.glassStyle.isBackdropGlass) {
         return this

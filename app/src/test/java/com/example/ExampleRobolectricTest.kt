@@ -353,9 +353,9 @@ class ExampleRobolectricTest {
         assertEquals(0.1f, com.example.ui.player.PLAYBACK_SPEED_PRESETS.first())
         assertEquals(5.0f, com.example.ui.player.PLAYBACK_SPEED_PRESETS.last())
 
-        // Verify 9x9 PlayerControlsTheme and PlayerSliderTheme persistence
-        assertEquals(9, com.example.model.PlayerControlsTheme.entries.size)
-        assertEquals(9, com.example.model.PlayerSliderTheme.entries.size)
+        // Verify 10x10 PlayerControlsTheme and PlayerSliderTheme persistence
+        assertEquals(10, com.example.model.PlayerControlsTheme.entries.size)
+        assertEquals(10, com.example.model.PlayerSliderTheme.entries.size)
         prefs.globalSettings = prefs.globalSettings.copy(
             playerControlsTheme = com.example.model.PlayerControlsTheme.PURE_GLASS,
             playerSliderTheme = com.example.model.PlayerSliderTheme.LIQUID_CAPSULE
@@ -409,7 +409,7 @@ class ExampleRobolectricTest {
 
         // Default theme must be Pure Onyx
         assertEquals(com.example.model.AppUiTheme.PURE_ONYX, prefs.globalSettings.appUiTheme)
-        assertEquals(9, com.example.model.AppUiTheme.entries.size)
+        assertEquals(10, com.example.model.AppUiTheme.entries.size)
 
         // Persist Dynamic Cinema ambient color
         val sampleDarkColor = 0xFF1A222B.toInt()
@@ -443,6 +443,8 @@ class ExampleRobolectricTest {
                         assertTrue(palette.isLightPalette)
                         if (theme == com.example.model.AppUiTheme.MATERIAL_EXPRESSIVE) {
                             assertTrue(palette.primaryText.red < 0.25f && palette.primaryText.green < 0.25f && palette.primaryText.blue < 0.25f)
+                        } else if (theme == com.example.model.AppUiTheme.AUREOLE) {
+                            assertEquals(androidx.compose.ui.graphics.Color(0xFF2A2D36), palette.primaryText)
                         } else {
                             assertEquals(androidx.compose.ui.graphics.Color(0xFF111318), palette.primaryText)
                         }
@@ -513,7 +515,7 @@ class ExampleRobolectricTest {
         assertTrue(pureGlassLight.isLightPalette)
         assertEquals(androidx.compose.ui.graphics.Color(0xFF111318), pureGlassLight.primaryText)
 
-        assertEquals(9, com.example.model.HudGlassStyle.entries.size)
+        assertEquals(10, com.example.model.HudGlassStyle.entries.size)
         assertTrue(com.example.model.HudGlassStyle.PURE_GLASS.isBackdropGlass)
         assertEquals(8, com.example.model.AppFontPreset.BUILT_IN_PRESETS.size)
         assertEquals(

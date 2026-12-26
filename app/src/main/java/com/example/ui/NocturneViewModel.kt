@@ -1910,6 +1910,9 @@ class NocturneViewModel @JvmOverloads constructor(
         viewModelScope.launch {
             // Keep existing cached folders & videos visible during pull-to-refresh (never clear or set _isScanning)
             _isRefreshing.value = true
+            if (_globalSettings.value.appUiTheme == com.example.model.AppUiTheme.AUREOLE) {
+                playerEngine.showGlassToast(localizedString(R.string.theme_aureole_toast_scan))
+            }
             unindexedSupplementScanJob?.cancel()
             val granted = checkVideoPermission(getApplication())
             _hasStoragePermission.value = granted
@@ -6748,7 +6751,17 @@ class NocturneViewModel @JvmOverloads constructor(
         _favoriteVideoUris.value = updated
         val isFav = uriString in updated
         playerEngine.showGlassToast(
-            localizedString(if (isFav) R.string.toast_added_favorites_star else R.string.toast_removed_favorites)
+            localizedString(
+                if (isFav) {
+                    if (_globalSettings.value.appUiTheme == com.example.model.AppUiTheme.AUREOLE) {
+                        R.string.theme_aureole_toast_favorite
+                    } else {
+                        R.string.toast_added_favorites_star
+                    }
+                } else {
+                    R.string.toast_removed_favorites
+                }
+            )
         )
     }
 
@@ -6815,7 +6828,17 @@ class NocturneViewModel @JvmOverloads constructor(
         _favoriteVideoUris.value = updated
         if (showToast) {
             playerEngine.showGlassToast(
-                localizedString(if (isFavorite) R.string.toast_added_favorites else R.string.toast_removed_favorites)
+                localizedString(
+                    if (isFavorite) {
+                        if (_globalSettings.value.appUiTheme == com.example.model.AppUiTheme.AUREOLE) {
+                            R.string.theme_aureole_toast_favorite
+                        } else {
+                            R.string.toast_added_favorites
+                        }
+                    } else {
+                        R.string.toast_removed_favorites
+                    }
+                )
             )
         }
     }

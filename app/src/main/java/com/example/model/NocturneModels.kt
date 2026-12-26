@@ -968,7 +968,8 @@ enum class AccentThemeOption(
 enum class HudGlassStyle(
     val label: String,
     val alpha: Float,
-    @StringRes val labelRes: Int = 0
+    @StringRes val labelRes: Int = 0,
+    @StringRes val subtitleRes: Int = 0
 ) {
     DEEP_OBSIDIAN("Smoked Charcoal", 0.94f, R.string.enum_glass_smoked),
     LIGHT_BLUR("Deep Frosted Glass", 0.84f, R.string.enum_glass_frosted),
@@ -978,10 +979,13 @@ enum class HudGlassStyle(
     CRYSTAL_CLEAR_GLASS("Crystal Clear Glass", 0.32f, R.string.enum_glass_crystal),
     OBSIDIAN_ACRYLIC("Obsidian Acrylic", 0.67f, R.string.enum_glass_acrylic),
     PURE_GLASS("Pure Glass", 0.38f, R.string.enum_glass_pure),
-    MATERIAL_TONAL("Material Tonal", 1.0f, R.string.enum_glass_material_tonal);
+    MATERIAL_TONAL("Material Tonal", 1.0f, R.string.enum_glass_material_tonal),
+    STRAHL_GLASS("Strahl Glass", 0.84f, R.string.surface_style_strahl_glass_name, R.string.surface_style_strahl_glass_subtitle);
 
     @Composable fun localizedLabel(): String = if (labelRes != 0) stringResource(labelRes) else label
     fun localizedLabel(context: Context): String = if (labelRes != 0) context.getString(labelRes) else label
+    @Composable fun localizedSubtitle(): String = if (subtitleRes != 0) stringResource(subtitleRes) else ""
+    fun localizedSubtitle(context: Context): String = if (subtitleRes != 0) context.getString(subtitleRes) else ""
 
     val isBackdropGlass: Boolean
         get() = this == SUSPENDED_LIQUID_GLASS ||
@@ -990,7 +994,7 @@ enum class HudGlassStyle(
             this == PURE_GLASS
 
     val hasFloatingGlassBottomBar: Boolean
-        get() = this == SIMPLE_LIQUID_GLASS || isBackdropGlass || this == MATERIAL_TONAL
+        get() = this == SIMPLE_LIQUID_GLASS || isBackdropGlass || this == MATERIAL_TONAL || this == STRAHL_GLASS
 
     companion object {
         val SMOKED_CHARCOAL get() = DEEP_OBSIDIAN
@@ -1093,6 +1097,12 @@ enum class PlayerControlsTheme(
         subtitle = "Tonal pills & shape-morphing controls",
         labelRes = R.string.enum_ctrl_m3e,
         subtitleRes = R.string.enum_ctrl_m3e_sub
+    ),
+    ENDE(
+        label = "Ende",
+        subtitle = "Twilight capsules, brass rims & warm glow",
+        labelRes = R.string.player_controls_theme_ende_name,
+        subtitleRes = R.string.player_controls_theme_ende_subtitle
     );
 
     @Composable fun localizedLabel(): String = if (labelRes != 0) stringResource(labelRes) else label
@@ -1160,6 +1170,12 @@ enum class PlayerSliderTheme(
         subtitle = "Animated wavy track & pill handle",
         labelRes = R.string.enum_ctrl_m3e,
         subtitleRes = R.string.enum_slider_m3e_sub
+    ),
+    ERA(
+        label = "Era",
+        subtitle = "Antique gold rail & ruby crescent orb",
+        labelRes = R.string.player_slider_theme_era_name,
+        subtitleRes = R.string.player_slider_theme_era_subtitle
     );
 
     @Composable fun localizedLabel(): String = if (labelRes != 0) stringResource(labelRes) else label
@@ -1322,7 +1338,8 @@ enum class AppUiTheme(
     TUNGSTEN_NOIR("Tungsten Noir", "Warm dark cinema projection glow", R.string.enum_ui_tungsten_noir, R.string.enum_ui_tungsten_noir_sub),
     OBSIDIAN_WIREFRAME("Obsidian Wireframe", "Zero-fill crisp silver outlines", R.string.enum_ui_wireframe, R.string.enum_ui_wireframe_sub),
     PURE_GLASS("Pure Glass", "Optical translucent glass across all modes", R.string.enum_glass_pure, R.string.enum_ui_pure_glass_sub),
-    MATERIAL_EXPRESSIVE("Material Expressive", "Dynamic tonal & expressive motion", R.string.enum_ctrl_m3e, R.string.enum_ui_m3e_sub);
+    MATERIAL_EXPRESSIVE("Material Expressive", "Dynamic tonal & expressive motion", R.string.enum_ctrl_m3e, R.string.enum_ui_m3e_sub),
+    AUREOLE("Aureole", "Warm cream, twilight skies, unhurried pace", R.string.theme_aureole_name, R.string.theme_aureole_subtitle);
 
     @Composable fun localizedLabel(): String = if (labelRes != 0) stringResource(labelRes) else label
     fun localizedLabel(context: Context): String = if (labelRes != 0) context.getString(labelRes) else label
