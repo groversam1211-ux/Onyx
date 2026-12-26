@@ -1,5 +1,7 @@
 package com.example.ui.settings
 
+import android.content.Context
+import com.example.R
 import com.example.model.GestureCustomizationConfig
 import com.example.model.NocturneGlobalSettings
 import com.example.model.SettingsCategory
@@ -26,6 +28,20 @@ internal val SETTINGS_SEARCH_SUGGESTIONS = listOf(
     "Vault"
 )
 
+internal val SETTINGS_SEARCH_SUGGESTION_RES = listOf(
+    R.string.search_sug_zoom,
+    R.string.search_sug_pip,
+    R.string.search_sug_language,
+    R.string.search_sug_backup,
+    R.string.search_sug_gestures,
+    R.string.search_sug_brightness,
+    R.string.search_sug_subtitles,
+    R.string.search_sug_theme,
+    R.string.search_sug_volume,
+    R.string.search_sug_remember_state,
+    R.string.search_sug_vault
+)
+
 internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
     // ── UI & THEMES ──────────────────────────────────────────────────────────
     SettingsSearchItem(
@@ -34,7 +50,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         subtitle = "Switch between true OLED AMOLED black, soft Dark, or clean Light mode",
         breadcrumb = "Settings › UI & Themes",
         category = SettingsCategory.UI_THEMES,
-        keywords = listOf("amoled", "oled", "dark", "light", "mode", "appearance", "theme", "night")
+        keywords = listOf("amoled", "oled", "dark", "light", "mode", "appearance", "theme", "night"),
+        titleRes = R.string.search_item_ui_theme_mode_title,
+        subtitleRes = R.string.search_item_ui_theme_mode_subtitle,
+        breadcrumbRes = R.string.search_bc_ui_themes
     ),
     SettingsSearchItem(
         id = "ui_app_theme",
@@ -42,7 +61,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         subtitle = "Pure Onyx, Dynamic Cinema, Glass, Wireframe, Material Expressive & more",
         breadcrumb = "Settings › UI & Themes",
         category = SettingsCategory.UI_THEMES,
-        keywords = listOf("theme", "style", "pure onyx", "cinema", "wireframe", "midnight", "obsidian", "material expressive", "m3e")
+        keywords = listOf("theme", "style", "pure onyx", "cinema", "wireframe", "midnight", "obsidian", "material expressive", "m3e"),
+        titleRes = R.string.search_item_ui_app_theme_title,
+        subtitleRes = R.string.search_item_ui_app_theme_subtitle,
+        breadcrumbRes = R.string.search_bc_ui_themes
     ),
     SettingsSearchItem(
         id = "ui_navigation_bar",
@@ -50,7 +72,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         subtitle = "Customize, reorder, add, or remove floating bottom navigation bar tabs",
         breadcrumb = "Settings › UI & Themes › Navigation Bar",
         category = SettingsCategory.NAVIGATION_BAR,
-        keywords = listOf("nav", "navigation", "bottom bar", "tabs", "dock", "reorder", "home", "history", "vault")
+        keywords = listOf("nav", "navigation", "bottom bar", "tabs", "dock", "reorder", "home", "history", "vault"),
+        titleRes = R.string.search_item_ui_navigation_bar_title,
+        subtitleRes = R.string.search_item_ui_navigation_bar_subtitle,
+        breadcrumbRes = R.string.search_bc_nav_bar
     ),
     SettingsSearchItem(
         id = "nav_bar_show_labels",
@@ -59,7 +84,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         breadcrumb = "Settings › UI & Themes › Navigation Bar",
         category = SettingsCategory.NAVIGATION_BAR,
         keywords = listOf("nav", "navigation", "dock", "labels", "names", "icons"),
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_nav_bar_show_labels_title,
+        subtitleRes = R.string.search_item_nav_bar_show_labels_subtitle,
+        breadcrumbRes = R.string.search_bc_nav_bar
     ),
     SettingsSearchItem(
         id = "nav_bar_pin_first_shortcut",
@@ -68,7 +96,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         breadcrumb = "Settings › UI & Themes › Navigation Bar",
         category = SettingsCategory.NAVIGATION_BAR,
         keywords = listOf("shortcut", "top bar", "home", "pin", "hidden dock", "nav"),
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_nav_bar_pin_first_shortcut_title,
+        subtitleRes = R.string.search_item_nav_bar_pin_first_shortcut_subtitle,
+        breadcrumbRes = R.string.search_bc_nav_bar
     ),
     SettingsSearchItem(
         id = "ui_visual_styling",
@@ -76,7 +107,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         subtitle = "Accent palette, glass surface blur, player controls & timeline slider themes",
         breadcrumb = "Settings › UI & Themes › Visual Styling",
         category = SettingsCategory.VISUAL_STYLING,
-        keywords = listOf("visual", "styling", "accent", "color", "glass", "blur", "slider", "controls")
+        keywords = listOf("visual", "styling", "accent", "color", "glass", "blur", "slider", "controls"),
+        titleRes = R.string.search_item_ui_visual_styling_title,
+        subtitleRes = R.string.search_item_ui_visual_styling_subtitle,
+        breadcrumbRes = R.string.search_bc_visual_styling
     ),
     SettingsSearchItem(
         id = "ui_app_font",
@@ -84,7 +118,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         subtitle = "Choose from 7 built-in fonts or import a custom .ttf / .otf typeface",
         breadcrumb = "Settings › UI & Themes › App Font",
         category = SettingsCategory.APP_FONT,
-        keywords = listOf("font", "typography", "typeface", "onyx dune", "inter", "sora", "mono", "ttf", "otf", "custom font", "licenses")
+        keywords = listOf("font", "typography", "typeface", "onyx dune", "inter", "sora", "mono", "ttf", "otf", "custom font", "licenses"),
+        titleRes = R.string.search_item_ui_app_font_title,
+        subtitleRes = R.string.search_item_ui_app_font_subtitle,
+        breadcrumbRes = R.string.search_bc_app_font
     ),
     SettingsSearchItem(
         id = "ui_performance_effects",
@@ -92,7 +129,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         subtitle = "Full, Balanced, or Lite presets for backdrop blur, dock animations & folder depth effects",
         breadcrumb = "Settings › UI & Themes › Performance & Effects",
         category = SettingsCategory.PERFORMANCE_EFFECTS,
-        keywords = listOf("performance", "effects", "lite", "balanced", "full", "blur", "glass", "glow", "animations", "dock", "folder", "speed", "battery")
+        keywords = listOf("performance", "effects", "lite", "balanced", "full", "blur", "glass", "glow", "animations", "dock", "folder", "speed", "battery"),
+        titleRes = R.string.search_item_ui_performance_effects_title,
+        subtitleRes = R.string.search_item_ui_performance_effects_subtitle,
+        breadcrumbRes = R.string.search_bc_perf_effects
     ),
     SettingsSearchItem(
         id = "perf_backdrop_blur",
@@ -101,7 +141,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         breadcrumb = "Settings › UI & Themes › Performance & Effects",
         category = SettingsCategory.PERFORMANCE_EFFECTS,
         keywords = listOf("blur", "backdrop", "glass", "glow", "performance", "lite"),
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_perf_backdrop_blur_title,
+        subtitleRes = R.string.search_item_perf_backdrop_blur_subtitle,
+        breadcrumbRes = R.string.search_bc_perf_effects
     ),
     SettingsSearchItem(
         id = "perf_nav_bar_animations",
@@ -110,7 +153,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         breadcrumb = "Settings › UI & Themes › Performance & Effects",
         category = SettingsCategory.PERFORMANCE_EFFECTS,
         keywords = listOf("animation", "dock", "nav bar", "pill", "icons", "performance"),
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_perf_nav_bar_animations_title,
+        subtitleRes = R.string.search_item_perf_nav_bar_animations_subtitle,
+        breadcrumbRes = R.string.search_bc_perf_effects
     ),
     SettingsSearchItem(
         id = "perf_folder_effects",
@@ -119,7 +165,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         breadcrumb = "Settings › UI & Themes › Performance & Effects",
         category = SettingsCategory.PERFORMANCE_EFFECTS,
         keywords = listOf("folder", "depth", "bleed", "sheen", "folio", "glass pockets", "effects"),
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_perf_folder_effects_title,
+        subtitleRes = R.string.search_item_perf_folder_effects_subtitle,
+        breadcrumbRes = R.string.search_bc_perf_effects
     ),
     SettingsSearchItem(
         id = "visual_accent_palette",
@@ -127,7 +176,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         subtitle = "Choose primary highlight and active indicator accent color",
         breadcrumb = "Settings › UI & Themes › Visual Styling",
         category = SettingsCategory.VISUAL_STYLING,
-        keywords = listOf("accent", "color", "palette", "tint", "monochrome", "cyan", "amber", "emerald")
+        keywords = listOf("accent", "color", "palette", "tint", "monochrome", "cyan", "amber", "emerald"),
+        titleRes = R.string.search_item_visual_accent_palette_title,
+        subtitleRes = R.string.search_item_visual_accent_palette_subtitle,
+        breadcrumbRes = R.string.search_bc_visual_styling
     ),
     SettingsSearchItem(
         id = "visual_glass_style",
@@ -135,7 +187,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         subtitle = "Translucent frosted glass, liquid glass, matte obsidian & backdrop blur styles",
         breadcrumb = "Settings › UI & Themes › Visual Styling",
         category = SettingsCategory.VISUAL_STYLING,
-        keywords = listOf("glass", "frosted", "liquid", "blur", "haze", "translucent", "surface", "hud")
+        keywords = listOf("glass", "frosted", "liquid", "blur", "haze", "translucent", "surface", "hud"),
+        titleRes = R.string.search_item_visual_glass_style_title,
+        subtitleRes = R.string.search_item_visual_glass_style_subtitle,
+        breadcrumbRes = R.string.search_bc_visual_styling
     ),
     SettingsSearchItem(
         id = "visual_border_glow",
@@ -143,7 +198,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         subtitle = "Adjust glass card border rim highlight and edge sheen strength",
         breadcrumb = "Settings › UI & Themes › Visual Styling",
         category = SettingsCategory.VISUAL_STYLING,
-        keywords = listOf("glow", "border", "sheen", "edge", "intensity", "glass")
+        keywords = listOf("glow", "border", "sheen", "edge", "intensity", "glass"),
+        titleRes = R.string.search_item_visual_border_glow_title,
+        subtitleRes = R.string.search_item_visual_border_glow_subtitle,
+        breadcrumbRes = R.string.search_bc_visual_styling
     ),
     SettingsSearchItem(
         id = "visual_player_controls",
@@ -151,7 +209,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         subtitle = "Customize playback overlay button and icon styling",
         breadcrumb = "Settings › UI & Themes › Visual Styling",
         category = SettingsCategory.VISUAL_STYLING,
-        keywords = listOf("player", "controls", "overlay", "buttons", "hud", "theme")
+        keywords = listOf("player", "controls", "overlay", "buttons", "hud", "theme"),
+        titleRes = R.string.search_item_visual_player_controls_title,
+        subtitleRes = R.string.search_item_visual_player_controls_subtitle,
+        breadcrumbRes = R.string.search_bc_visual_styling
     ),
     SettingsSearchItem(
         id = "visual_timeline_slider",
@@ -159,7 +220,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         subtitle = "Choose seekbar track style, thickness, and thumb appearance",
         breadcrumb = "Settings › UI & Themes › Visual Styling",
         category = SettingsCategory.VISUAL_STYLING,
-        keywords = listOf("timeline", "slider", "seekbar", "progress", "scrubber", "thumb", "bar")
+        keywords = listOf("timeline", "slider", "seekbar", "progress", "scrubber", "thumb", "bar"),
+        titleRes = R.string.search_item_visual_timeline_slider_title,
+        subtitleRes = R.string.search_item_visual_timeline_slider_subtitle,
+        breadcrumbRes = R.string.search_bc_visual_styling
     ),
     SettingsSearchItem(
         id = "ui_thumbnail_corner",
@@ -167,7 +231,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         subtitle = "Adjust sharpness or roundness of video and folder thumbnail cards",
         breadcrumb = "Settings › UI & Themes",
         category = SettingsCategory.UI_THEMES,
-        keywords = listOf("thumbnail", "corner", "radius", "rounded", "sharp", "cards")
+        keywords = listOf("thumbnail", "corner", "radius", "rounded", "sharp", "cards"),
+        titleRes = R.string.search_item_ui_thumbnail_corner_title,
+        subtitleRes = R.string.search_item_ui_thumbnail_corner_subtitle,
+        breadcrumbRes = R.string.search_bc_ui_themes
     ),
     SettingsSearchItem(
         id = "ui_list_density",
@@ -175,7 +242,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         subtitle = "Switch between compact, balanced, and spacious library list rows",
         breadcrumb = "Settings › UI & Themes",
         category = SettingsCategory.UI_THEMES,
-        keywords = listOf("density", "compact", "comfortable", "list", "rows", "spacing")
+        keywords = listOf("density", "compact", "comfortable", "list", "rows", "spacing"),
+        titleRes = R.string.search_item_ui_list_density_title,
+        subtitleRes = R.string.search_item_ui_list_density_subtitle,
+        breadcrumbRes = R.string.search_bc_ui_themes
     ),
 
     // ── LIST & SCANNER ───────────────────────────────────────────────────────
@@ -186,7 +256,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         breadcrumb = "Settings › List & Scanner",
         category = SettingsCategory.LIST,
         keywords = listOf("last", "played", "folder", "badge", "highlight", "recent"),
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_list_last_media_title,
+        subtitleRes = R.string.search_item_list_last_media_subtitle,
+        breadcrumbRes = R.string.search_bc_list_scanner
     ),
     SettingsSearchItem(
         id = "list_scroll_last",
@@ -195,7 +268,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         breadcrumb = "Settings › List & Scanner",
         category = SettingsCategory.LIST,
         keywords = listOf("scroll", "last", "played", "auto scroll", "folder", "position"),
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_list_scroll_last_title,
+        subtitleRes = R.string.search_item_list_scroll_last_subtitle,
+        breadcrumbRes = R.string.search_bc_list_scanner
     ),
     SettingsSearchItem(
         id = "list_select_thumbnail",
@@ -204,7 +280,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         breadcrumb = "Settings › List & Scanner",
         category = SettingsCategory.LIST,
         keywords = listOf("select", "thumbnail", "multi select", "batch", "check"),
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_list_select_thumbnail_title,
+        subtitleRes = R.string.search_item_list_select_thumbnail_subtitle,
+        breadcrumbRes = R.string.search_bc_list_scanner
     ),
     SettingsSearchItem(
         id = "list_floating_resume",
@@ -213,7 +292,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         breadcrumb = "Settings › List & Scanner",
         category = SettingsCategory.LIST,
         keywords = listOf("floating", "resume", "mini bar", "fab", "play button", "continue", "last played"),
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_list_floating_resume_title,
+        subtitleRes = R.string.search_item_list_floating_resume_subtitle,
+        breadcrumbRes = R.string.search_bc_list_scanner
     ),
     SettingsSearchItem(
         id = "list_smart_context_resume",
@@ -222,7 +304,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         breadcrumb = "Settings › List & Scanner",
         category = SettingsCategory.LIST,
         keywords = listOf("resume", "folder", "playlist", "last", "continue", "fab", "smart"),
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_list_smart_context_resume_title,
+        subtitleRes = R.string.search_item_list_smart_context_resume_subtitle,
+        breadcrumbRes = R.string.search_bc_list_scanner
     ),
     SettingsSearchItem(
         id = "list_subtitle_tag",
@@ -231,7 +316,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         breadcrumb = "Settings › List & Scanner",
         category = SettingsCategory.LIST,
         keywords = listOf("subtitle", "tag", "badge", "srt", "ass", "vtt", "pgs", "sub", "thumbnail"),
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_list_subtitle_tag_title,
+        subtitleRes = R.string.search_item_list_subtitle_tag_subtitle,
+        breadcrumbRes = R.string.search_bc_list_scanner
     ),
     SettingsSearchItem(
         id = "list_new_period",
@@ -239,7 +327,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         subtitle = "Choose how long newly added videos display the NEW badge",
         breadcrumb = "Settings › List & Scanner",
         category = SettingsCategory.LIST,
-        keywords = listOf("new", "tag", "badge", "days", "recent", "period")
+        keywords = listOf("new", "tag", "badge", "days", "recent", "period"),
+        titleRes = R.string.search_item_list_new_period_title,
+        subtitleRes = R.string.search_item_list_new_period_subtitle,
+        breadcrumbRes = R.string.search_bc_list_scanner
     ),
     SettingsSearchItem(
         id = "list_scan_folders",
@@ -248,7 +339,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         breadcrumb = "Settings › List & Scanner",
         category = SettingsCategory.LIST,
         keywords = listOf("scan", "folders", "hide", "whitelist", "exclude", "directory", "scanner"),
-        dialog = SettingsSearchDialog.FOLDER_WHITELIST
+        dialog = SettingsSearchDialog.FOLDER_WHITELIST,
+        titleRes = R.string.search_item_list_scan_folders_title,
+        subtitleRes = R.string.search_item_list_scan_folders_subtitle,
+        breadcrumbRes = R.string.search_bc_list_scanner
     ),
     SettingsSearchItem(
         id = "list_scan_extensions",
@@ -257,7 +351,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         breadcrumb = "Settings › List & Scanner",
         category = SettingsCategory.LIST,
         keywords = listOf("scan", "extensions", "mkv", "mp4", "avi", "mov", "webm", "format", "files"),
-        dialog = SettingsSearchDialog.FILE_EXTENSIONS
+        dialog = SettingsSearchDialog.FILE_EXTENSIONS,
+        titleRes = R.string.search_item_list_scan_extensions_title,
+        subtitleRes = R.string.search_item_list_scan_extensions_subtitle,
+        breadcrumbRes = R.string.search_bc_list_scanner
     ),
     SettingsSearchItem(
         id = "list_show_hidden_folders",
@@ -266,7 +363,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         breadcrumb = "Settings › List & Scanner",
         category = SettingsCategory.LIST,
         keywords = listOf("hidden", "dot", "folders", "invisible", "scan", "visibility", "nomedia", "secret"),
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_list_show_hidden_folders_title,
+        subtitleRes = R.string.search_item_list_show_hidden_folders_subtitle,
+        breadcrumbRes = R.string.search_bc_list_scanner
     ),
 
     // ── PLAYER & GESTURES ────────────────────────────────────────────────────
@@ -276,7 +376,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         subtitle = "Auto-rotate, Match Video aspect, Landscape, or Portrait default",
         breadcrumb = "Settings › Player & Gestures",
         category = SettingsCategory.PLAYER,
-        keywords = listOf("orientation", "rotation", "rotate", "landscape", "portrait", "sensor", "screen")
+        keywords = listOf("orientation", "rotation", "rotate", "landscape", "portrait", "sensor", "screen"),
+        titleRes = R.string.search_item_player_orientation_title,
+        subtitleRes = R.string.search_item_player_orientation_subtitle,
+        breadcrumbRes = R.string.search_bc_player
     ),
     SettingsSearchItem(
         id = "player_cutout",
@@ -284,7 +387,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         subtitle = "Control notch and punch-hole camera cutout rendering in full screen",
         breadcrumb = "Settings › Player & Gestures",
         category = SettingsCategory.PLAYER,
-        keywords = listOf("cutout", "notch", "punch hole", "full screen", "edge", "bezel")
+        keywords = listOf("cutout", "notch", "punch hole", "full screen", "edge", "bezel"),
+        titleRes = R.string.search_item_player_cutout_title,
+        subtitleRes = R.string.search_item_player_cutout_subtitle,
+        breadcrumbRes = R.string.search_bc_player
     ),
     SettingsSearchItem(
         id = "player_hide_status_bar",
@@ -293,7 +399,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         breadcrumb = "Settings › Player & Gestures",
         category = SettingsCategory.PLAYER,
         keywords = listOf("status bar", "hide", "clock", "time", "battery", "controls", "fullscreen", "immersive"),
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_player_hide_status_bar_title,
+        subtitleRes = R.string.search_item_player_hide_status_bar_subtitle,
+        breadcrumbRes = R.string.search_bc_player
     ),
     SettingsSearchItem(
         id = "player_lock_button",
@@ -302,7 +411,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         breadcrumb = "Settings › Player & Gestures",
         category = SettingsCategory.PLAYER,
         keywords = listOf("lock", "screen lock", "padlock", "kids", "touch lock", "hud"),
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_player_lock_button_title,
+        subtitleRes = R.string.search_item_player_lock_button_subtitle,
+        breadcrumbRes = R.string.search_bc_player
     ),
     SettingsSearchItem(
         id = "player_edge_aligned_landscape_hud",
@@ -311,7 +423,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         breadcrumb = "Settings › Player & Gestures",
         category = SettingsCategory.PLAYER,
         keywords = listOf("edge", "edge to edge", "wide", "landscape", "hud", "cutout", "punch hole", "padding", "margins"),
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_player_edge_aligned_landscape_hud_title,
+        subtitleRes = R.string.search_item_player_edge_aligned_landscape_hud_subtitle,
+        breadcrumbRes = R.string.search_bc_player
     ),
     SettingsSearchItem(
         id = "player_double_tap_back",
@@ -320,7 +435,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         breadcrumb = "Settings › Player & Gestures",
         category = SettingsCategory.PLAYER,
         keywords = listOf("double tap", "back", "exit", "close", "accidental", "confirm"),
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_player_double_tap_back_title,
+        subtitleRes = R.string.search_item_player_double_tap_back_subtitle,
+        breadcrumbRes = R.string.search_bc_player
     ),
     SettingsSearchItem(
         id = "player_show_chapters",
@@ -329,7 +447,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         breadcrumb = "Settings › Player & Gestures",
         category = SettingsCategory.PLAYER,
         keywords = listOf("chapter", "chapters", "markers", "mkv", "timeline", "ticks"),
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_player_show_chapters_title,
+        subtitleRes = R.string.search_item_player_show_chapters_subtitle,
+        breadcrumbRes = R.string.search_bc_player
     ),
     SettingsSearchItem(
         id = "player_gesture_bar_size",
@@ -337,7 +458,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         subtitle = "Resize expanded vertical volume and brightness bars (Default, Medium, Large)",
         breadcrumb = "Settings › Player & Gestures",
         category = SettingsCategory.PLAYER,
-        keywords = listOf("volume", "brightness", "bar", "size", "slider", "meter", "default", "medium", "large", "expanded")
+        keywords = listOf("volume", "brightness", "bar", "size", "slider", "meter", "default", "medium", "large", "expanded"),
+        titleRes = R.string.search_item_player_gesture_bar_size_title,
+        subtitleRes = R.string.search_item_player_gesture_bar_size_subtitle,
+        breadcrumbRes = R.string.search_bc_player
     ),
     SettingsSearchItem(
         id = "player_gesture_sensitivity",
@@ -345,7 +469,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         subtitle = "Tune horizontal seek, volume, brightness, edge dead zone & dismissal sliders",
         breadcrumb = "Settings › Player & Gestures › Gesture Sensitivity",
         category = SettingsCategory.GESTURE_SENSITIVITY,
-        keywords = listOf("gesture", "sensitivity", "swipe", "seek", "volume", "brightness", "edge", "dead zone")
+        keywords = listOf("gesture", "sensitivity", "swipe", "seek", "volume", "brightness", "edge", "dead zone"),
+        titleRes = R.string.search_item_player_gesture_sensitivity_title,
+        subtitleRes = R.string.search_item_player_gesture_sensitivity_subtitle,
+        breadcrumbRes = R.string.search_bc_gesture_sens
     ),
     SettingsSearchItem(
         id = "gesture_horizontal_seek_sensitivity",
@@ -353,7 +480,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         subtitle = "Full-swipe timeline travel multiplier across the screen width",
         breadcrumb = "Settings › Player & Gestures › Gesture Sensitivity",
         category = SettingsCategory.GESTURE_SENSITIVITY,
-        keywords = listOf("horizontal", "seek", "swipe", "sensitivity", "scrub")
+        keywords = listOf("horizontal", "seek", "swipe", "sensitivity", "scrub"),
+        titleRes = R.string.search_item_gesture_horizontal_seek_sensitivity_title,
+        subtitleRes = R.string.search_item_gesture_horizontal_seek_sensitivity_subtitle,
+        breadcrumbRes = R.string.search_bc_gesture_sens
     ),
     SettingsSearchItem(
         id = "gesture_brightness_sensitivity",
@@ -361,7 +491,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         subtitle = "Adjust left-side vertical swipe responsiveness for screen brightness",
         breadcrumb = "Settings › Player & Gestures › Gesture Sensitivity",
         category = SettingsCategory.GESTURE_SENSITIVITY,
-        keywords = listOf("brightness", "swipe", "sensitivity", "gesture", "left")
+        keywords = listOf("brightness", "swipe", "sensitivity", "gesture", "left"),
+        titleRes = R.string.search_item_gesture_brightness_sensitivity_title,
+        subtitleRes = R.string.search_item_gesture_brightness_sensitivity_subtitle,
+        breadcrumbRes = R.string.search_bc_gesture_sens
     ),
     SettingsSearchItem(
         id = "gesture_volume_sensitivity",
@@ -369,7 +502,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         subtitle = "Adjust right-side vertical swipe responsiveness for player volume",
         breadcrumb = "Settings › Player & Gestures › Gesture Sensitivity",
         category = SettingsCategory.GESTURE_SENSITIVITY,
-        keywords = listOf("volume", "swipe", "sensitivity", "gesture", "right")
+        keywords = listOf("volume", "swipe", "sensitivity", "gesture", "right"),
+        titleRes = R.string.search_item_gesture_volume_sensitivity_title,
+        subtitleRes = R.string.search_item_gesture_volume_sensitivity_subtitle,
+        breadcrumbRes = R.string.search_bc_gesture_sens
     ),
     SettingsSearchItem(
         id = "gesture_pinch_zoom_sensitivity",
@@ -377,7 +513,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         subtitle = "Adjust two-finger pinch responsiveness multiplier (0.5x to 2.0x)",
         breadcrumb = "Settings › Player & Gestures › Gesture Sensitivity",
         category = SettingsCategory.GESTURE_SENSITIVITY,
-        keywords = listOf("pinch", "zoom", "sensitivity", "two finger", "scale")
+        keywords = listOf("pinch", "zoom", "sensitivity", "two finger", "scale"),
+        titleRes = R.string.search_item_gesture_pinch_zoom_sensitivity_title,
+        subtitleRes = R.string.search_item_gesture_pinch_zoom_sensitivity_subtitle,
+        breadcrumbRes = R.string.search_bc_gesture_sens
     ),
     SettingsSearchItem(
         id = "gesture_double_tap_skip",
@@ -386,7 +525,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         breadcrumb = "Settings › Player & Gestures › Controls & Gestures Hub",
         category = SettingsCategory.PLAYER,
         keywords = listOf("double tap", "skip", "seek", "seconds", "long press", "hold", "speed", "2x"),
-        dialog = SettingsSearchDialog.CONTROLS_GESTURES_HUB
+        dialog = SettingsSearchDialog.CONTROLS_GESTURES_HUB,
+        titleRes = R.string.search_item_gesture_double_tap_skip_title,
+        subtitleRes = R.string.search_item_gesture_double_tap_skip_subtitle,
+        breadcrumbRes = R.string.search_bc_gestures_hub
     ),
 
     // ── CONTROLS & GESTURES HUB ──────────────────────────────────────────────
@@ -400,7 +542,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
             "controls", "gestures", "hub", "swipe", "zones", "indicator", "layout",
             "double tap", "long press", "brightness", "volume", "seek"
         ),
-        dialog = SettingsSearchDialog.CONTROLS_GESTURES_HUB
+        dialog = SettingsSearchDialog.CONTROLS_GESTURES_HUB,
+        titleRes = R.string.search_item_player_gestures_hub_title,
+        subtitleRes = R.string.search_item_player_gestures_hub_subtitle,
+        breadcrumbRes = R.string.search_bc_player
     ),
     SettingsSearchItem(
         id = "gesture_double_tap_left_right",
@@ -410,7 +555,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         category = SettingsCategory.PLAYER,
         keywords = listOf("double tap", "left", "right", "seek", "skip", "forward", "rewind"),
         dialog = SettingsSearchDialog.CONTROLS_GESTURES_HUB,
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_gesture_double_tap_left_right_title,
+        subtitleRes = R.string.search_item_gesture_double_tap_left_right_subtitle,
+        breadcrumbRes = R.string.search_bc_gestures_hub
     ),
     SettingsSearchItem(
         id = "gesture_single_tap_action",
@@ -419,7 +567,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         breadcrumb = "Settings › Player & Gestures › Controls & Gestures Hub",
         category = SettingsCategory.PLAYER,
         keywords = listOf("single tap", "tap", "hud", "controls", "action"),
-        dialog = SettingsSearchDialog.CONTROLS_GESTURES_HUB
+        dialog = SettingsSearchDialog.CONTROLS_GESTURES_HUB,
+        titleRes = R.string.search_item_gesture_single_tap_action_title,
+        subtitleRes = R.string.search_item_gesture_single_tap_action_subtitle,
+        breadcrumbRes = R.string.search_bc_gestures_hub
     ),
     SettingsSearchItem(
         id = "gesture_center_double_tap",
@@ -428,7 +579,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         breadcrumb = "Settings › Player & Gestures › Controls & Gestures Hub",
         category = SettingsCategory.PLAYER,
         keywords = listOf("double tap", "center", "play", "pause", "lock", "action"),
-        dialog = SettingsSearchDialog.CONTROLS_GESTURES_HUB
+        dialog = SettingsSearchDialog.CONTROLS_GESTURES_HUB,
+        titleRes = R.string.search_item_gesture_center_double_tap_title,
+        subtitleRes = R.string.search_item_gesture_center_double_tap_subtitle,
+        breadcrumbRes = R.string.search_bc_gestures_hub
     ),
     SettingsSearchItem(
         id = "gesture_long_press_action",
@@ -437,7 +591,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         breadcrumb = "Settings › Player & Gestures › Controls & Gestures Hub",
         category = SettingsCategory.PLAYER,
         keywords = listOf("long press", "hold", "speed", "2x", "multiplier", "boost"),
-        dialog = SettingsSearchDialog.CONTROLS_GESTURES_HUB
+        dialog = SettingsSearchDialog.CONTROLS_GESTURES_HUB,
+        titleRes = R.string.search_item_gesture_long_press_action_title,
+        subtitleRes = R.string.search_item_gesture_long_press_action_subtitle,
+        breadcrumbRes = R.string.search_bc_gestures_hub
     ),
     SettingsSearchItem(
         id = "gesture_indicator_layout",
@@ -446,7 +603,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         breadcrumb = "Settings › Player & Gestures › Controls & Gestures Hub",
         category = SettingsCategory.PLAYER,
         keywords = listOf("indicator", "layout", "swap", "left", "right", "volume", "brightness"),
-        dialog = SettingsSearchDialog.CONTROLS_GESTURES_HUB
+        dialog = SettingsSearchDialog.CONTROLS_GESTURES_HUB,
+        titleRes = R.string.search_item_gesture_indicator_layout_title,
+        subtitleRes = R.string.search_item_gesture_indicator_layout_subtitle,
+        breadcrumbRes = R.string.search_bc_gestures_hub
     ),
     SettingsSearchItem(
         id = "gesture_horizontal_swipe_range",
@@ -455,7 +615,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         breadcrumb = "Settings › Player & Gestures › Controls & Gestures Hub",
         category = SettingsCategory.PLAYER,
         keywords = listOf("horizontal", "swipe", "range", "seconds", "scrub", "seek"),
-        dialog = SettingsSearchDialog.CONTROLS_GESTURES_HUB
+        dialog = SettingsSearchDialog.CONTROLS_GESTURES_HUB,
+        titleRes = R.string.search_item_gesture_horizontal_swipe_range_title,
+        subtitleRes = R.string.search_item_gesture_horizontal_swipe_range_subtitle,
+        breadcrumbRes = R.string.search_bc_gestures_hub
     ),
     SettingsSearchItem(
         id = "gesture_volume_swipe_toggle",
@@ -465,7 +628,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         category = SettingsCategory.PLAYER,
         keywords = listOf("volume", "swipe", "gesture", "vertical"),
         dialog = SettingsSearchDialog.CONTROLS_GESTURES_HUB,
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_gesture_volume_swipe_toggle_title,
+        subtitleRes = R.string.search_item_gesture_volume_swipe_toggle_subtitle,
+        breadcrumbRes = R.string.search_bc_gestures_hub
     ),
     SettingsSearchItem(
         id = "gesture_brightness_swipe_toggle",
@@ -475,7 +641,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         category = SettingsCategory.PLAYER,
         keywords = listOf("brightness", "swipe", "gesture", "vertical"),
         dialog = SettingsSearchDialog.CONTROLS_GESTURES_HUB,
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_gesture_brightness_swipe_toggle_title,
+        subtitleRes = R.string.search_item_gesture_brightness_swipe_toggle_subtitle,
+        breadcrumbRes = R.string.search_bc_gestures_hub
     ),
     SettingsSearchItem(
         id = "gesture_horizontal_seek_toggle",
@@ -485,7 +654,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         category = SettingsCategory.PLAYER,
         keywords = listOf("horizontal", "seek", "scrub", "swipe", "gesture", "timeline"),
         dialog = SettingsSearchDialog.CONTROLS_GESTURES_HUB,
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_gesture_horizontal_seek_toggle_title,
+        subtitleRes = R.string.search_item_gesture_horizontal_seek_toggle_subtitle,
+        breadcrumbRes = R.string.search_bc_gestures_hub
     ),
     SettingsSearchItem(
         id = "gesture_pinch_to_zoom",
@@ -495,7 +667,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         category = SettingsCategory.PLAYER,
         keywords = listOf("pinch", "zoom", "scale", "two finger", "gesture"),
         dialog = SettingsSearchDialog.CONTROLS_GESTURES_HUB,
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_gesture_pinch_to_zoom_title,
+        subtitleRes = R.string.search_item_gesture_pinch_to_zoom_subtitle,
+        breadcrumbRes = R.string.search_bc_gestures_hub
     ),
     SettingsSearchItem(
         id = "gesture_zoom_and_pan",
@@ -505,7 +680,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         category = SettingsCategory.PLAYER,
         keywords = listOf("zoom", "pan", "drag", "move", "pinch", "crop"),
         dialog = SettingsSearchDialog.CONTROLS_GESTURES_HUB,
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_gesture_zoom_and_pan_title,
+        subtitleRes = R.string.search_item_gesture_zoom_and_pan_subtitle,
+        breadcrumbRes = R.string.search_bc_gestures_hub
     ),
     SettingsSearchItem(
         id = "gesture_hud_auto_hide",
@@ -514,7 +692,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         breadcrumb = "Settings › Player & Gestures › Controls & Gestures Hub",
         category = SettingsCategory.PLAYER,
         keywords = listOf("hud", "auto hide", "delay", "timeout", "controls", "fade"),
-        dialog = SettingsSearchDialog.CONTROLS_GESTURES_HUB
+        dialog = SettingsSearchDialog.CONTROLS_GESTURES_HUB,
+        titleRes = R.string.search_item_gesture_hud_auto_hide_title,
+        subtitleRes = R.string.search_item_gesture_hud_auto_hide_subtitle,
+        breadcrumbRes = R.string.search_bc_gestures_hub
     ),
 
     // ── LIST SWIPE GESTURES ──────────────────────────────────────────────────
@@ -528,7 +709,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
             "swipe", "gestures", "list", "vault", "delete", "share", "rename",
             "hide", "row", "history", "home", "folders", "snap", "info"
         ),
-        dialog = SettingsSearchDialog.LIST_SWIPE_GESTURES
+        dialog = SettingsSearchDialog.LIST_SWIPE_GESTURES,
+        titleRes = R.string.search_item_player_list_swipe_gestures_title,
+        subtitleRes = R.string.search_item_player_list_swipe_gestures_subtitle,
+        breadcrumbRes = R.string.search_bc_player
     ),
     SettingsSearchItem(
         id = "list_swipe_enabled",
@@ -538,7 +722,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         category = SettingsCategory.PLAYER,
         keywords = listOf("swipe", "list", "enable", "master", "gestures"),
         dialog = SettingsSearchDialog.LIST_SWIPE_GESTURES,
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_list_swipe_enabled_title,
+        subtitleRes = R.string.search_item_list_swipe_enabled_subtitle,
+        breadcrumbRes = R.string.search_bc_list_swipe
     ),
     SettingsSearchItem(
         id = "list_swipe_home_folders",
@@ -548,7 +735,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         category = SettingsCategory.PLAYER,
         keywords = listOf("swipe", "home", "folders", "hide", "play"),
         dialog = SettingsSearchDialog.LIST_SWIPE_GESTURES,
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_list_swipe_home_folders_title,
+        subtitleRes = R.string.search_item_list_swipe_home_folders_subtitle,
+        breadcrumbRes = R.string.search_bc_list_swipe
     ),
     SettingsSearchItem(
         id = "list_swipe_history",
@@ -558,7 +748,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         category = SettingsCategory.PLAYER,
         keywords = listOf("swipe", "history", "watch", "list"),
         dialog = SettingsSearchDialog.LIST_SWIPE_GESTURES,
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_list_swipe_history_title,
+        subtitleRes = R.string.search_item_list_swipe_history_subtitle,
+        breadcrumbRes = R.string.search_bc_list_swipe
     ),
     SettingsSearchItem(
         id = "list_swipe_vault",
@@ -568,7 +761,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         category = SettingsCategory.PLAYER,
         keywords = listOf("swipe", "vault", "private", "list"),
         dialog = SettingsSearchDialog.LIST_SWIPE_GESTURES,
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_list_swipe_vault_title,
+        subtitleRes = R.string.search_item_list_swipe_vault_subtitle,
+        breadcrumbRes = R.string.search_bc_list_swipe
     ),
     SettingsSearchItem(
         id = "player_hidden_folders",
@@ -577,7 +773,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         breadcrumb = "Settings › Player & Gestures",
         category = SettingsCategory.PLAYER,
         keywords = listOf("hidden", "folders", "unhide", "restore", "swipe", "hide"),
-        dialog = SettingsSearchDialog.LIST_SWIPE_GESTURES
+        dialog = SettingsSearchDialog.LIST_SWIPE_GESTURES,
+        titleRes = R.string.search_item_player_hidden_folders_title,
+        subtitleRes = R.string.search_item_player_hidden_folders_subtitle,
+        breadcrumbRes = R.string.search_bc_player
     ),
     SettingsSearchItem(
         id = "player_resume_mode",
@@ -585,7 +784,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         subtitle = "Always resume from last position, ask first, or start from beginning",
         breadcrumb = "Settings › Player & Gestures",
         category = SettingsCategory.PLAYER,
-        keywords = listOf("resume", "continue", "position", "restart", "start over", "playback")
+        keywords = listOf("resume", "continue", "position", "restart", "start over", "playback"),
+        titleRes = R.string.search_item_player_resume_mode_title,
+        subtitleRes = R.string.search_item_player_resume_mode_subtitle,
+        breadcrumbRes = R.string.search_bc_player
     ),
     SettingsSearchItem(
         id = "player_aspect_ratios",
@@ -594,7 +796,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         breadcrumb = "Settings › Player & Gestures",
         category = SettingsCategory.PLAYER,
         keywords = listOf("aspect", "ratio", "fit", "stretch", "fill", "crop", "zoom", "16:9", "21:9", "4:3"),
-        dialog = SettingsSearchDialog.ASPECT_RATIOS
+        dialog = SettingsSearchDialog.ASPECT_RATIOS,
+        titleRes = R.string.search_item_player_aspect_ratios_title,
+        subtitleRes = R.string.search_item_player_aspect_ratios_subtitle,
+        breadcrumbRes = R.string.search_bc_player
     ),
 
     // ── REMEMBER STATE (ALL INDIVIDUAL TOGGLES) ──────────────────────────────
@@ -605,7 +810,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         breadcrumb = "Settings › Player & Gestures",
         category = SettingsCategory.PLAYER,
         keywords = listOf("remember", "state", "persist", "save"),
-        dialog = SettingsSearchDialog.REMEMBER_STATE
+        dialog = SettingsSearchDialog.REMEMBER_STATE,
+        titleRes = R.string.search_item_player_remember_state_title,
+        subtitleRes = R.string.search_item_player_remember_state_subtitle,
+        breadcrumbRes = R.string.search_bc_player
     ),
     SettingsSearchItem(
         id = "remember_state_playback_speed_all_videos",
@@ -615,7 +823,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         category = SettingsCategory.PLAYER,
         keywords = listOf("remember", "playback speed", "speed", "all videos", "global", "rate"),
         dialog = SettingsSearchDialog.REMEMBER_STATE,
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_remember_state_playback_speed_all_videos_title,
+        subtitleRes = R.string.search_item_remember_state_playback_speed_all_videos_subtitle,
+        breadcrumbRes = R.string.search_bc_remember_state
     ),
     SettingsSearchItem(
         id = "remember_state_playback_speed_per_folder",
@@ -625,7 +836,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         category = SettingsCategory.PLAYER,
         keywords = listOf("remember", "playback speed", "speed", "per folder", "folder speed", "rate"),
         dialog = SettingsSearchDialog.REMEMBER_STATE,
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_remember_state_playback_speed_per_folder_title,
+        subtitleRes = R.string.search_item_remember_state_playback_speed_per_folder_subtitle,
+        breadcrumbRes = R.string.search_bc_remember_state
     ),
     SettingsSearchItem(
         id = "remember_state_playback_speed_per_video",
@@ -635,7 +849,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         category = SettingsCategory.PLAYER,
         keywords = listOf("remember", "playback speed", "speed", "per video", "rate"),
         dialog = SettingsSearchDialog.REMEMBER_STATE,
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_remember_state_playback_speed_per_video_title,
+        subtitleRes = R.string.search_item_remember_state_playback_speed_per_video_subtitle,
+        breadcrumbRes = R.string.search_bc_remember_state
     ),
     SettingsSearchItem(
         id = "remember_state_manual_zoom_all_videos",
@@ -645,7 +862,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         category = SettingsCategory.PLAYER,
         keywords = listOf("remember", "manual", "zoom", "scale", "all videos", "global", "pinch"),
         dialog = SettingsSearchDialog.REMEMBER_STATE,
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_remember_state_manual_zoom_all_videos_title,
+        subtitleRes = R.string.search_item_remember_state_manual_zoom_all_videos_subtitle,
+        breadcrumbRes = R.string.search_bc_remember_state
     ),
     SettingsSearchItem(
         id = "remember_state_manual_zoom_per_video",
@@ -655,7 +875,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         category = SettingsCategory.PLAYER,
         keywords = listOf("remember", "manual", "zoom", "scale", "per video", "pinch"),
         dialog = SettingsSearchDialog.REMEMBER_STATE,
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_remember_state_manual_zoom_per_video_title,
+        subtitleRes = R.string.search_item_remember_state_manual_zoom_per_video_subtitle,
+        breadcrumbRes = R.string.search_bc_remember_state
     ),
     SettingsSearchItem(
         id = "remember_state_aspect_ratio",
@@ -665,7 +888,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         category = SettingsCategory.PLAYER,
         keywords = listOf("remember", "aspect", "ratio", "orientation"),
         dialog = SettingsSearchDialog.REMEMBER_STATE,
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_remember_state_aspect_ratio_title,
+        subtitleRes = R.string.search_item_remember_state_aspect_ratio_subtitle,
+        breadcrumbRes = R.string.search_bc_remember_state
     ),
     SettingsSearchItem(
         id = "remember_state_screen_brightness",
@@ -675,7 +901,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         category = SettingsCategory.PLAYER,
         keywords = listOf("remember", "brightness", "screen", "dim", "luminance"),
         dialog = SettingsSearchDialog.REMEMBER_STATE,
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_remember_state_screen_brightness_title,
+        subtitleRes = R.string.search_item_remember_state_screen_brightness_subtitle,
+        breadcrumbRes = R.string.search_bc_remember_state
     ),
     SettingsSearchItem(
         id = "remember_state_night_mode",
@@ -685,7 +914,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         category = SettingsCategory.PLAYER,
         keywords = listOf("remember", "night mode", "warm", "filter"),
         dialog = SettingsSearchDialog.REMEMBER_STATE,
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_remember_state_night_mode_title,
+        subtitleRes = R.string.search_item_remember_state_night_mode_subtitle,
+        breadcrumbRes = R.string.search_bc_remember_state
     ),
     SettingsSearchItem(
         id = "remember_state_audio_track",
@@ -695,7 +927,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         category = SettingsCategory.PLAYER,
         keywords = listOf("remember", "audio", "track", "language", "stream"),
         dialog = SettingsSearchDialog.REMEMBER_STATE,
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_remember_state_audio_track_title,
+        subtitleRes = R.string.search_item_remember_state_audio_track_subtitle,
+        breadcrumbRes = R.string.search_bc_remember_state
     ),
     SettingsSearchItem(
         id = "remember_state_equalizer",
@@ -705,7 +940,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         category = SettingsCategory.PLAYER,
         keywords = listOf("remember", "equalizer", "eq", "bass", "audio"),
         dialog = SettingsSearchDialog.REMEMBER_STATE,
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_remember_state_equalizer_title,
+        subtitleRes = R.string.search_item_remember_state_equalizer_subtitle,
+        breadcrumbRes = R.string.search_bc_remember_state
     ),
     SettingsSearchItem(
         id = "remember_state_mute",
@@ -715,7 +953,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         category = SettingsCategory.PLAYER,
         keywords = listOf("remember", "mute", "silent", "audio"),
         dialog = SettingsSearchDialog.REMEMBER_STATE,
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_remember_state_mute_title,
+        subtitleRes = R.string.search_item_remember_state_mute_subtitle,
+        breadcrumbRes = R.string.search_bc_remember_state
     ),
     SettingsSearchItem(
         id = "remember_state_loop_mode",
@@ -725,7 +966,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         category = SettingsCategory.PLAYER,
         keywords = listOf("remember", "loop", "repeat", "queue"),
         dialog = SettingsSearchDialog.REMEMBER_STATE,
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_remember_state_loop_mode_title,
+        subtitleRes = R.string.search_item_remember_state_loop_mode_subtitle,
+        breadcrumbRes = R.string.search_bc_remember_state
     ),
     SettingsSearchItem(
         id = "remember_state_shuffle",
@@ -735,7 +979,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         category = SettingsCategory.PLAYER,
         keywords = listOf("remember", "shuffle", "random", "queue"),
         dialog = SettingsSearchDialog.REMEMBER_STATE,
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_remember_state_shuffle_title,
+        subtitleRes = R.string.search_item_remember_state_shuffle_subtitle,
+        breadcrumbRes = R.string.search_bc_remember_state
     ),
     SettingsSearchItem(
         id = "remember_state_ab_repeat",
@@ -745,7 +992,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         category = SettingsCategory.PLAYER,
         keywords = listOf("remember", "ab", "a-b", "repeat", "loop"),
         dialog = SettingsSearchDialog.REMEMBER_STATE,
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_remember_state_ab_repeat_title,
+        subtitleRes = R.string.search_item_remember_state_ab_repeat_subtitle,
+        breadcrumbRes = R.string.search_bc_remember_state
     ),
     SettingsSearchItem(
         id = "remember_state_background_play",
@@ -755,7 +1005,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         category = SettingsCategory.PLAYER,
         keywords = listOf("remember", "background", "audio", "play"),
         dialog = SettingsSearchDialog.REMEMBER_STATE,
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_remember_state_background_play_title,
+        subtitleRes = R.string.search_item_remember_state_background_play_subtitle,
+        breadcrumbRes = R.string.search_bc_remember_state
     ),
     SettingsSearchItem(
         id = "remember_state_pip_mode",
@@ -765,7 +1018,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         category = SettingsCategory.PLAYER,
         keywords = listOf("remember", "pip", "picture in picture", "popup"),
         dialog = SettingsSearchDialog.REMEMBER_STATE,
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_remember_state_pip_mode_title,
+        subtitleRes = R.string.search_item_remember_state_pip_mode_subtitle,
+        breadcrumbRes = R.string.search_bc_remember_state
     ),
 
     // ── BACKGROUND & PiP ─────────────────────────────────────────────────────
@@ -775,7 +1031,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         subtitle = "Choose whether pressing Home enters PiP, Background Audio, or pauses",
         breadcrumb = "Settings › Background & PiP",
         category = SettingsCategory.BACKGROUND_PIP,
-        keywords = listOf("pip", "background", "auto switch", "home", "exit", "minimize", "audio only")
+        keywords = listOf("pip", "background", "auto switch", "home", "exit", "minimize", "audio only"),
+        titleRes = R.string.search_item_pip_auto_switch_title,
+        subtitleRes = R.string.search_item_pip_auto_switch_subtitle,
+        breadcrumbRes = R.string.search_bc_bg_pip
     ),
     SettingsSearchItem(
         id = "pip_engine",
@@ -783,7 +1042,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         subtitle = "Switch between Android System PiP and Onyx Custom Resizable Popup",
         breadcrumb = "Settings › Background & PiP",
         category = SettingsCategory.BACKGROUND_PIP,
-        keywords = listOf("pip", "engine", "system pip", "custom", "resizable", "popup", "floating", "overlay")
+        keywords = listOf("pip", "engine", "system pip", "custom", "resizable", "popup", "floating", "overlay"),
+        titleRes = R.string.search_item_pip_engine_title,
+        subtitleRes = R.string.search_item_pip_engine_subtitle,
+        breadcrumbRes = R.string.search_bc_bg_pip
     ),
     SettingsSearchItem(
         id = "pip_overlay_permission",
@@ -791,7 +1053,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         subtitle = "Grant overlay permission required for the Custom Resizable Popup window",
         breadcrumb = "Settings › Background & PiP",
         category = SettingsCategory.BACKGROUND_PIP,
-        keywords = listOf("overlay", "permission", "display over", "popup", "floating", "pip")
+        keywords = listOf("overlay", "permission", "display over", "popup", "floating", "pip"),
+        titleRes = R.string.search_item_pip_overlay_permission_title,
+        subtitleRes = R.string.search_item_pip_overlay_permission_subtitle,
+        breadcrumbRes = R.string.search_bc_bg_pip
     ),
     SettingsSearchItem(
         id = "pip_smooth_switch",
@@ -800,7 +1065,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         breadcrumb = "Settings › Background & PiP",
         category = SettingsCategory.BACKGROUND_PIP,
         keywords = listOf("smooth", "fade", "audio", "switch", "pip", "transition"),
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_pip_smooth_switch_title,
+        subtitleRes = R.string.search_item_pip_smooth_switch_subtitle,
+        breadcrumbRes = R.string.search_bc_bg_pip
     ),
     SettingsSearchItem(
         id = "pip_pause_dismiss",
@@ -809,7 +1077,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         breadcrumb = "Settings › Background & PiP",
         category = SettingsCategory.BACKGROUND_PIP,
         keywords = listOf("pause", "dismiss", "close", "pip", "background"),
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_pip_pause_dismiss_title,
+        subtitleRes = R.string.search_item_pip_pause_dismiss_subtitle,
+        breadcrumbRes = R.string.search_bc_bg_pip
     ),
     SettingsSearchItem(
         id = "pip_remember_bounds",
@@ -818,7 +1089,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         breadcrumb = "Settings › Background & PiP",
         category = SettingsCategory.BACKGROUND_PIP,
         keywords = listOf("remember", "popup", "size", "position", "bounds", "pip", "window"),
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_pip_remember_bounds_title,
+        subtitleRes = R.string.search_item_pip_remember_bounds_subtitle,
+        breadcrumbRes = R.string.search_bc_bg_pip
     ),
     SettingsSearchItem(
         id = "pip_reset_bounds",
@@ -826,7 +1100,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         subtitle = "Restore default floating overlay dimensions and anchor",
         breadcrumb = "Settings › Background & PiP",
         category = SettingsCategory.BACKGROUND_PIP,
-        keywords = listOf("reset", "popup", "size", "position", "pip", "floating")
+        keywords = listOf("reset", "popup", "size", "position", "pip", "floating"),
+        titleRes = R.string.search_item_pip_reset_bounds_title,
+        subtitleRes = R.string.search_item_pip_reset_bounds_subtitle,
+        breadcrumbRes = R.string.search_bc_bg_pip
     ),
     SettingsSearchItem(
         id = "pip_privacy_vault",
@@ -834,7 +1111,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         subtitle = "Private Vault videos always pause on exit and never enter PiP or Background",
         breadcrumb = "Settings › Background & PiP",
         category = SettingsCategory.BACKGROUND_PIP,
-        keywords = listOf("privacy", "vault", "pip", "shield", "protected")
+        keywords = listOf("privacy", "vault", "pip", "shield", "protected"),
+        titleRes = R.string.search_item_pip_privacy_vault_title,
+        subtitleRes = R.string.search_item_pip_privacy_vault_subtitle,
+        breadcrumbRes = R.string.search_bc_bg_pip
     ),
 
     // ── AUDIO & VOLUME BOOST ─────────────────────────────────────────────────
@@ -848,7 +1128,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
             "audio", "language", "preferred", "default", "track", "japanese", "anime",
             "english", "hindi", "spanish", "korean", "dub", "original"
         ),
-        dialog = SettingsSearchDialog.PREFERRED_AUDIO_LANG
+        dialog = SettingsSearchDialog.PREFERRED_AUDIO_LANG,
+        titleRes = R.string.search_item_audio_preferred_language_title,
+        subtitleRes = R.string.search_item_audio_preferred_language_subtitle,
+        breadcrumbRes = R.string.search_bc_audio
     ),
     SettingsSearchItem(
         id = "audio_volume_boost",
@@ -857,7 +1140,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         breadcrumb = "Settings › Audio & Volume Boost",
         category = SettingsCategory.AUDIO,
         keywords = listOf("volume", "boost", "200%", "loud", "loudness", "gain", "audio", "amplify"),
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_audio_volume_boost_title,
+        subtitleRes = R.string.search_item_audio_volume_boost_subtitle,
+        breadcrumbRes = R.string.search_bc_audio
     ),
     SettingsSearchItem(
         id = "audio_output_channels",
@@ -865,7 +1151,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         subtitle = "Choose Stereo downmix, Mono, or Original channel layout",
         breadcrumb = "Settings › Audio & Volume Boost",
         category = SettingsCategory.AUDIO,
-        keywords = listOf("channels", "stereo", "mono", "surround", "5.1", "dolby", "ac3", "dts", "output", "audio")
+        keywords = listOf("channels", "stereo", "mono", "surround", "5.1", "dolby", "ac3", "dts", "output", "audio"),
+        titleRes = R.string.search_item_audio_output_channels_title,
+        subtitleRes = R.string.search_item_audio_output_channels_subtitle,
+        breadcrumbRes = R.string.search_bc_audio
     ),
     SettingsSearchItem(
         id = "audio_focus_loss",
@@ -874,7 +1163,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         breadcrumb = "Settings › Audio & Volume Boost",
         category = SettingsCategory.AUDIO,
         keywords = listOf("focus", "pause", "call", "interruption", "audio"),
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_audio_focus_loss_title,
+        subtitleRes = R.string.search_item_audio_focus_loss_subtitle,
+        breadcrumbRes = R.string.search_bc_audio
     ),
     SettingsSearchItem(
         id = "audio_headphone_disconnect",
@@ -883,7 +1175,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         breadcrumb = "Settings › Audio & Volume Boost",
         category = SettingsCategory.AUDIO,
         keywords = listOf("headphones", "bluetooth", "earbuds", "disconnect", "unplug", "pause", "audio"),
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_audio_headphone_disconnect_title,
+        subtitleRes = R.string.search_item_audio_headphone_disconnect_subtitle,
+        breadcrumbRes = R.string.search_bc_audio
     ),
 
     // ── SUBTITLES ────────────────────────────────────────────────────────────
@@ -893,7 +1188,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         subtitle = "Choose from 7 subtitle caption styles",
         breadcrumb = "Settings › Subtitles",
         category = SettingsCategory.SUBTITLE,
-        keywords = listOf("subtitle", "subtitles", "captions", "style", "preset", "theme")
+        keywords = listOf("subtitle", "subtitles", "captions", "style", "preset", "theme"),
+        titleRes = R.string.search_item_sub_style_presets_title,
+        subtitleRes = R.string.search_item_sub_style_presets_subtitle,
+        breadcrumbRes = R.string.search_bc_subtitles
     ),
     SettingsSearchItem(
         id = "sub_font_size",
@@ -901,7 +1199,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         subtitle = "Adjust default caption text scale and typography",
         breadcrumb = "Settings › Subtitles",
         category = SettingsCategory.SUBTITLE,
-        keywords = listOf("subtitle", "font", "size", "scale", "text", "bigger", "smaller", "typography")
+        keywords = listOf("subtitle", "font", "size", "scale", "text", "bigger", "smaller", "typography"),
+        titleRes = R.string.search_item_sub_font_size_title,
+        subtitleRes = R.string.search_item_sub_font_size_subtitle,
+        breadcrumbRes = R.string.search_bc_subtitles
     ),
     SettingsSearchItem(
         id = "sub_text_color",
@@ -909,7 +1210,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         subtitle = "Pick Pure White, Cinema Yellow, Cyan, or Soft Green caption text",
         breadcrumb = "Settings › Subtitles",
         category = SettingsCategory.SUBTITLE,
-        keywords = listOf("subtitle", "color", "yellow", "white", "cyan", "green", "swatch")
+        keywords = listOf("subtitle", "color", "yellow", "white", "cyan", "green", "swatch"),
+        titleRes = R.string.search_item_sub_text_color_title,
+        subtitleRes = R.string.search_item_sub_text_color_subtitle,
+        breadcrumbRes = R.string.search_bc_subtitles
     ),
     SettingsSearchItem(
         id = "sub_bg_opacity",
@@ -917,7 +1221,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         subtitle = "Control caption backdrop opacity behind subtitle text",
         breadcrumb = "Settings › Subtitles",
         category = SettingsCategory.SUBTITLE,
-        keywords = listOf("subtitle", "background", "box", "opacity", "transparent", "shadow")
+        keywords = listOf("subtitle", "background", "box", "opacity", "transparent", "shadow"),
+        titleRes = R.string.search_item_sub_bg_opacity_title,
+        subtitleRes = R.string.search_item_sub_bg_opacity_subtitle,
+        breadcrumbRes = R.string.search_bc_subtitles
     ),
     SettingsSearchItem(
         id = "sub_bottom_margin",
@@ -925,7 +1232,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         subtitle = "Raise or lower subtitle vertical position from the bottom edge",
         breadcrumb = "Settings › Subtitles",
         category = SettingsCategory.SUBTITLE,
-        keywords = listOf("subtitle", "margin", "position", "height", "elevation", "bottom")
+        keywords = listOf("subtitle", "margin", "position", "height", "elevation", "bottom"),
+        titleRes = R.string.search_item_sub_bottom_margin_title,
+        subtitleRes = R.string.search_item_sub_bottom_margin_subtitle,
+        breadcrumbRes = R.string.search_bc_subtitles
     ),
     SettingsSearchItem(
         id = "sub_preferred_language",
@@ -937,7 +1247,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
             "subtitle", "language", "preferred", "default", "english", "japanese",
             "hindi", "spanish", "off", "disabled", "captions"
         ),
-        dialog = SettingsSearchDialog.PREFERRED_SUBTITLE_LANG
+        dialog = SettingsSearchDialog.PREFERRED_SUBTITLE_LANG,
+        titleRes = R.string.search_item_sub_preferred_language_title,
+        subtitleRes = R.string.search_item_sub_preferred_language_subtitle,
+        breadcrumbRes = R.string.search_bc_subtitles
     ),
     SettingsSearchItem(
         id = "sub_font_family",
@@ -945,7 +1258,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         subtitle = "Choose from 7 built-in fonts or saved custom .ttf / .otf fonts for SRT/VTT",
         breadcrumb = "Settings › Subtitles › Subtitle Font",
         category = SettingsCategory.SUBTITLE_FONT,
-        keywords = listOf("subtitle", "font", "typeface", "default", "device font", "inter", "onyx dune", "sora", "mono", "ttf", "otf", "custom", "srt", "vtt")
+        keywords = listOf("subtitle", "font", "typeface", "default", "device font", "inter", "onyx dune", "sora", "mono", "ttf", "otf", "custom", "srt", "vtt"),
+        titleRes = R.string.search_item_sub_font_family_title,
+        subtitleRes = R.string.search_item_sub_font_family_subtitle,
+        breadcrumbRes = R.string.search_bc_subtitle_font
     ),
     SettingsSearchItem(
         id = "sub_native_ass",
@@ -954,7 +1270,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         breadcrumb = "Settings › Subtitles",
         category = SettingsCategory.SUBTITLE,
         keywords = listOf("ass", "ssa", "libass", "anime", "signs", "fonts", "native", "styling", "subtitle"),
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_sub_native_ass_title,
+        subtitleRes = R.string.search_item_sub_native_ass_subtitle,
+        breadcrumbRes = R.string.search_bc_subtitles
     ),
     SettingsSearchItem(
         id = "sub_autoload_srt",
@@ -963,7 +1282,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         breadcrumb = "Settings › Subtitles",
         category = SettingsCategory.SUBTITLE,
         keywords = listOf("srt", "ass", "vtt", "autoload", "auto load", "external", "folder", "subtitle"),
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_sub_autoload_srt_title,
+        subtitleRes = R.string.search_item_sub_autoload_srt_subtitle,
+        breadcrumbRes = R.string.search_bc_subtitles
     ),
     SettingsSearchItem(
         id = "sub_opensubtitles",
@@ -971,7 +1293,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         subtitle = "Sign in to OpenSubtitles, manage credentials, and configure online downloads",
         breadcrumb = "Settings › Subtitles",
         category = SettingsCategory.SUBTITLE,
-        keywords = listOf("opensubtitles", "online", "download", "search", "login", "account", "api", "subtitle")
+        keywords = listOf("opensubtitles", "online", "download", "search", "login", "account", "api", "subtitle"),
+        titleRes = R.string.search_item_sub_opensubtitles_title,
+        subtitleRes = R.string.search_item_sub_opensubtitles_subtitle,
+        breadcrumbRes = R.string.search_bc_subtitles
     ),
 
     // ── GENERAL, BACKUP & DATA ───────────────────────────────────────────────
@@ -982,7 +1307,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         breadcrumb = "Settings › General & Tools",
         category = SettingsCategory.GENERAL,
         keywords = listOf("startup", "launch", "splash", "intro", "animation", "instant", "fast"),
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_gen_startup_animation_title,
+        subtitleRes = R.string.search_item_gen_startup_animation_subtitle,
+        breadcrumbRes = R.string.search_bc_general
     ),
     SettingsSearchItem(
         id = "gen_network_stream",
@@ -990,7 +1318,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         subtitle = "Open direct video URLs and manage recent network streams",
         breadcrumb = "Settings › General & Tools",
         category = SettingsCategory.GENERAL,
-        keywords = listOf("network", "stream", "url", "http", "hls", "m3u8", "dash", "rtsp", "link")
+        keywords = listOf("network", "stream", "url", "http", "hls", "m3u8", "dash", "rtsp", "link"),
+        titleRes = R.string.search_item_gen_network_stream_title,
+        subtitleRes = R.string.search_item_gen_network_stream_subtitle,
+        breadcrumbRes = R.string.search_bc_general
     ),
     SettingsSearchItem(
         id = "gen_external_picker",
@@ -998,7 +1329,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         subtitle = "Open unindexed local video files from any device folder or USB drive",
         breadcrumb = "Settings › General & Tools",
         category = SettingsCategory.GENERAL,
-        keywords = listOf("external", "file", "picker", "saf", "usb", "otg", "open", "browse")
+        keywords = listOf("external", "file", "picker", "saf", "usb", "otg", "open", "browse"),
+        titleRes = R.string.search_item_gen_external_picker_title,
+        subtitleRes = R.string.search_item_gen_external_picker_subtitle,
+        breadcrumbRes = R.string.search_bc_general
     ),
     SettingsSearchItem(
         id = "gen_telemetry_hud",
@@ -1007,7 +1341,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         breadcrumb = "Settings › General & Tools",
         category = SettingsCategory.GENERAL,
         keywords = listOf("fps", "debug", "diagnostics", "telemetry", "stats", "decoder", "mediacodec", "dropped", "overlay"),
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_gen_telemetry_hud_title,
+        subtitleRes = R.string.search_item_gen_telemetry_hud_subtitle,
+        breadcrumbRes = R.string.search_bc_general
     ),
     SettingsSearchItem(
         id = "gen_export_backup",
@@ -1015,7 +1352,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         subtitle = "Save all Onyx settings and watch history to a portable JSON backup file",
         breadcrumb = "Settings › Backup & Data",
         category = SettingsCategory.GENERAL,
-        keywords = listOf("export", "backup", "json", "save", "settings", "history", "migrate")
+        keywords = listOf("export", "backup", "json", "save", "settings", "history", "migrate"),
+        titleRes = R.string.search_item_gen_export_backup_title,
+        subtitleRes = R.string.search_item_gen_export_backup_subtitle,
+        breadcrumbRes = R.string.search_bc_backup_data
     ),
     SettingsSearchItem(
         id = "gen_import_backup",
@@ -1023,7 +1363,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         subtitle = "Restore Onyx settings and optionally watch history from a JSON backup",
         breadcrumb = "Settings › Backup & Data",
         category = SettingsCategory.GENERAL,
-        keywords = listOf("import", "restore", "backup", "json", "settings", "history")
+        keywords = listOf("import", "restore", "backup", "json", "settings", "history"),
+        titleRes = R.string.search_item_gen_import_backup_title,
+        subtitleRes = R.string.search_item_gen_import_backup_subtitle,
+        breadcrumbRes = R.string.search_bc_backup_data
     ),
     SettingsSearchItem(
         id = "gen_clear_history",
@@ -1031,7 +1374,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         subtitle = "Wipe saved resume timestamps, watch counts, and recent history",
         breadcrumb = "Settings › Backup & Data",
         category = SettingsCategory.GENERAL,
-        keywords = listOf("clear", "wipe", "delete", "history", "watch history", "positions", "timestamps")
+        keywords = listOf("clear", "wipe", "delete", "history", "watch history", "positions", "timestamps"),
+        titleRes = R.string.search_item_gen_clear_history_title,
+        subtitleRes = R.string.search_item_gen_clear_history_subtitle,
+        breadcrumbRes = R.string.search_bc_backup_data
     ),
     SettingsSearchItem(
         id = "gen_app_language",
@@ -1073,7 +1419,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
             "japanese",
             "한국어",
             "korean"
-        )
+        ),
+        titleRes = R.string.search_item_gen_app_language_title,
+        subtitleRes = R.string.search_item_gen_app_language_subtitle,
+        breadcrumbRes = R.string.search_bc_language
     ),
     SettingsSearchItem(
         id = "gen_factory_reset",
@@ -1081,7 +1430,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         subtitle = "Restore all library, player, audio & subtitle settings to defaults",
         breadcrumb = "Settings › Backup & Data",
         category = SettingsCategory.GENERAL,
-        keywords = listOf("reset", "factory", "defaults", "restore", "wipe", "settings")
+        keywords = listOf("reset", "factory", "defaults", "restore", "wipe", "settings"),
+        titleRes = R.string.search_item_gen_factory_reset_title,
+        subtitleRes = R.string.search_item_gen_factory_reset_subtitle,
+        breadcrumbRes = R.string.search_bc_backup_data
     ),
 
     // ── ABOUT & UPDATES ──────────────────────────────────────────────────────
@@ -1091,7 +1443,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         subtitle = "View Onyx app version, build number, and Android OS details",
         breadcrumb = "Settings › About & Updates",
         category = SettingsCategory.ABOUT,
-        keywords = listOf("about", "version", "build", "android", "info", "onyx")
+        keywords = listOf("about", "version", "build", "android", "info", "onyx"),
+        titleRes = R.string.search_item_about_version_title,
+        subtitleRes = R.string.search_item_about_version_subtitle,
+        breadcrumbRes = R.string.search_bc_about_updates
     ),
     SettingsSearchItem(
         id = "about_auto_check_updates",
@@ -1100,7 +1455,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         breadcrumb = "Settings › About & Updates",
         category = SettingsCategory.ABOUT,
         keywords = listOf("update", "updates", "auto", "check", "notices", "notifications"),
-        isToggle = true
+        isToggle = true,
+        titleRes = R.string.search_item_about_auto_check_updates_title,
+        subtitleRes = R.string.search_item_about_auto_check_updates_subtitle,
+        breadcrumbRes = R.string.search_bc_about_updates
     ),
     SettingsSearchItem(
         id = "about_updates",
@@ -1108,7 +1466,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         subtitle = "Manually check for Onyx updates or view release notes",
         breadcrumb = "Settings › About & Updates",
         category = SettingsCategory.ABOUT,
-        keywords = listOf("update", "updates", "upgrade", "release", "changelog", "notice", "announcement", "check")
+        keywords = listOf("update", "updates", "upgrade", "release", "changelog", "notice", "announcement", "check"),
+        titleRes = R.string.search_item_about_updates_title,
+        subtitleRes = R.string.search_item_about_updates_subtitle,
+        breadcrumbRes = R.string.search_bc_about_updates
     ),
     SettingsSearchItem(
         id = "about_engine",
@@ -1116,7 +1477,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         subtitle = "AndroidX Media3, NextLib FFmpeg audio pipeline, and subtitle capabilities",
         breadcrumb = "Settings › About & Updates",
         category = SettingsCategory.ABOUT,
-        keywords = listOf("engine", "media3", "exoplayer", "ffmpeg", "nextlib", "hardware", "decoder", "architecture")
+        keywords = listOf("engine", "media3", "exoplayer", "ffmpeg", "nextlib", "hardware", "decoder", "architecture"),
+        titleRes = R.string.search_item_about_engine_title,
+        subtitleRes = R.string.search_item_about_engine_subtitle,
+        breadcrumbRes = R.string.search_bc_about_updates
     ),
     SettingsSearchItem(
         id = "about_licenses",
@@ -1124,7 +1488,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         subtitle = "GNU GPL v3.0 license and credits for Media3, NextLib, FFmpeg, Compose & Haze",
         breadcrumb = "Settings › About & Updates",
         category = SettingsCategory.ABOUT,
-        keywords = listOf("license", "licenses", "open source", "credits", "gpl", "gplv3", "gnu", "apache", "lgpl")
+        keywords = listOf("license", "licenses", "open source", "credits", "gpl", "gplv3", "gnu", "apache", "lgpl"),
+        titleRes = R.string.search_item_about_licenses_title,
+        subtitleRes = R.string.search_item_about_licenses_subtitle,
+        breadcrumbRes = R.string.search_bc_about_updates
     ),
     SettingsSearchItem(
         id = "about_diagnostics",
@@ -1132,7 +1499,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         subtitle = "Inspect, copy, or clear local Onyx crash logs for troubleshooting",
         breadcrumb = "Settings › About & Updates",
         category = SettingsCategory.ABOUT,
-        keywords = listOf("crash", "log", "diagnostics", "bug", "error", "report", "troubleshoot")
+        keywords = listOf("crash", "log", "diagnostics", "bug", "error", "report", "troubleshoot"),
+        titleRes = R.string.search_item_about_diagnostics_title,
+        subtitleRes = R.string.search_item_about_diagnostics_subtitle,
+        breadcrumbRes = R.string.search_bc_about_updates
     ),
 
     // ── PRIVATE VAULT ────────────────────────────────────────────────────────
@@ -1143,7 +1513,10 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         breadcrumb = "Settings › General & Data › Private Vault",
         category = SettingsCategory.GENERAL,
         keywords = listOf("fingerprint", "biometric", "vault", "unlock", "security", "pin"),
-        isToggle = false
+        isToggle = false,
+        titleRes = R.string.search_item_gen_vault_fingerprint_title,
+        subtitleRes = R.string.search_item_gen_vault_fingerprint_subtitle,
+        breadcrumbRes = R.string.search_bc_general_vault
     ),
     SettingsSearchItem(
         id = "vault_private",
@@ -1152,48 +1525,97 @@ internal val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         breadcrumb = "Settings › Private Vault",
         category = SettingsCategory.ROOT,
         keywords = listOf("vault", "private", "pin", "lock", "hide", "hidden", "secret", "password", "recovery"),
-        action = SettingsSearchAction.OPEN_VAULT
+        action = SettingsSearchAction.OPEN_VAULT,
+        titleRes = R.string.search_item_vault_private_title,
+        subtitleRes = R.string.search_item_vault_private_subtitle,
+        breadcrumbRes = R.string.search_bc_private_vault
     )
 )
 
-internal fun scoreSettingsSearchMatch(item: SettingsSearchItem, rawQuery: String): Int {
-    val q = rawQuery.trim().lowercase(Locale.ROOT)
-    if (q.isEmpty()) return 0
-    val tokens = q.split(Regex("\\s+")).filter { it.isNotBlank() }
-    if (tokens.isEmpty()) return 0
+private val SETTINGS_WORD_SPLIT_REGEX = Regex("[^\\p{L}\\p{N}]+")
 
-    val titleLower = item.title.lowercase(Locale.ROOT)
-    val subtitleLower = item.subtitle.lowercase(Locale.ROOT)
-    val keywordsLower = item.keywords.map { it.lowercase(Locale.ROOT) }
-    val titleWords = titleLower.split(Regex("[^a-z0-9]+")).filter { it.isNotBlank() }
+private fun normalizeSettingsSearchText(text: String, locale: Locale = Locale.ROOT): String {
+    return text.trim().lowercase(locale)
+}
 
-    val tightHaystack = buildString {
-        append(titleLower).append(' ')
-        append(subtitleLower).append(' ')
-        keywordsLower.forEach { append(it).append(' ') }
+internal fun scoreSettingsSearchMatch(
+    item: SettingsSearchItem,
+    rawQuery: String
+): Int = scoreSettingsSearchMatch(
+    item = item,
+    rawQuery = rawQuery,
+    localizedTitle = item.title,
+    localizedSubtitle = item.subtitle,
+    localizedBreadcrumb = item.breadcrumb,
+    activeLocale = Locale.ROOT
+)
+
+internal fun scoreSettingsSearchMatch(
+    item: SettingsSearchItem,
+    rawQuery: String,
+    localizedTitle: String,
+    localizedSubtitle: String,
+    localizedBreadcrumb: String = item.breadcrumb,
+    activeLocale: Locale = Locale.ROOT
+): Int {
+    val qRoot = normalizeSettingsSearchText(rawQuery, Locale.ROOT)
+    val qLocal = normalizeSettingsSearchText(rawQuery, activeLocale)
+    if (qRoot.isEmpty() && qLocal.isEmpty()) return 0
+    val tokensLocal = qLocal.split(Regex("\\s+")).filter { it.isNotBlank() }
+    val tokensRoot = qRoot.split(Regex("\\s+")).filter { it.isNotBlank() }
+    if (tokensLocal.isEmpty() && tokensRoot.isEmpty()) return 0
+
+    val locTitleLower = normalizeSettingsSearchText(localizedTitle, activeLocale)
+    val locSubtitleLower = normalizeSettingsSearchText(localizedSubtitle, activeLocale)
+    val locBreadcrumbLower = normalizeSettingsSearchText(localizedBreadcrumb, activeLocale)
+    val locTitleWords = locTitleLower.split(SETTINGS_WORD_SPLIT_REGEX).filter { it.isNotBlank() }
+
+    val enTitleLower = normalizeSettingsSearchText(item.title, Locale.ROOT)
+    val enSubtitleLower = normalizeSettingsSearchText(item.subtitle, Locale.ROOT)
+    val enKeywordsLower = item.keywords.map { normalizeSettingsSearchText(it, Locale.ROOT) }
+    val enTitleWords = enTitleLower.split(SETTINGS_WORD_SPLIT_REGEX).filter { it.isNotBlank() }
+
+    val combinedHaystack = buildString {
+        append(locTitleLower).append(' ')
+        append(locSubtitleLower).append(' ')
+        append(locBreadcrumbLower).append(' ')
+        append(enTitleLower).append(' ')
+        append(enSubtitleLower).append(' ')
+        enKeywordsLower.forEach { append(it).append(' ') }
     }
-    if (!tokens.all { token -> tightHaystack.contains(token) }) {
+    val allTokensMatch = tokensLocal.all { token ->
+        combinedHaystack.contains(token)
+    } || tokensRoot.all { token ->
+        combinedHaystack.contains(token)
+    }
+    if (!allTokensMatch) {
         return 0
     }
 
-    // Rank 1: exact or prefix match in title
-    if (titleLower == q) return 140
-    if (titleLower.startsWith(q)) return 120
-    if (tokens.size == 1 && titleWords.firstOrNull()?.startsWith(q) == true) return 110
+    // Rank 1: exact or prefix match in localized or English title
+    if (locTitleLower == qLocal || enTitleLower == qRoot) return 140
+    if (locTitleLower.startsWith(qLocal) || enTitleLower.startsWith(qRoot)) return 120
+    if (tokensLocal.size == 1 && locTitleWords.firstOrNull()?.startsWith(qLocal) == true) return 110
+    if (tokensRoot.size == 1 && enTitleWords.firstOrNull()?.startsWith(qRoot) == true) return 110
 
-    // Rank 2: word or substring match in title
-    if (tokens.all { token -> titleWords.any { it == token || it.startsWith(token) } }) return 95
-    if (titleLower.contains(q)) return 85
-    if (tokens.all { token -> titleLower.contains(token) }) return 78
+    // Rank 2: word or substring match in localized or English title
+    if (tokensLocal.all { token -> locTitleWords.any { it == token || it.startsWith(token) } }) return 95
+    if (tokensRoot.all { token -> enTitleWords.any { it == token || it.startsWith(token) } }) return 95
+    if (locTitleLower.contains(qLocal) || enTitleLower.contains(qRoot)) return 85
+    if (tokensLocal.all { token -> locTitleLower.contains(token) } ||
+        tokensRoot.all { token -> enTitleLower.contains(token) }
+    ) return 78
 
-    // Rank 3: tight keyword or subtitle match
-    val exactKeyword = keywordsLower.any { it == q }
+    // Rank 3: tight keyword or subtitle match (English fallback + localized subtitle)
+    val exactKeyword = enKeywordsLower.any { it == qRoot || it == qLocal }
     if (exactKeyword) return 68
-    val prefixKeyword = keywordsLower.any { kw -> kw.startsWith(q) || kw.split(" ").any { it.startsWith(q) } }
+    val prefixKeyword = enKeywordsLower.any { kw ->
+        kw.startsWith(qRoot) || kw.split(" ").any { it.startsWith(qRoot) }
+    }
     if (prefixKeyword) return 58
-    val allInKeywords = tokens.all { token -> keywordsLower.any { it.contains(token) } }
+    val allInKeywords = tokensRoot.all { token -> enKeywordsLower.any { it.contains(token) } }
     if (allInKeywords) return 48
-    if (subtitleLower.contains(q)) return 38
+    if (locSubtitleLower.contains(qLocal) || enSubtitleLower.contains(qRoot)) return 38
     return 28
 }
 
@@ -1210,6 +1632,35 @@ internal fun searchSettingsRegistry(
         .sortedWith(
             compareByDescending<Pair<SettingsSearchItem, Int>> { it.second }
                 .thenBy { it.first.title.lowercase(Locale.ROOT) }
+        )
+        .map { it.first }
+}
+
+internal fun searchSettingsRegistry(
+    rawQuery: String,
+    context: Context,
+    registry: List<SettingsSearchItem> = SETTINGS_SEARCH_REGISTRY,
+    activeLocale: Locale = context.resources.configuration.locales.get(0) ?: Locale.ROOT
+): List<SettingsSearchItem> {
+    if (rawQuery.isBlank()) return emptyList()
+    return registry
+        .mapNotNull { item ->
+            val locTitle = item.localizedTitle(context)
+            val locSubtitle = item.localizedSubtitle(context)
+            val locBreadcrumb = item.localizedBreadcrumb(context)
+            val score = scoreSettingsSearchMatch(
+                item = item,
+                rawQuery = rawQuery,
+                localizedTitle = locTitle,
+                localizedSubtitle = locSubtitle,
+                localizedBreadcrumb = locBreadcrumb,
+                activeLocale = activeLocale
+            )
+            if (score > 0) Triple(item, score, locTitle.lowercase(activeLocale)) else null
+        }
+        .sortedWith(
+            compareByDescending<Triple<SettingsSearchItem, Int, String>> { it.second }
+                .thenBy { it.third }
         )
         .map { it.first }
 }

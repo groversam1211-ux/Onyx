@@ -15,17 +15,38 @@ import os
 import re
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 from collections import Counter
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 BASE_STRINGS_PATH = REPO_ROOT / "app" / "src" / "main" / "res" / "values" / "strings.xml"
 RES_DIR = REPO_ROOT / "app" / "src" / "main" / "res"
 MANIFEST_PATH = REPO_ROOT / ".github" / "l10n-manifest.json"
-GEMINI_MODEL = "gemini-2.5-flash"
+DEFAULT_MODEL_CANDIDATES: List[str] = [
+    "gemini-3.8-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-flash-lite-latest",
+    "gemini-4-hydrogen",
+]
+EXCLUDED_MODEL_SUBSTRINGS: Tuple[str, ...] = (
+    "embedding",
+    "imagen",
+    "veo",
+    "tts",
+    "live",
+    "audio",
+    "image",
+    "robotics",
+    "transcribe",
+    "lyria",
+    "aqa",
+)
+MAX_DISCOVERED_RETRIES = 8
+GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta"
 BATCH_SIZE = 40
 
 TARGET_LOCALES: List[Tuple[str, str, str]] = [
@@ -214,12 +235,197 @@ def save_manifest(manifest: dict) -> None:
     )
 
 
+def normalize_model_name(name: str) -> str:
+    cleaned = name.strip()
+    if cleaned.startswith("models/"):
+        cleaned = cleaned[len("models/") :]
+    return cleaned
+
+
+def build_candidate_models() -> List[str]:
+    candidates: List[str] = []
+    env_model = normalize_model_name(os.environ.get("GEMINI_MODEL", ""))
+    if env_model:
+        candidates.append(env_model)
+    for model in DEFAULT_MODEL_CANDIDATES:
+        if model not in candidates:
+            candidates.append(model)
+    return candidates
+
+
+def rank_discovered_model(name: str) -> Tuple[int, int, int, int, int, int, int, str]:
+    low = name.lower()
+    family_rank = 0 if any(
+        tok in low for tok in ("flash-lite", "flash", "hydrogen", "helium")
+    ) else 1
+    is_gemini = 0 if "gemini" in low else 1
+    ver_match = re.search(r"(?:^|-)(\d+)(?:\.(\d+))?(?:-|$)", low)
+    if ver_match:
+        major = int(ver_match.group(1))
+        minor = int(ver_match.group(2) or 0)
+        is_latest = 0
+    else:
+        major = 0
+        minor = 0
+        is_latest = 1 if "latest" in low else 0
+    is_unversioned = 0 if (major > 0 or minor > 0 or is_latest) else 1
+    is_preview = 1 if any(t in low for t in ("preview", "exp")) else 0
+    return (
+        family_rank,
+        is_gemini,
+        is_unversioned,
+        -major,
+        -minor,
+        -is_latest,
+        is_preview,
+        low,
+    )
+
+
+def discover_live_models(api_key: str) -> List[str]:
+    discovered: List[str] = []
+    seen: Set[str] = set()
+    encoded_key = urllib.parse.quote(api_key, safe="")
+    page_token: Optional[str] = None
+
+    for _ in range(5):
+        url = f"{GEMINI_API_BASE}/models?key={encoded_key}"
+        if page_token:
+            url += f"&pageToken={urllib.parse.quote(page_token, safe='')}"
+        req = urllib.request.Request(url, method="GET")
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                payload = json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")[:300]
+            warn(f"Live model discovery HTTP {exc.code}: {detail}")
+            break
+        except Exception as exc:
+            warn(f"Live model discovery failed: {exc}")
+            break
+
+        for entry in payload.get("models", []):
+            if not isinstance(entry, dict):
+                continue
+            methods = entry.get("supportedGenerationMethods") or []
+            if "generateContent" not in methods:
+                continue
+            raw_name = str(entry.get("name", ""))
+            model_name = normalize_model_name(raw_name)
+            if not model_name or model_name in seen:
+                continue
+            low_name = model_name.lower()
+            if any(excluded in low_name for excluded in EXCLUDED_MODEL_SUBSTRINGS):
+                continue
+            seen.add(model_name)
+            discovered.append(model_name)
+
+        next_token = payload.get("nextPageToken")
+        if isinstance(next_token, str) and next_token.strip():
+            page_token = next_token.strip()
+        else:
+            break
+
+    discovered.sort(key=rank_discovered_model)
+    return discovered
+
+
+class ModelRouter:
+    """Tracks unavailable models and caches live model discovery across batches."""
+
+    def __init__(self, initial_candidates: Optional[List[str]] = None) -> None:
+        self.candidates: List[str] = (
+            list(initial_candidates)
+            if initial_candidates is not None
+            else build_candidate_models()
+        )
+        self.unavailable_models: Set[str] = set()
+        self.discovered_models: Optional[List[str]] = None
+        self.active_model: Optional[str] = None
+
+    def ordered_candidates(self) -> List[str]:
+        ordered: List[str] = []
+        if self.active_model and self.active_model not in self.unavailable_models:
+            ordered.append(self.active_model)
+        for model in self.candidates:
+            if model not in self.unavailable_models and model not in ordered:
+                ordered.append(model)
+        return ordered
+
+    def get_discovered_candidates(self, api_key: str, already_tried: Set[str]) -> List[str]:
+        if self.discovered_models is None:
+            print("All configured Gemini models returned 404/unavailable; querying live models...")
+            self.discovered_models = discover_live_models(api_key)
+            if self.discovered_models:
+                print(
+                    f"Discovered {len(self.discovered_models)} candidate generateContent model(s); "
+                    f"top picks: {', '.join(self.discovered_models[:MAX_DISCOVERED_RETRIES])}"
+                )
+            else:
+                warn("Live model discovery returned no usable generateContent models.")
+        return [
+            model
+            for model in self.discovered_models
+            if model not in self.unavailable_models and model not in already_tried
+        ][:MAX_DISCOVERED_RETRIES]
+
+
+def _post_generate_content(
+    api_key: str,
+    model_name: str,
+    encoded_body: bytes,
+    bcp47: str,
+) -> Tuple[str, Optional[dict]]:
+    """Returns (status, translations_dict).
+
+    status is one of: 'ok', 'not_found', 'rate_limit', 'error'.
+    """
+    url = f"{GEMINI_API_BASE}/models/{urllib.parse.quote(model_name, safe='')}:generateContent"
+    req = urllib.request.Request(
+        url,
+        data=encoded_body,
+        headers={
+            "Content-Type": "application/json",
+            "x-goog-api-key": api_key,
+        },
+        method="POST",
+    )
+
+    try:
+        with urllib.request.urlopen(req, timeout=90) as resp:
+            raw = json.loads(resp.read().decode("utf-8"))
+        text = raw["candidates"][0]["content"]["parts"][0]["text"]
+        parsed = json.loads(text)
+        translations = parsed.get("translations")
+        if isinstance(translations, dict):
+            return "ok", translations
+        warn(f"[{bcp47}] Gemini ({model_name}) response missing 'translations' object.")
+        return "error", None
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")[:300]
+        if exc.code == 404:
+            warn(f"[{bcp47}] Gemini model '{model_name}' HTTP 404 (unavailable/retired); trying fallback.")
+            return "not_found", None
+        if exc.code == 429:
+            warn(f"[{bcp47}] Gemini model '{model_name}' HTTP 429 (rate limited); trying fallback.")
+            return "rate_limit", None
+        warn(f"[{bcp47}] Gemini ({model_name}) API HTTP {exc.code}: {detail}")
+        return "error", None
+    except Exception as exc:
+        warn(f"[{bcp47}] Gemini ({model_name}) API request failed: {exc}")
+        return "error", None
+
+
 def call_gemini_batch(
     api_key: str,
     bcp47: str,
     language_name: str,
     batch: List[dict],
+    router: Optional[ModelRouter] = None,
 ) -> Optional[dict]:
+    if router is None:
+        router = ModelRouter()
+
     payload_items = []
     for entry in batch:
         item = {"kind": entry["kind"], "name": entry["name"]}
@@ -260,39 +466,49 @@ def call_gemini_batch(
             }
         ],
         "generationConfig": {
-            "temperature": 0.2,
             "responseMimeType": "application/json",
         },
     }
 
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent"
-    req = urllib.request.Request(
-        url,
-        data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
-        headers={
-            "Content-Type": "application/json",
-            "x-goog-api-key": api_key,
-        },
-        method="POST",
-    )
+    encoded_body = json.dumps(body, ensure_ascii=False).encode("utf-8")
+    tried_models: Set[str] = set()
+    all_configured_unavailable = True
 
-    try:
-        with urllib.request.urlopen(req, timeout=90) as resp:
-            raw = json.loads(resp.read().decode("utf-8"))
-        text = raw["candidates"][0]["content"]["parts"][0]["text"]
-        parsed = json.loads(text)
-        translations = parsed.get("translations")
-        if isinstance(translations, dict):
+    for model_name in router.ordered_candidates():
+        tried_models.add(model_name)
+        status, translations = _post_generate_content(api_key, model_name, encoded_body, bcp47)
+        if status == "ok":
+            router.active_model = model_name
             return translations
-        warn(f"[{bcp47}] Gemini response missing 'translations' object.")
+        if status == "not_found":
+            router.unavailable_models.add(model_name)
+            continue
+        if status == "rate_limit":
+            all_configured_unavailable = False
+            continue
+        # Non-404/429 failure: do not trigger model discovery; stop batch cleanly
+        all_configured_unavailable = False
         return None
-    except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace")[:300]
-        warn(f"[{bcp47}] Gemini API HTTP {exc.code}: {detail}")
-        return None
-    except Exception as exc:
-        warn(f"[{bcp47}] Gemini API request failed: {exc}")
-        return None
+
+    # Only trigger live model discovery when every configured candidate is 404/unavailable
+    remaining_available = [m for m in router.candidates if m not in router.unavailable_models]
+    if all_configured_unavailable and not remaining_available:
+        for model_name in router.get_discovered_candidates(api_key, tried_models):
+            tried_models.add(model_name)
+            status, translations = _post_generate_content(api_key, model_name, encoded_body, bcp47)
+            if status == "ok":
+                router.active_model = model_name
+                if model_name not in router.candidates:
+                    router.candidates.append(model_name)
+                return translations
+            if status == "not_found":
+                router.unavailable_models.add(model_name)
+                continue
+            if status == "rate_limit":
+                continue
+            return None
+
+    return None
 
 
 def render_locale_xml(
@@ -385,6 +601,7 @@ def main() -> int:
 
     manifest = load_manifest()
     manifest_locales = manifest.setdefault("locales", {})
+    router = ModelRouter()
     any_updated = False
 
     for bcp47, dir_name, language_name in TARGET_LOCALES:
@@ -429,7 +646,7 @@ def main() -> int:
             print(f"[{bcp47}] Translating {len(to_translate)} missing/changed entries into {language_name}...")
             for start in range(0, len(to_translate), BATCH_SIZE):
                 batch = to_translate[start : start + BATCH_SIZE]
-                batch_result = call_gemini_batch(api_key, bcp47, language_name, batch)
+                batch_result = call_gemini_batch(api_key, bcp47, language_name, batch, router=router)
                 if batch_result is None:
                     # Keep existing valid translations and exit gracefully if API is unreachable
                     continue

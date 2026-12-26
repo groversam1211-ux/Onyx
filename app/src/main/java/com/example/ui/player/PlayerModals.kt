@@ -1154,7 +1154,7 @@ fun CustomiseRibbonDialog(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = item.label,
+                            text = item.localizedLabel(),
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.Medium,
                             fontSize = 13.sp,

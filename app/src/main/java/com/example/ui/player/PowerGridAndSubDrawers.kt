@@ -1525,7 +1525,7 @@ fun MediaInformationRightDrawer(
             }
 
             InspectorCard(stringResource(R.string.inspector_section_video_stream)) {
-                InspectorRow(stringResource(R.string.inspector_label_active_engine), "${activeDecoder.badge} (${activeDecoder.label})")
+                InspectorRow(stringResource(R.string.inspector_label_active_engine), "${activeDecoder.badge} (${activeDecoder.localizedLabel()})")
                 InspectorRow(stringResource(R.string.inspector_label_video_decoder), videoDecoderDisplay.ifBlank { "--" })
                 InspectorRow(stringResource(R.string.detail_label_resolution), "${videoWidth} × ${videoHeight} (${video.resolutionBadge})")
                 InspectorRow(stringResource(R.string.tool_aspect_ratio), ratioStr)
@@ -1653,7 +1653,7 @@ fun ProEqualizerRightDrawer(
                         .testTag("eq_preset_${preset.name.lowercase()}")
                 ) {
                     Text(
-                        text = preset.label,
+                        text = preset.localizedLabel(),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 12.sp,

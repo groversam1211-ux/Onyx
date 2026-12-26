@@ -80,7 +80,7 @@ fun OnyxMediaInspectorContent(
                 )
 
                 InspectorBorderlessSection(title = "VIDEO STREAM") {
-                    InspectorMetadataRow("Active Engine", "${activeDecoder.badge} (${activeDecoder.label})")
+                    InspectorMetadataRow("Active Engine", "${activeDecoder.badge} (${activeDecoder.localizedLabel()})")
                     InspectorMetadataRow("Video Decoder", videoDecoderDisplay.ifBlank { "--" })
                     InspectorMetadataRow("Resolution", "$videoWidth × $videoHeight (${video.resolutionBadge})")
                     InspectorMetadataRow("Aspect Ratio", ratioStr)

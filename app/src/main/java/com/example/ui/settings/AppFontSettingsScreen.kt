@@ -60,6 +60,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import com.example.R
+import com.example.locale.OnyxLocaleManager
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -93,6 +97,9 @@ internal fun AppFontSettingsSubScreen(
     onDeleteCustomFont: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val localizedContext = remember(context) {
+        OnyxLocaleManager.getLocalizedContext(context)
+    }
     val onyxTheme = LocalOnyxThemeState.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
@@ -163,8 +170,8 @@ internal fun AppFontSettingsSubScreen(
                         )
                     }
                     Toast.makeText(
-                        context,
-                        "Saved & applied font: ${result.displayName}",
+                        localizedContext,
+                        localizedContext.getString(R.string.font_saved_applied_toast, result.displayName),
                         Toast.LENGTH_SHORT
                     ).show()
                 }
@@ -189,9 +196,9 @@ internal fun AppFontSettingsSubScreen(
                 )
             )
         }.onFailure {
-            val msg = "No file picker available on this device."
+            val msg = localizedContext.getString(R.string.font_no_file_picker_toast)
             importError = msg
-            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            Toast.makeText(localizedContext, msg, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -219,12 +226,12 @@ internal fun AppFontSettingsSubScreen(
                 null
             }
             val activeFontLabel = if (hasValidCustomFont) {
-                settings.customFontDisplayName.ifBlank { AppFontPreset.CUSTOM.label }
+                settings.customFontDisplayName.ifBlank { AppFontPreset.CUSTOM.localizedLabel() }
             } else {
                 if (settings.appFontPreset == AppFontPreset.CUSTOM) {
-                    AppFontPreset.DEFAULT.label
+                    AppFontPreset.DEFAULT.localizedLabel()
                 } else {
-                    settings.appFontPreset.label
+                    settings.appFontPreset.localizedLabel()
                 }
             }
             val previewTextStyle = TextStyle(platformStyle = includeFontPad)
@@ -253,7 +260,7 @@ internal fun AppFontSettingsSubScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Preview",
+                        text = stringResource(R.string.label_preview),
                         fontFamily = activePreviewFamily,
                         fontWeight = FontWeight.Medium,
                         fontSize = 12.sp,
@@ -327,7 +334,7 @@ internal fun AppFontSettingsSubScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = "Preview video playback",
+                            contentDescription = stringResource(R.string.font_preview_video_cd),
                             tint = Color.White.copy(alpha = 0.92f),
                             modifier = Modifier
                                 .align(Alignment.Center)
@@ -425,7 +432,7 @@ internal fun AppFontSettingsSubScreen(
                             .padding(end = 10.dp)
                     ) {
                         Text(
-                            text = "Background Clips",
+                            text = stringResource(R.string.font_preview_folder_sample),
                             fontFamily = activePreviewFamily,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 13.sp,
@@ -436,7 +443,7 @@ internal fun AppFontSettingsSubScreen(
                             style = previewTextStyle
                         )
                         Text(
-                            text = "58 videos",
+                            text = pluralStringResource(R.plurals.font_preview_video_count, 58, 58),
                             fontFamily = activePreviewFamily,
                             fontWeight = FontWeight.Normal,
                             fontSize = 11.5.sp,
@@ -500,7 +507,7 @@ internal fun AppFontSettingsSubScreen(
                                 (settings.appFontPreset == AppFontPreset.CUSTOM && !hasValidCustomFont && preset == AppFontPreset.DEFAULT)
                             val previewFamily = remember(preset) { resolveBuiltInFontFamily(preset) }
                             OnyxFontPickerTile(
-                                label = preset.label,
+                                label = preset.localizedLabel(),
                                 fontFamily = previewFamily,
                                 isSelected = isSelected,
                                 includeFontPadding = preset == AppFontPreset.ONYX_DUNE,
@@ -536,7 +543,7 @@ internal fun AppFontSettingsSubScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.ErrorOutline,
-                            contentDescription = "Import error",
+                            contentDescription = stringResource(R.string.font_import_error_cd),
                             tint = Color(0xFFE5484D),
                             modifier = Modifier.size(16.dp)
                         )
@@ -563,7 +570,7 @@ internal fun AppFontSettingsSubScreen(
                         .padding(top = 4.dp)
                 ) {
                     Text(
-                        text = "CUSTOM",
+                        text = stringResource(R.string.label_custom).uppercase(),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.sp,
@@ -601,8 +608,8 @@ internal fun AppFontSettingsSubScreen(
                                     onDelete = {
                                         onDeleteCustomFont(saved.fileName)
                                         Toast.makeText(
-                                            context,
-                                            "Deleted ${saved.displayName}",
+                                            localizedContext,
+                                            localizedContext.getString(R.string.font_deleted_toast, saved.displayName),
                                             Toast.LENGTH_SHORT
                                         ).show()
                                     },
@@ -642,13 +649,13 @@ internal fun AppFontSettingsSubScreen(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Description,
-                    contentDescription = "Font licenses",
+                    contentDescription = stringResource(R.string.font_licenses_cd),
                     tint = onyxTheme.secondaryTextColor,
                     modifier = Modifier.size(17.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "View Font Licenses (SIL OFL 1.1)",
+                    text = stringResource(R.string.font_view_licenses_button),
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 13.sp,
@@ -669,7 +676,8 @@ private fun FontLicensesModalDialog(
 ) {
     val context = LocalContext.current
     val onyxTheme = LocalOnyxThemeState.current
-    var licenseText by remember { mutableStateOf("Loading font license notices…") }
+    val loadingNotice = stringResource(R.string.font_licenses_loading)
+    var licenseText by remember(loadingNotice) { mutableStateOf(loadingNotice) }
 
     LaunchedEffect(Unit) {
         licenseText = withContext(Dispatchers.IO) {
@@ -684,13 +692,13 @@ private fun FontLicensesModalDialog(
     }
 
     OnyxSettingsModalDialog(
-        title = "Font Licenses",
-        subtitle = "SIL Open Font License 1.1",
+        title = stringResource(R.string.font_licenses_title),
+        subtitle = stringResource(R.string.font_licenses_subtitle),
         icon = Icons.Rounded.Description,
         onDismiss = onDismiss,
         dialogTestTag = "app_font_licenses_dialog",
         closeButtonTestTag = "app_font_licenses_close_button",
-        doneButtonText = "Close",
+        doneButtonText = stringResource(R.string.action_close),
         doneButtonTestTag = "app_font_licenses_done_button",
         maxWidth = 540.dp,
         maxHeightCap = 680.dp
@@ -872,7 +880,7 @@ internal fun OnyxCustomFontPickerTile(
         ) {
             Icon(
                 imageVector = Icons.Rounded.DeleteOutline,
-                contentDescription = "Delete $label",
+                contentDescription = stringResource(R.string.font_cd_delete_item, label),
                 tint = Color(0xFFE5484D).copy(alpha = if (isSelected) 0.90f else 0.65f),
                 modifier = Modifier.size(17.dp)
             )
@@ -928,7 +936,7 @@ internal fun OnyxFontImportTile(
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = "Validating…",
+                text = stringResource(R.string.font_validating),
                 fontFamily = SpaceGroteskFontFamily,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 13.5.sp,
@@ -940,13 +948,13 @@ internal fun OnyxFontImportTile(
         } else {
             Icon(
                 imageVector = Icons.Rounded.Add,
-                contentDescription = "Import TTF or OTF font",
+                contentDescription = stringResource(R.string.font_import_cd),
                 tint = accentColor,
                 modifier = Modifier.size(18.dp)
             )
             Spacer(modifier = Modifier.width(5.dp))
             Text(
-                text = "Import Font",
+                text = stringResource(R.string.font_import_button),
                 fontFamily = SpaceGroteskFontFamily,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 13.5.sp,

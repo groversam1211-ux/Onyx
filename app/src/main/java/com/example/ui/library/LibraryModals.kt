@@ -1086,13 +1086,13 @@ fun OnyxSortAndViewBottomSheet(
                                 ) {
                                     Icon(
                                         imageVector = icon,
-                                        contentDescription = mode.label,
+                                        contentDescription = mode.localizedLabel(),
                                         tint = chipIconTint,
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(modifier = Modifier.width(7.dp))
                                     Text(
-                                        text = mode.label,
+                                        text = mode.localizedLabel(),
                                         fontFamily = SpaceGroteskFontFamily,
                                         fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                                         fontSize = 12.5.sp,
@@ -1121,28 +1121,28 @@ fun OnyxSortAndViewBottomSheet(
 
                 val styleSegments: List<Triple<String, Boolean, () -> Unit>> = when (selectedFolderViewMode) {
                     FolderViewMode.CLEAN_LIST -> CleanListFolderStyle.entries.map { style ->
-                        Triple(style.label, selectedFolderLayoutStyles.cleanList == style) {
+                        Triple(style.localizedLabel(), selectedFolderLayoutStyles.cleanList == style) {
                             selectedFolderLayoutStyles = selectedFolderLayoutStyles.copy(cleanList = style)
                             onUpdateFolderLayoutStyles { it.copy(cleanList = style) }
                         }
                     }
 
                     FolderViewMode.COMPACT_LIST -> CompactListFolderStyle.entries.map { style ->
-                        Triple(style.label, selectedFolderLayoutStyles.compactList == style) {
+                        Triple(style.localizedLabel(), selectedFolderLayoutStyles.compactList == style) {
                             selectedFolderLayoutStyles = selectedFolderLayoutStyles.copy(compactList = style)
                             onUpdateFolderLayoutStyles { it.copy(compactList = style) }
                         }
                     }
 
                     FolderViewMode.GLASS_POCKETS -> GlassPocketsFolderStyle.entries.map { style ->
-                        Triple(style.label, selectedFolderLayoutStyles.glassPockets == style) {
+                        Triple(style.localizedLabel(), selectedFolderLayoutStyles.glassPockets == style) {
                             selectedFolderLayoutStyles = selectedFolderLayoutStyles.copy(glassPockets = style)
                             onUpdateFolderLayoutStyles { it.copy(glassPockets = style) }
                         }
                     }
 
                     FolderViewMode.FOLIO -> FolioFolderStyle.entries.map { style ->
-                        Triple(style.label, selectedFolderLayoutStyles.folio == style) {
+                        Triple(style.localizedLabel(), selectedFolderLayoutStyles.folio == style) {
                             selectedFolderLayoutStyles = selectedFolderLayoutStyles.copy(folio = style)
                             onUpdateFolderLayoutStyles { it.copy(folio = style) }
                         }
@@ -1848,7 +1848,7 @@ fun OnyxAppThemeDialog(
                             .testTag("dialog_base_theme_${mode.name.lowercase()}")
                     ) {
                         Text(
-                            text = mode.label,
+                            text = mode.localizedLabel(),
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                             fontSize = 12.sp,
@@ -1918,7 +1918,7 @@ fun OnyxAppThemeDialog(
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Text(
-                            text = option.label,
+                            text = option.localizedLabel(),
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             fontSize = 14.sp,
@@ -1986,7 +1986,7 @@ fun OnyxAppThemeDialog(
                             .padding(vertical = 10.dp, horizontal = 6.dp)
                     ) {
                         Text(
-                            text = style.label.substringBefore(" "),
+                            text = style.localizedLabel().substringBefore(" "),
                             fontSize = 11.sp,
                             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                             color = if (isM3E) {
@@ -2807,7 +2807,7 @@ fun VideoFileInfoDialog(
             DetailLine(stringResource(R.string.detail_label_frame_rate), fpsLabel)
             DetailLine(stringResource(R.string.detail_label_duration), formatDuration(video.durationMs))
             DetailLine(stringResource(R.string.detail_label_resume_point), formatDuration(video.lastPositionMs))
-            DetailLine(stringResource(R.string.detail_label_status), video.watchStatus.label)
+            DetailLine(stringResource(R.string.detail_label_status), video.watchStatus.localizedLabel())
             DetailLine(stringResource(R.string.detail_label_size), formatFileSize(video.sizeBytes))
             DetailLine(stringResource(R.string.detail_label_format), video.extension.uppercase())
             DetailLine(stringResource(R.string.detail_label_location), video.path)

@@ -38,11 +38,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.model.GestureCustomizationConfig
 import com.example.ui.components.OnyxAutoHideScrollStateSync
+import com.example.ui.components.OnyxAutoSizeText
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalOnyxThemeState
@@ -99,14 +102,14 @@ fun GestureSensitivityDialog(
 ) {
     val onyxTheme = LocalOnyxThemeState.current
     OnyxSettingsModalDialog(
-        title = "Gesture Sensitivity",
-        subtitle = "Swipe seek, volume, brightness, zoom & edges",
+        title = stringResource(R.string.search_item_player_gesture_sensitivity_title),
+        subtitle = stringResource(R.string.gs_subtitle),
         icon = Icons.Rounded.Tune,
         iconTint = accentColor,
         onDismiss = onDismiss,
         dialogTestTag = "gesture_sensitivity_dialog",
         closeButtonTestTag = "gesture_sensitivity_close_button",
-        doneButtonText = "Done",
+        doneButtonText = stringResource(R.string.action_done),
         doneButtonTestTag = "gesture_sensitivity_done_button",
         doneButtonColor = accentColor,
         maxWidth = 480.dp,
@@ -141,12 +144,12 @@ fun GestureSensitivityDialog(
             ) {
                 Icon(
                     imageVector = Icons.Default.RestartAlt,
-                    contentDescription = "Reset Gesture Sensitivity",
+                    contentDescription = stringResource(R.string.gs_reset_cd),
                     tint = onyxTheme.primaryTextColor,
                     modifier = Modifier.size(14.dp)
                 )
                 Text(
-                    text = "Reset",
+                    text = stringResource(R.string.action_reset),
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 12.sp,
@@ -195,8 +198,8 @@ private fun GestureSensitivityControlsBody(
         val rightSwipeFormatted = formatSwipeSec(baseSwipeSec * 2.5f)
 
         SensitivitySliderBlock(
-            title = "Horizontal Swipe Seek Sensitivity",
-            subtitle = "Full-swipe timeline travel across the screen width",
+            title = stringResource(R.string.gs_horiz_seek_title),
+            subtitle = stringResource(R.string.gs_horiz_seek_desc),
             badgeText = String.format(Locale.US, "%.1fx • %s", hSeek, fullSwipeFormatted),
             value = hSeek,
             valueRange = 0.5f..2.5f,
@@ -213,13 +216,13 @@ private fun GestureSensitivityControlsBody(
         // 2. Volume Swipe Sensitivity: 0.5x .. 2.5x, step 0.1x, default 1.0x
         val volSens = config.volumeSwipeSensitivity.coerceIn(0.5f, 2.5f)
         SensitivitySliderBlock(
-            title = "Volume Swipe Sensitivity",
-            subtitle = "Right-side vertical drag responsiveness",
+            title = stringResource(R.string.gs_volume_title),
+            subtitle = stringResource(R.string.gs_volume_desc),
             badgeText = String.format(Locale.US, "%.1fx", volSens),
             value = volSens,
             valueRange = 0.5f..2.5f,
-            leftLabel = "0.5x Fine",
-            rightLabel = "2.5x Fast",
+            leftLabel = stringResource(R.string.gs_scale_fine_left),
+            rightLabel = stringResource(R.string.gs_scale_fast_right),
             accentColor = accentColor,
             testTag = "slider_volume_swipe_sensitivity",
             onValueChange = { raw ->
@@ -231,13 +234,13 @@ private fun GestureSensitivityControlsBody(
         // 3. Brightness Swipe Sensitivity: 0.5x .. 2.5x, step 0.1x, default 1.0x
         val brightSens = config.brightnessSwipeSensitivity.coerceIn(0.5f, 2.5f)
         SensitivitySliderBlock(
-            title = "Brightness Swipe Sensitivity",
-            subtitle = "Left-side vertical drag responsiveness",
+            title = stringResource(R.string.gs_brightness_title),
+            subtitle = stringResource(R.string.gs_brightness_desc),
             badgeText = String.format(Locale.US, "%.1fx", brightSens),
             value = brightSens,
             valueRange = 0.5f..2.5f,
-            leftLabel = "0.5x Fine",
-            rightLabel = "2.5x Fast",
+            leftLabel = stringResource(R.string.gs_scale_fine_left),
+            rightLabel = stringResource(R.string.gs_scale_fast_right),
             accentColor = accentColor,
             testTag = "slider_brightness_swipe_sensitivity",
             onValueChange = { raw ->
@@ -249,13 +252,13 @@ private fun GestureSensitivityControlsBody(
         // 4. Pinch-to-Zoom Sensitivity: 0.5x .. 2.0x, step 0.1x, default 1.0x
         val pinchSens = config.pinchZoomSensitivity.coerceIn(0.5f, 2.0f)
         SensitivitySliderBlock(
-            title = "Pinch-to-Zoom Sensitivity",
-            subtitle = "Two-finger zoom scale responsiveness",
+            title = stringResource(R.string.gs_pinch_zoom_title),
+            subtitle = stringResource(R.string.gs_pinch_zoom_desc),
             badgeText = String.format(Locale.US, "%.1fx", pinchSens),
             value = pinchSens,
             valueRange = 0.5f..2.0f,
-            leftLabel = "0.5x Gentle",
-            rightLabel = "2.0x Snappy",
+            leftLabel = stringResource(R.string.gs_scale_gentle_left),
+            rightLabel = stringResource(R.string.gs_scale_snappy_right),
             accentColor = accentColor,
             testTag = "slider_pinch_zoom_sensitivity",
             onValueChange = { raw ->
@@ -267,13 +270,13 @@ private fun GestureSensitivityControlsBody(
         // 5. Menu Swipe-to-Close Sensitivity: 0.5x .. 2.0x, step 0.1x, default 1.0x
         val menuDismissSens = config.menuDismissSensitivity.coerceIn(0.5f, 2.0f)
         SensitivitySliderBlock(
-            title = "Menu Swipe-to-Close Sensitivity",
-            subtitle = "Left-to-right swipe distance to dismiss Audio, Subtitles & Tools",
+            title = stringResource(R.string.gs_menu_dismiss_title),
+            subtitle = stringResource(R.string.gs_menu_dismiss_desc),
             badgeText = String.format(Locale.US, "%.1fx", menuDismissSens),
             value = menuDismissSens,
             valueRange = 0.5f..2.0f,
-            leftLabel = "0.5x Firm",
-            rightLabel = "2.0x Light",
+            leftLabel = stringResource(R.string.gs_scale_firm_left),
+            rightLabel = stringResource(R.string.gs_scale_light_right),
             accentColor = accentColor,
             testTag = "slider_menu_dismiss_sensitivity",
             onValueChange = { raw ->
@@ -284,9 +287,9 @@ private fun GestureSensitivityControlsBody(
 
         // 6. Edge Swipe Dead-Zone: Narrow (16dp), Standard (28dp), Wide (44dp) — default Standard (28dp)
         val deadZoneOptions = listOf(
-            16 to "Narrow",
-            28 to "Standard",
-            44 to "Wide"
+            16 to stringResource(R.string.gs_edge_narrow),
+            28 to stringResource(R.string.gs_edge_standard),
+            44 to stringResource(R.string.gs_edge_wide)
         )
         Column(
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -304,14 +307,14 @@ private fun GestureSensitivityControlsBody(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Edge Swipe Dead-Zone",
+                        text = stringResource(R.string.gs_edge_dead_zone_title),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
                         color = onyxTheme.primaryTextColor
                     )
                     Text(
-                        text = "Protects Android system back-swipe edges from accidental seeks",
+                        text = stringResource(R.string.gs_edge_dead_zone_desc),
                         fontFamily = InterFontFamily,
                         fontSize = 11.sp,
                         color = onyxTheme.secondaryTextColor
@@ -361,11 +364,12 @@ private fun GestureSensitivityControlsBody(
                             .padding(horizontal = 8.dp, vertical = 9.dp)
                             .testTag("chip_edge_dead_zone_${dpVal}dp")
                     ) {
-                        Text(
+                        OnyxAutoSizeText(
                             text = label,
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            fontSize = 12.sp,
+                            maxFontSize = 12.sp,
+                            minFontSize = 9.5.sp,
                             maxLines = 1,
                             softWrap = false,
                             color = if (selected) selectedFg else onyxTheme.primaryTextColor

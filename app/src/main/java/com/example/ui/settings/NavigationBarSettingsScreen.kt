@@ -58,6 +58,8 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import com.example.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,6 +71,7 @@ import com.example.model.NavBarSizePreviewState
 import com.example.model.NavigationBarMode
 import com.example.model.NocturneGlobalSettings
 import com.example.ui.components.OnyxAutoHideScrollStateSync
+import com.example.ui.components.OnyxAutoSizeText
 import com.example.ui.components.OnyxSwitch
 import com.example.ui.components.navIcon
 import com.example.ui.components.onyxDockClearanceAboveNavBarDp
@@ -82,6 +85,7 @@ import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.onyxGlassSurface
 import kotlin.math.roundToInt
 
+@Composable
 private fun formatBarSizeSummary(
     heightPercent: Int,
     maxWidthPercent: Int,
@@ -90,8 +94,11 @@ private fun formatBarSizeSummary(
     val safeHeight = heightPercent.coerceIn(75, 130)
     val safeWidth = maxWidthPercent.coerceIn(65, 100)
     val safeSpacing = buttonSpacingDp.coerceIn(0, 32)
-    val spacingText = if (safeSpacing == 8) "Standard spacing" else "${safeSpacing}dp spacing"
-    return "Height ${safeHeight}% • Width ${safeWidth}% • $spacingText"
+    return if (safeSpacing == 8) {
+        stringResource(R.string.nav_bar_size_summary_standard, safeHeight, safeWidth)
+    } else {
+        stringResource(R.string.nav_bar_size_summary_custom, safeHeight, safeWidth, safeSpacing)
+    }
 }
 
 @Composable
@@ -164,7 +171,7 @@ internal fun NavigationBarSettingsSubScreen(
                         .padding(14.dp)
                 ) {
                     Text(
-                        text = "BAR MODE",
+                        text = stringResource(R.string.nav_header_bar_mode),
                         fontFamily = JetBrainsMonoFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.sp,
@@ -221,11 +228,12 @@ internal fun NavigationBarSettingsSubScreen(
                                     .padding(horizontal = 6.dp)
                                     .testTag(modeTag)
                             ) {
-                                Text(
-                                    text = mode.label,
+                                OnyxAutoSizeText(
+                                    text = mode.localizedLabel(),
                                     fontFamily = SpaceGroteskFontFamily,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    fontSize = 12.5.sp,
+                                    maxFontSize = 12.5.sp,
+                                    minFontSize = 9.5.sp,
                                     color = if (selected) TextPrimary else TextSecondary,
                                     textAlign = TextAlign.Center,
                                     maxLines = 1,
@@ -237,7 +245,7 @@ internal fun NavigationBarSettingsSubScreen(
                     }
 
                     Text(
-                        text = settings.navBarMode.description,
+                        text = settings.navBarMode.localizedDescription(),
                         fontSize = 11.5.sp,
                         color = TextSecondary
                     )
@@ -250,7 +258,7 @@ internal fun NavigationBarSettingsSubScreen(
                             .alpha(if (isAutoHideMode) 1f else 0.45f)
                     ) {
                         Text(
-                            text = "SCROLL SENSITIVITY",
+                            text = stringResource(R.string.nav_header_scroll_sensitivity),
                             fontFamily = JetBrainsMonoFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 11.sp,
@@ -307,11 +315,12 @@ internal fun NavigationBarSettingsSubScreen(
                                         .padding(horizontal = 6.dp)
                                         .testTag(sensitivityTag)
                                 ) {
-                                    Text(
-                                        text = sensitivity.label,
+                                    OnyxAutoSizeText(
+                                        text = sensitivity.localizedLabel(),
                                         fontFamily = SpaceGroteskFontFamily,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        fontSize = 12.5.sp,
+                                        maxFontSize = 12.5.sp,
+                                        minFontSize = 9.5.sp,
                                         color = if (selected) TextPrimary else TextSecondary,
                                         textAlign = TextAlign.Center,
                                         maxLines = 1,
@@ -323,11 +332,13 @@ internal fun NavigationBarSettingsSubScreen(
                         }
 
                         Text(
-                            text = if (isAutoHideMode) {
-                                "How much scroll distance is needed to hide or show the bar"
-                            } else {
-                                "Applies when Bar Mode is set to Auto-Hide"
-                            },
+                            text = stringResource(
+                                if (isAutoHideMode) {
+                                    R.string.nav_scroll_sens_desc_auto
+                                } else {
+                                    R.string.nav_scroll_sens_desc_inactive
+                                }
+                            ),
                             fontSize = 11.sp,
                             color = TextSecondary,
                             maxLines = 1,
@@ -352,18 +363,20 @@ internal fun NavigationBarSettingsSubScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Show Labels",
+                                text = stringResource(R.string.nav_show_labels_title),
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 14.sp,
                                 color = TextPrimary
                             )
                             Text(
-                                text = if (isHiddenMode) {
-                                    "Applies when bottom dock is visible"
-                                } else {
-                                    "Display tab names below dock icons"
-                                },
+                                text = stringResource(
+                                    if (isHiddenMode) {
+                                        R.string.nav_applies_when_visible
+                                    } else {
+                                        R.string.nav_show_labels_desc
+                                    }
+                                ),
                                 fontSize = 11.sp,
                                 color = TextSecondary
                             )
@@ -397,7 +410,7 @@ internal fun NavigationBarSettingsSubScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Bar Size",
+                                text = stringResource(R.string.nav_bar_size_title),
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 14.sp,
@@ -405,7 +418,7 @@ internal fun NavigationBarSettingsSubScreen(
                             )
                             Text(
                                 text = if (isHiddenMode) {
-                                    "Applies when bottom dock is visible"
+                                    stringResource(R.string.nav_applies_when_visible)
                                 } else {
                                     formatBarSizeSummary(
                                         heightPercent = currentHeightPercent,
@@ -422,7 +435,7 @@ internal fun NavigationBarSettingsSubScreen(
                         Spacer(modifier = Modifier.width(8.dp))
                         Icon(
                             imageVector = Icons.Default.ChevronRight,
-                            contentDescription = "Open Bar Size controls",
+                            contentDescription = stringResource(R.string.nav_bar_size_cd),
                             tint = TextSecondary,
                             modifier = Modifier.size(20.dp)
                         )
@@ -442,9 +455,17 @@ internal fun NavigationBarSettingsSubScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = if (isHiddenMode) {
-                                "Top Menu Shortcuts (${displayedActiveTabs.size}/${BottomTab.MAX_ACTIVE_TABS - 1})"
+                                stringResource(
+                                    R.string.nav_top_menu_shortcuts_count,
+                                    displayedActiveTabs.size,
+                                    BottomTab.MAX_ACTIVE_TABS - 1
+                                )
                             } else {
-                                "Active Tabs (${sanitizedTabs.size}/${BottomTab.MAX_ACTIVE_TABS})"
+                                stringResource(
+                                    R.string.nav_active_tabs_count_format,
+                                    sanitizedTabs.size,
+                                    BottomTab.MAX_ACTIVE_TABS
+                                )
                             },
                             fontFamily = JetBrainsMonoFontFamily,
                             fontWeight = FontWeight.SemiBold,
@@ -455,7 +476,7 @@ internal fun NavigationBarSettingsSubScreen(
                         if (isHiddenMode) {
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "Home is fixed as start screen. Pick 1–4 items for Home's ⋮ menu.",
+                                text = stringResource(R.string.nav_hidden_mode_hint),
                                 fontSize = 11.sp,
                                 color = TextSecondary
                             )
@@ -493,12 +514,12 @@ internal fun NavigationBarSettingsSubScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.RestartAlt,
-                            contentDescription = "Reset navigation bar settings",
+                            contentDescription = stringResource(R.string.nav_reset_cd),
                             tint = TextPrimary,
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
-                            text = "Reset",
+                            text = stringResource(R.string.action_reset),
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 11.5.sp,
@@ -540,9 +561,10 @@ internal fun NavigationBarSettingsSubScreen(
                             .clip(RoundedCornerShape(11.dp))
                             .background(OnyxActivePill)
                     ) {
+                        val localizedTabLabel = tab.localizedLabel()
                         Icon(
                             imageVector = tab.navIcon(),
-                            contentDescription = tab.label,
+                            contentDescription = localizedTabLabel,
                             tint = accentColor,
                             modifier = Modifier.size(20.dp)
                         )
@@ -550,7 +572,7 @@ internal fun NavigationBarSettingsSubScreen(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = tab.label,
+                            text = tab.localizedLabel(),
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.5.sp,
@@ -560,9 +582,9 @@ internal fun NavigationBarSettingsSubScreen(
                         )
                         Text(
                             text = when (tab) {
-                                BottomTab.HOME -> "Main library • Always in dock"
-                                BottomTab.SETTINGS -> "Required • Always accessible"
-                                else -> tab.description
+                                BottomTab.HOME -> stringResource(R.string.nav_tab_home_locked_desc)
+                                BottomTab.SETTINGS -> stringResource(R.string.nav_tab_settings_locked_desc)
+                                else -> tab.localizedDescription()
                             },
                             fontSize = 11.sp,
                             color = TextSecondary,
@@ -596,7 +618,7 @@ internal fun NavigationBarSettingsSubScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.KeyboardArrowUp,
-                            contentDescription = "Move ${tab.label} up",
+                            contentDescription = stringResource(R.string.nav_cd_move_tab_up, tab.localizedLabel()),
                             tint = TextPrimary,
                             modifier = Modifier.size(20.dp)
                         )
@@ -627,7 +649,7 @@ internal fun NavigationBarSettingsSubScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.KeyboardArrowDown,
-                            contentDescription = "Move ${tab.label} down",
+                            contentDescription = stringResource(R.string.nav_cd_move_tab_down, tab.localizedLabel()),
                             tint = TextPrimary,
                             modifier = Modifier.size(20.dp)
                         )
@@ -651,7 +673,7 @@ internal fun NavigationBarSettingsSubScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Lock,
-                                    contentDescription = "${tab.label} is locked",
+                                    contentDescription = stringResource(R.string.nav_cd_tab_locked, tab.localizedLabel()),
                                     tint = TextSecondary,
                                     modifier = Modifier.size(14.dp)
                                 )
@@ -678,7 +700,7 @@ internal fun NavigationBarSettingsSubScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Remove,
-                                    contentDescription = "Remove ${tab.label}",
+                                    contentDescription = stringResource(R.string.nav_cd_remove_tab, tab.localizedLabel()),
                                     tint = Color(0xFFFF6B6B),
                                     modifier = Modifier.size(16.dp)
                                 )
@@ -714,7 +736,7 @@ internal fun NavigationBarSettingsSubScreen(
                             .testTag("nav_bar_pin_first_shortcut_row")
                     ) {
                         Text(
-                            text = "Show in Home top bar",
+                            text = stringResource(R.string.nav_show_in_home_top_bar),
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.Medium,
                             fontSize = 12.5.sp,
@@ -751,7 +773,10 @@ internal fun NavigationBarSettingsSubScreen(
                         .padding(horizontal = 4.dp)
                 ) {
                     Text(
-                        text = if (isHiddenMode) "AVAILABLE SHORTCUTS" else "AVAILABLE TABS",
+                        text = stringResource(
+                            if (isHiddenMode) R.string.nav_available_shortcuts_header
+                            else R.string.nav_available_tabs_header
+                        ),
                         fontFamily = JetBrainsMonoFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.sp,
@@ -760,11 +785,10 @@ internal fun NavigationBarSettingsSubScreen(
                     )
                     if (!canAdd) {
                         Text(
-                            text = if (isHiddenMode) {
-                                "Maximum 4 menu shortcuts reached"
-                            } else {
-                                "Maximum 5 active tabs reached"
-                            },
+                            text = stringResource(
+                                if (isHiddenMode) R.string.nav_max_shortcuts_reached
+                                else R.string.nav_max_tabs_reached
+                            ),
                             fontSize = 11.sp,
                             color = accentColor
                         )
@@ -797,7 +821,7 @@ internal fun NavigationBarSettingsSubScreen(
                     ) {
                         Icon(
                             imageVector = tab.navIcon(),
-                            contentDescription = tab.label,
+                            contentDescription = tab.localizedLabel(),
                             tint = TextSecondary,
                             modifier = Modifier.size(20.dp)
                         )
@@ -805,7 +829,7 @@ internal fun NavigationBarSettingsSubScreen(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = tab.label,
+                            text = tab.localizedLabel(),
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.5.sp,
@@ -814,7 +838,7 @@ internal fun NavigationBarSettingsSubScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = tab.description,
+                            text = tab.localizedDescription(),
                             fontSize = 11.sp,
                             color = TextSecondary,
                             maxLines = 1,
@@ -848,7 +872,7 @@ internal fun NavigationBarSettingsSubScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Add,
-                                contentDescription = "Add ${tab.label}",
+                                contentDescription = stringResource(R.string.nav_cd_add_tab, tab.localizedLabel()),
                                 tint = accentColor,
                                 modifier = Modifier.size(17.dp)
                             )
@@ -931,14 +955,14 @@ internal fun NavigationBarSettingsSubScreen(
                     ) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "Bar Size",
+                            text = stringResource(R.string.nav_bar_size_title),
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 18.sp,
                             color = TextPrimary
                         )
                         Text(
-                            text = "Adjusts the live navigation bar below",
+                            text = stringResource(R.string.nav_bar_size_subtitle),
                             fontSize = 12.sp,
                             color = TextSecondary
                         )
@@ -952,7 +976,7 @@ internal fun NavigationBarSettingsSubScreen(
                             .verticalScroll(rememberScrollState())
                     ) {
                         BarSizeSliderRow(
-                            label = "Height",
+                            label = stringResource(R.string.nav_bar_size_height),
                             valueText = "${barSizePreview.heightPercent}%",
                             value = barSizePreview.heightPercent.toFloat(),
                             valueRange = 75f..130f,
@@ -964,7 +988,7 @@ internal fun NavigationBarSettingsSubScreen(
                         )
 
                         BarSizeSliderRow(
-                            label = "Maximum width",
+                            label = stringResource(R.string.nav_bar_size_max_width),
                             valueText = "${barSizePreview.maxWidthPercent}%",
                             value = barSizePreview.maxWidthPercent.toFloat(),
                             valueRange = 65f..100f,
@@ -976,7 +1000,7 @@ internal fun NavigationBarSettingsSubScreen(
                         )
 
                         BarSizeSliderRow(
-                            label = "Button spacing",
+                            label = stringResource(R.string.nav_bar_size_button_spacing),
                             valueText = "${barSizePreview.buttonSpacingDp}dp",
                             value = barSizePreview.buttonSpacingDp.toFloat(),
                             valueRange = 0f..32f,
@@ -995,7 +1019,7 @@ internal fun NavigationBarSettingsSubScreen(
                             .padding(top = 2.dp)
                     ) {
                         BarSizePillButton(
-                            label = "Reset",
+                            label = stringResource(R.string.action_reset),
                             filledAccent = false,
                             accentColor = accentColor,
                             tag = "nav_bar_size_reset_button",
@@ -1006,7 +1030,7 @@ internal fun NavigationBarSettingsSubScreen(
                             modifier = Modifier.weight(1f)
                         )
                         BarSizePillButton(
-                            label = "Cancel",
+                            label = stringResource(R.string.action_cancel),
                             filledAccent = false,
                             accentColor = accentColor,
                             tag = "nav_bar_size_cancel_button",
@@ -1017,7 +1041,7 @@ internal fun NavigationBarSettingsSubScreen(
                             modifier = Modifier.weight(1f)
                         )
                         BarSizePillButton(
-                            label = "OK",
+                            label = stringResource(R.string.action_ok),
                             filledAccent = true,
                             accentColor = accentColor,
                             tag = "nav_bar_size_ok_button",
@@ -1112,11 +1136,12 @@ private fun BarSizePillButton(
             .padding(horizontal = 12.dp, vertical = 10.dp)
             .testTag(tag)
     ) {
-        Text(
+        OnyxAutoSizeText(
             text = label,
             fontFamily = SpaceGroteskFontFamily,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 13.sp,
+            maxFontSize = 13.sp,
+            minFontSize = 9.5.sp,
             color = textColor,
             maxLines = 1,
             softWrap = false

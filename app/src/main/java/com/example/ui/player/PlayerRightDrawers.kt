@@ -616,7 +616,7 @@ fun AudioTrackRightDrawer(
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = stereoMode.label,
+                        text = stereoMode.localizedLabel(),
                         fontFamily = JetBrainsMonoFontFamily,
                         fontSize = 12.sp,
                         color = Color.White.copy(alpha = 0.7f)
@@ -650,7 +650,7 @@ fun AudioTrackRightDrawer(
                                 .testTag("stereo_mode_${mode.name.lowercase()}")
                         ) {
                             Text(
-                                text = mode.label,
+                                text = mode.localizedLabel(),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = if (active) Color.Black else Color.White,
@@ -1236,7 +1236,7 @@ fun SubtitleRightDrawer(
                                 .testTag("player_sub_font_${preset.name.lowercase()}")
                         ) {
                             Text(
-                                text = preset.label,
+                                text = preset.localizedLabel(),
                                 fontFamily = chipFamily,
                                 fontSize = 12.sp,
                                 fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
@@ -1391,7 +1391,7 @@ fun SubtitleRightDrawer(
                             if (isSelected) {
                                 Icon(
                                     imageVector = Icons.Default.Check,
-                                    contentDescription = colorOpt.label,
+                                    contentDescription = colorOpt.localizedLabel(),
                                     tint = OledBlack,
                                     modifier = Modifier.size(16.dp)
                                 )
@@ -1420,7 +1420,7 @@ fun SubtitleRightDrawer(
                                 .padding(horizontal = 12.dp, vertical = 6.dp)
                         ) {
                             Text(
-                                text = style.label,
+                                text = style.localizedLabel(),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (active) Color.Black else Color.White

@@ -557,7 +557,7 @@ fun MediaManagerScreen(
                         .testTag("media_manager_tab_${tab.name.lowercase()}")
                 ) {
                     Text(
-                        text = tab.label,
+                        text = tab.localizedLabel(),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp,

@@ -102,7 +102,7 @@ fun OnyxControlsGesturesContent(
             ) {
                 CenterDoubleTapAction.entries.forEach { act ->
                     GesturesOptionPill(
-                        text = act.label,
+                        text = act.localizedLabel(),
                         selected = config.centerDoubleTapAction == act,
                         onClick = { onUpdateConfig { it.copy(centerDoubleTapAction = act) } }
                     )
@@ -124,7 +124,7 @@ fun OnyxControlsGesturesContent(
             ) {
                 SingleTapAction.entries.forEach { act ->
                     GesturesOptionPill(
-                        text = act.label,
+                        text = act.localizedLabel(),
                         selected = config.singleTapAction == act,
                         onClick = { onUpdateConfig { it.copy(singleTapAction = act) } },
                         modifier = Modifier.weight(1f)
@@ -144,7 +144,7 @@ fun OnyxControlsGesturesContent(
             ) {
                 LongPressAction.entries.forEach { act ->
                     GesturesOptionPill(
-                        text = act.label,
+                        text = act.localizedLabel(),
                         selected = config.longPressAction == act,
                         onClick = { onUpdateConfig { it.copy(longPressAction = act) } }
                     )
@@ -195,14 +195,14 @@ fun OnyxControlsGesturesContent(
                             .padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
                         Text(
-                            text = layout.label,
+                            text = layout.localizedLabel(),
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
                             fontSize = 12.sp,
                             color = if (active) Color(0xFF0A0B0E) else Color.White
                         )
                         Text(
-                            text = layout.subtitle,
+                            text = layout.localizedSubtitle(),
                             fontFamily = SpaceGroteskFontFamily,
                             fontSize = 11.sp,
                             color = if (active) Color(0xFF0A0B0E).copy(alpha = 0.72f) else Color.White.copy(alpha = 0.58f)
@@ -222,7 +222,7 @@ fun OnyxControlsGesturesContent(
                 GestureBarSize.entries.forEach { barSize ->
                     val active = config.gestureBarSize == barSize
                     GesturesOptionPill(
-                        text = barSize.label,
+                        text = barSize.localizedLabel(),
                         selected = active,
                         onClick = { onUpdateConfig { it.copy(gestureBarSize = barSize) } },
                         modifier = Modifier
@@ -248,7 +248,7 @@ fun OnyxControlsGesturesContent(
             ) {
                 HorizontalScrubSensitivity.entries.forEach { scrub ->
                     GesturesOptionPill(
-                        text = scrub.label,
+                        text = scrub.localizedLabel(),
                         selected = config.horizontalScrubSensitivity == scrub,
                         onClick = { onUpdateConfig { it.copy(horizontalScrubSensitivity = scrub) } },
                         modifier = Modifier.weight(1f)
@@ -319,7 +319,7 @@ fun OnyxControlsGesturesContent(
             ) {
                 HudAutoHideDelay.entries.forEach { delayOpt ->
                     GesturesOptionPill(
-                        text = delayOpt.label,
+                        text = delayOpt.localizedLabel(),
                         selected = config.hudAutoHideDelay == delayOpt,
                         monospace = true,
                         onClick = { onUpdateConfig { it.copy(hudAutoHideDelay = delayOpt) } },

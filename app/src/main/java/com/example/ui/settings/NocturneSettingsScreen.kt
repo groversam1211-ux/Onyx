@@ -176,6 +176,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.example.R
 import com.example.locale.OnyxAppLanguage
@@ -330,6 +331,9 @@ fun NocturneSettingsScreen(
     val currentAppLanguage = remember(settingsContext) {
         OnyxLocaleManager.getSelectedLanguage(settingsContext)
     }
+    val localizedSettingsCtx = remember(settingsContext) {
+        OnyxLocaleManager.getLocalizedContext(settingsContext)
+    }
 
     DisposableEffect(settingsLifecycleOwner, settingsContext) {
         val observer = LifecycleEventObserver { _, event ->
@@ -359,7 +363,7 @@ fun NocturneSettingsScreen(
                     ) {
                         Toast.makeText(
                             settingsContext,
-                            "Too many attempts — try again later.",
+                            localizedSettingsCtx.getString(R.string.vault_biometric_too_many_attempts_later),
                             Toast.LENGTH_SHORT
                         ).show()
                     }
@@ -369,13 +373,16 @@ fun NocturneSettingsScreen(
     )
 
     val launchSettingsBiometricEnroll: () -> Unit = {
+        val bioTitle = localizedSettingsCtx.getString(R.string.vault_biometric_enable_title)
+        val bioSubtitle = localizedSettingsCtx.getString(R.string.vault_biometric_enable_subtitle)
+        val bioCancel = localizedSettingsCtx.getString(R.string.action_cancel)
         when (val prep = OnyxVaultBiometricHelper.prepareStrongCryptoObject()) {
             is VaultCryptoPrepResult.Ready -> {
                 settingsBiometricLauncher.launch(
                     OnyxVaultBiometricHelper.buildVaultBiometricRequest(
-                        title = "Enable Fingerprint Unlock",
-                        subtitle = "Confirm your fingerprint for Private Vault",
-                        fallbackText = "Cancel",
+                        title = bioTitle,
+                        subtitle = bioSubtitle,
+                        fallbackText = bioCancel,
                         cryptoObject = prep.cryptoObject
                     )
                 )
@@ -385,9 +392,9 @@ fun NocturneSettingsScreen(
                 val crypto = (retry as? VaultCryptoPrepResult.Ready)?.cryptoObject
                 settingsBiometricLauncher.launch(
                     OnyxVaultBiometricHelper.buildVaultBiometricRequest(
-                        title = "Enable Fingerprint Unlock",
-                        subtitle = "Confirm your fingerprint for Private Vault",
-                        fallbackText = "Cancel",
+                        title = bioTitle,
+                        subtitle = bioSubtitle,
+                        fallbackText = bioCancel,
                         cryptoObject = crypto
                     )
                 )
@@ -395,9 +402,9 @@ fun NocturneSettingsScreen(
             VaultCryptoPrepResult.FallbackWithoutCrypto -> {
                 settingsBiometricLauncher.launch(
                     OnyxVaultBiometricHelper.buildVaultBiometricRequest(
-                        title = "Enable Fingerprint Unlock",
-                        subtitle = "Confirm your fingerprint for Private Vault",
-                        fallbackText = "Cancel",
+                        title = bioTitle,
+                        subtitle = bioSubtitle,
+                        fallbackText = bioCancel,
                         cryptoObject = null
                     )
                 )
@@ -476,6 +483,9 @@ fun NocturneSettingsScreen(
     }
 
     val context = LocalContext.current
+    val localizedContext = remember(context) {
+        OnyxLocaleManager.getLocalizedContext(context)
+    }
     val coroutineScope = rememberCoroutineScope()
 
     val exportBackupLauncher = rememberLauncherForActivityResult(
@@ -489,7 +499,7 @@ fun NocturneSettingsScreen(
                     val payload = viewModel.createBackupExport()
                     val stream = context.contentResolver.openOutputStream(uri, "wt")
                         ?: context.contentResolver.openOutputStream(uri)
-                        ?: throw IllegalStateException("Unable to open destination file for writing.")
+                        ?: throw IllegalStateException(localizedContext.getString(R.string.backup_open_write_failed))
                     stream.bufferedWriter(Charsets.UTF_8).use { writer ->
                         writer.write(payload.json)
                     }
@@ -498,13 +508,13 @@ fun NocturneSettingsScreen(
             }
             isBackupBusy = false
             exportResult.onSuccess { exported ->
-                val msg = "Backup exported (${exported.settingsCount} settings, ${exported.historyCount} history items)"
+                val msg = localizedContext.getString(R.string.backup_exported_counts, exported.settingsCount, exported.historyCount)
                 backupStatusFeedback = msg to false
-                Toast.makeText(context, "Backup exported successfully", Toast.LENGTH_SHORT).show()
+                Toast.makeText(localizedContext, localizedContext.getString(R.string.backup_exported_ok), Toast.LENGTH_SHORT).show()
             }.onFailure { err ->
-                val msg = err.message ?: "Failed to export backup file."
+                val msg = err.message ?: localizedContext.getString(R.string.backup_export_failed)
                 backupStatusFeedback = msg to true
-                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                Toast.makeText(localizedContext, msg, Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -526,12 +536,12 @@ fun NocturneSettingsScreen(
                             if (count <= 0) break
                             totalRead += count
                             if (totalRead > NocturneBackupManager.MAX_BACKUP_BYTES) {
-                                throw IllegalArgumentException("Backup file exceeds the maximum supported size.")
+                                throw IllegalArgumentException(localizedContext.getString(R.string.backup_file_too_large))
                             }
                             out.write(buf, 0, count)
                         }
                         out.toString(Charsets.UTF_8.name())
-                    } ?: throw IllegalStateException("Unable to read selected backup file.")
+                    } ?: throw IllegalStateException(localizedContext.getString(R.string.backup_read_failed))
                     viewModel.parseBackupJson(rawJson).getOrThrow()
                 }
             }
@@ -539,9 +549,9 @@ fun NocturneSettingsScreen(
             parsedResult.onSuccess { parsed ->
                 pendingParsedBackup = parsed
             }.onFailure { err ->
-                val msg = err.message ?: "Invalid or corrupted Onyx backup file."
+                val msg = err.message ?: localizedContext.getString(R.string.backup_invalid_file)
                 backupStatusFeedback = msg to true
-                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                Toast.makeText(localizedContext, msg, Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -603,7 +613,7 @@ fun NocturneSettingsScreen(
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
+                    contentDescription = stringResource(R.string.action_back),
                     tint = if (onyxTheme.isMaterialExpressive) onyxTheme.m3OnSecondaryContainer else TextPrimary,
                     modifier = Modifier.size(if (onyxTheme.isMaterialExpressive) 20.dp else 18.dp)
                 )
@@ -611,7 +621,7 @@ fun NocturneSettingsScreen(
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = category.title,
+                    text = category.localizedTitle(),
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = if (onyxTheme.isMaterialExpressive) 24.sp else 22.sp,
@@ -623,7 +633,7 @@ fun NocturneSettingsScreen(
                 ) {
                     "Customize top menu shortcuts"
                 } else {
-                    category.subtitle
+                    category.localizedSubtitle()
                 }
                 Text(
                     text = resolvedSubtitle,
@@ -667,12 +677,12 @@ fun NocturneSettingsScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Default.RestartAlt,
-                        contentDescription = "Reset Gesture Sensitivity",
+                        contentDescription = stringResource(R.string.gs_reset_cd),
                         tint = if (onyxTheme.isMaterialExpressive) onyxTheme.m3OnSecondaryContainer else TextPrimary,
                         modifier = Modifier.size(15.dp)
                     )
                     Text(
-                        text = "Reset",
+                        text = stringResource(R.string.action_reset),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 12.sp,
@@ -788,6 +798,7 @@ fun NocturneSettingsScreen(
                     globalSettings.hiddenFolderPaths
                 ) {
                     buildHiddenFolderDisplayEntries(
+                        context = localizedContext,
                         discoveredFolders = allDiscoveredFolders,
                         hiddenBucketIds = globalSettings.hiddenFolderBucketIds,
                         hiddenFolderPaths = globalSettings.hiddenFolderPaths
@@ -1169,8 +1180,8 @@ fun NocturneSettingsScreen(
 
     if (showClearHistoryConfirm) {
         OnyxSettingsModalDialog(
-            title = "Clear Watch History?",
-            subtitle = "Reset saved positions, counts & history",
+            title = stringResource(R.string.gen_clear_history_dialog_title),
+            subtitle = stringResource(R.string.gen_clear_history_dialog_sub),
             icon = Icons.Default.DeleteOutline,
             iconTint = NocturneCoral,
             onDismiss = { showClearHistoryConfirm = false },
@@ -1178,7 +1189,7 @@ fun NocturneSettingsScreen(
             footerContent = {
                 TextButton(onClick = { showClearHistoryConfirm = false }) {
                     Text(
-                        text = "Cancel",
+                        text = stringResource(R.string.action_cancel),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 14.sp,
@@ -1192,7 +1203,7 @@ fun NocturneSettingsScreen(
                     }
                 ) {
                     Text(
-                        text = "Clear All",
+                        text = stringResource(R.string.action_clear_all),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
@@ -1202,7 +1213,7 @@ fun NocturneSettingsScreen(
             }
         ) {
             Text(
-                text = "This resets all saved video playback timestamps, watch counts, and recent watch history.",
+                text = stringResource(R.string.gen_clear_history_dialog_body),
                 fontFamily = InterFontFamily,
                 fontSize = 13.sp,
                 lineHeight = 19.sp,
@@ -1333,8 +1344,8 @@ fun NocturneSettingsScreen(
 
     if (showVerifyVaultPinForBiometric) {
         OnyxSettingsModalDialog(
-            title = "Verify Vault PIN",
-            subtitle = "Confirm your 4-digit Vault PIN before enabling Fingerprint Unlock",
+            title = stringResource(R.string.gen_verify_vault_pin_title),
+            subtitle = stringResource(R.string.gen_verify_vault_pin_subtitle),
             icon = Icons.Default.Lock,
             iconTint = accentColor,
             onDismiss = {
@@ -1352,7 +1363,7 @@ fun NocturneSettingsScreen(
                     }
                 ) {
                     Text(
-                        text = "Cancel",
+                        text = stringResource(R.string.action_cancel),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 14.sp,
@@ -1373,7 +1384,7 @@ fun NocturneSettingsScreen(
                     enabled = verifyVaultPinInput.length == 4
                 ) {
                     Text(
-                        text = "Continue",
+                        text = stringResource(R.string.action_continue),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
@@ -1389,7 +1400,7 @@ fun NocturneSettingsScreen(
                     verifyVaultPinInput = filtered
                     verifyVaultPinError = null
                 },
-                label = { Text("4-digit Vault PIN") },
+                label = { Text(stringResource(R.string.gen_verify_vault_pin_hint)) },
                 singleLine = true,
                 visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(
@@ -1436,8 +1447,8 @@ fun NocturneSettingsScreen(
 
     if (showFactoryResetConfirm) {
         OnyxSettingsModalDialog(
-            title = "Reset All Settings?",
-            subtitle = "Restore factory defaults across all categories",
+            title = stringResource(R.string.gen_factory_reset_dialog_title),
+            subtitle = stringResource(R.string.gen_factory_reset_dialog_sub),
             icon = Icons.Default.RestartAlt,
             iconTint = NocturneCoral,
             onDismiss = { showFactoryResetConfirm = false },
@@ -1445,7 +1456,7 @@ fun NocturneSettingsScreen(
             footerContent = {
                 TextButton(onClick = { showFactoryResetConfirm = false }) {
                     Text(
-                        text = "Cancel",
+                        text = stringResource(R.string.action_cancel),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 14.sp,
@@ -1459,7 +1470,7 @@ fun NocturneSettingsScreen(
                     }
                 ) {
                     Text(
-                        text = "Reset Defaults",
+                        text = stringResource(R.string.action_reset_defaults),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
@@ -1469,7 +1480,7 @@ fun NocturneSettingsScreen(
             }
         ) {
             Text(
-                text = "All UI & Themes, List, Player, Audio, Subtitle, Equalizer, and Gesture settings will be restored to factory defaults.",
+                text = stringResource(R.string.gen_factory_reset_dialog_body),
                 fontFamily = InterFontFamily,
                 fontSize = 13.sp,
                 lineHeight = 19.sp,
@@ -1481,7 +1492,7 @@ fun NocturneSettingsScreen(
 
     if (showPreferredAudioLangDialog) {
         OnyxLanguagePickerDialog(
-            title = "Preferred Audio Language",
+            title = stringResource(R.string.audio_preferred_lang_title),
             selectedCode = globalSettings.preferredAudioLanguage,
             includeOffOption = false,
             accentColor = accentColor,
@@ -1495,7 +1506,7 @@ fun NocturneSettingsScreen(
 
     if (showPreferredSubtitleLangDialog) {
         OnyxLanguagePickerDialog(
-            title = "Preferred Subtitle Language",
+            title = stringResource(R.string.sub_preferred_lang_title),
             selectedCode = globalSettings.preferredSubtitleLanguage,
             includeOffOption = true,
             accentColor = accentColor,
@@ -1520,11 +1531,11 @@ fun NocturneSettingsScreen(
                     }
                     isBackupBusy = false
                     result.onSuccess { restored ->
-                        val msg = "Restored ${restored.restoredSettingsCount} settings and ${restored.restoredHistoryCount} history entries"
+                        val msg = localizedContext.getString(R.string.backup_restored_both, restored.restoredSettingsCount, restored.restoredHistoryCount)
                         backupStatusFeedback = msg to false
-                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                        Toast.makeText(localizedContext, msg, Toast.LENGTH_LONG).show()
                     }.onFailure { err ->
-                        val msg = err.message ?: "Failed to restore backup."
+                        val msg = err.message ?: localizedContext.getString(R.string.backup_restore_failed)
                         backupStatusFeedback = msg to true
                         Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                     }
@@ -1539,11 +1550,11 @@ fun NocturneSettingsScreen(
                     }
                     isBackupBusy = false
                     result.onSuccess { restored ->
-                        val msg = "Restored ${restored.restoredSettingsCount} settings (watch history untouched)"
+                        val msg = localizedContext.getString(R.string.backup_restored_settings_only, restored.restoredSettingsCount)
                         backupStatusFeedback = msg to false
-                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                        Toast.makeText(localizedContext, msg, Toast.LENGTH_LONG).show()
                     }.onFailure { err ->
-                        val msg = err.message ?: "Failed to restore settings."
+                        val msg = err.message ?: localizedContext.getString(R.string.backup_restore_settings_failed)
                         backupStatusFeedback = msg to true
                         Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                     }
@@ -1731,7 +1742,7 @@ private fun SettingsCategoryCard(
             ) {
                 Icon(
                     imageVector = icon,
-                    contentDescription = category.title,
+                    contentDescription = category.localizedTitle(),
                     tint = badgeTint,
                     modifier = Modifier.size(22.dp)
                 )
@@ -1739,7 +1750,7 @@ private fun SettingsCategoryCard(
             Spacer(modifier = Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = category.title,
+                    text = category.localizedTitle(),
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 16.sp,
@@ -1747,7 +1758,7 @@ private fun SettingsCategoryCard(
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = category.subtitle,
+                    text = category.localizedSubtitle(),
                     fontSize = 12.sp,
                     color = onyxTheme.m3OnSurfaceVariant
                 )
@@ -1783,7 +1794,7 @@ private fun SettingsCategoryCard(
         ) {
             Icon(
                 imageVector = icon,
-                contentDescription = category.title,
+                contentDescription = category.localizedTitle(),
                 tint = tint,
                 modifier = Modifier.size(22.dp)
             )
@@ -1791,7 +1802,7 @@ private fun SettingsCategoryCard(
         Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = category.title,
+                text = category.localizedTitle(),
                 fontFamily = SpaceGroteskFontFamily,
                 fontWeight = FontWeight.Bold,
                 fontSize = 16.sp,
@@ -1799,7 +1810,7 @@ private fun SettingsCategoryCard(
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = category.subtitle,
+                text = category.localizedSubtitle(),
                 fontSize = 12.sp,
                 color = TextSecondary
             )
@@ -1865,7 +1876,7 @@ internal fun UiAndThemesSettingsSubScreen(
         item {
             Box(modifier = Modifier.padding(bottom = 16.dp)) {
             SettingsSectionCard(
-                title = "THEME MODE",
+                title = stringResource(R.string.settings_header_theme_mode),
                 isHighlighted = highlightedSettingId == "ui_theme_mode"
             ) {
                 Row(
@@ -1935,7 +1946,7 @@ internal fun UiAndThemesSettingsSubScreen(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = mode.label,
+                                    text = mode.localizedLabel(),
                                     fontFamily = SpaceGroteskFontFamily,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                     fontSize = 13.sp,
@@ -1955,7 +1966,7 @@ internal fun UiAndThemesSettingsSubScreen(
         // 2. APP THEME (lazy per-row grid inside seamless card segments)
         item(key = "app_theme_header") {
             SettingsSectionCardHeader(
-                title = "APP THEME",
+                title = stringResource(R.string.settings_header_app_theme),
                 isHighlighted = highlightedSettingId == "ui_app_theme"
             )
         }
@@ -2000,19 +2011,27 @@ internal fun UiAndThemesSettingsSubScreen(
         // 3. NAVIGATION BAR (DIRECTLY BELOW APP THEMES)
         item {
             Box(modifier = Modifier.padding(bottom = 16.dp)) {
-            val activeTabLabels = remember(settings.bottomNavTabs, settings.navBarMode) {
-                if (settings.navBarMode == NavigationBarMode.HIDDEN) {
-                    val menuItems = settings.bottomNavTabs.filter { it != com.example.model.BottomTab.HOME }
-                    "Hidden dock • Menu: ${menuItems.joinToString(", ") { it.label }}"
-                } else {
-                    "${settings.navBarMode.label} • ${settings.bottomNavTabs.size} tabs • ${settings.bottomNavTabs.joinToString(", ") { it.label }}"
-                }
+            val navBaseCtx = LocalContext.current
+            val navCtx = remember(navBaseCtx) { OnyxLocaleManager.getLocalizedContext(navBaseCtx) }
+            val activeTabLabels = if (settings.navBarMode == NavigationBarMode.HIDDEN) {
+                val menuItems = settings.bottomNavTabs.filter { it != com.example.model.BottomTab.HOME }
+                stringResource(
+                    R.string.settings_nav_bar_hidden_summary,
+                    menuItems.joinToString(", ") { it.localizedLabel(navCtx) }
+                )
+            } else {
+                stringResource(
+                    R.string.settings_nav_bar_active_summary,
+                    settings.navBarMode.localizedLabel(),
+                    settings.bottomNavTabs.size,
+                    settings.bottomNavTabs.joinToString(", ") { it.localizedLabel(navCtx) }
+                )
             }
             UiThemesNavigationTile(
-                title = "Navigation Bar",
+                title = stringResource(R.string.settings_cat_nav_bar_title),
                 subtitle = activeTabLabels,
                 icon = Icons.Rounded.Tune,
-                iconContentDescription = "Customize Navigation Bar",
+                iconContentDescription = stringResource(R.string.settings_cat_nav_bar_title),
                 accentColor = accentColor,
                 isHighlighted = highlightedSettingId == "ui_navigation_bar",
                 testTag = "setting_navigation_bar_button",
@@ -2025,10 +2044,10 @@ internal fun UiAndThemesSettingsSubScreen(
         item {
             Box(modifier = Modifier.padding(bottom = 16.dp)) {
             UiThemesNavigationTile(
-                title = "Visual Styling",
-                subtitle = "Palette, glass surface & player controls",
+                title = stringResource(R.string.settings_cat_visual_styling_title),
+                subtitle = stringResource(R.string.settings_visual_styling_short_sub),
                 icon = Icons.Default.Palette,
-                iconContentDescription = "Visual Styling",
+                iconContentDescription = stringResource(R.string.settings_cat_visual_styling_title),
                 accentColor = accentColor,
                 isHighlighted = highlightedSettingId == "ui_visual_styling",
                 testTag = "setting_visual_styling_button",
@@ -2040,20 +2059,18 @@ internal fun UiAndThemesSettingsSubScreen(
         // 4b. APP FONT & TYPOGRAPHY SUB-SCREEN ENTRY
         item {
             Box(modifier = Modifier.padding(bottom = 16.dp)) {
-            val activeFontSubtitle = remember(settings.appFontPreset, settings.customFontDisplayName) {
-                if (settings.appFontPreset == com.example.model.AppFontPreset.CUSTOM &&
-                    settings.customFontDisplayName.isNotBlank()
-                ) {
-                    "Custom • ${settings.customFontDisplayName}"
-                } else {
-                    settings.appFontPreset.label
-                }
+            val activeFontSubtitle = if (settings.appFontPreset == com.example.model.AppFontPreset.CUSTOM &&
+                settings.customFontDisplayName.isNotBlank()
+            ) {
+                stringResource(R.string.settings_custom_named_format, settings.customFontDisplayName)
+            } else {
+                settings.appFontPreset.localizedLabel()
             }
             UiThemesNavigationTile(
-                title = "App Font",
+                title = stringResource(R.string.settings_cat_app_font_title),
                 subtitle = activeFontSubtitle,
                 icon = Icons.Rounded.FontDownload,
-                iconContentDescription = "App Font",
+                iconContentDescription = stringResource(R.string.settings_cat_app_font_title),
                 accentColor = accentColor,
                 isHighlighted = highlightedSettingId == "ui_app_font",
                 testTag = "setting_app_font_button",
@@ -2065,22 +2082,16 @@ internal fun UiAndThemesSettingsSubScreen(
         // 4c. PERFORMANCE & EFFECTS SUB-SCREEN ENTRY
         item {
             Box(modifier = Modifier.padding(bottom = 16.dp)) {
-            val performanceSubtitle = remember(
-                settings.enableBackdropBlur,
-                settings.enableNavBarAnimations,
-                settings.enableFolderEffects
-            ) {
-                PerformanceEffectsPreset.summarySubtitle(
-                    enableBackdropBlur = settings.enableBackdropBlur,
-                    enableNavBarAnimations = settings.enableNavBarAnimations,
-                    enableFolderEffects = settings.enableFolderEffects
-                )
-            }
+            val performanceSubtitle = PerformanceEffectsPreset.localizedSummarySubtitle(
+                enableBackdropBlur = settings.enableBackdropBlur,
+                enableNavBarAnimations = settings.enableNavBarAnimations,
+                enableFolderEffects = settings.enableFolderEffects
+            )
             UiThemesNavigationTile(
-                title = "Performance & Effects",
+                title = stringResource(R.string.settings_cat_perf_effects_title),
                 subtitle = performanceSubtitle,
                 icon = Icons.Default.Speed,
-                iconContentDescription = "Performance & Effects",
+                iconContentDescription = stringResource(R.string.settings_cat_perf_effects_title),
                 accentColor = accentColor,
                 isHighlighted = highlightedSettingId == "ui_performance_effects",
                 testTag = "setting_performance_effects_button",
@@ -2092,11 +2103,11 @@ internal fun UiAndThemesSettingsSubScreen(
         // 5. THUMBNAIL FRAMING & LIST DENSITY
         item {
             SettingsSectionCard(
-                title = "THUMBNAIL FRAMING & LIST DENSITY",
+                title = stringResource(R.string.settings_header_thumb_density),
                 isHighlighted = highlightedSettingId == "ui_thumbnail_corner" || highlightedSettingId == "ui_list_density"
             ) {
                 Text(
-                    text = "Thumbnail Corner Radius",
+                    text = stringResource(R.string.settings_thumb_corner_radius),
                     fontSize = 12.sp,
                     color = TextSecondary,
                     modifier = Modifier.padding(bottom = 8.dp)
@@ -2110,7 +2121,7 @@ internal fun UiAndThemesSettingsSubScreen(
                     ThumbnailCornerStyle.entries.forEach { corner ->
                         val selected = settings.thumbnailCornerStyle == corner
                         val isM3e = onyxTheme.isMaterialExpressive
-                        val cornerTitle = corner.label.substringBeforeLast(" ")
+                        val cornerTitle = corner.localizedLabel().substringBeforeLast(" ")
                         val cornerValue = "${corner.cornerDp}dp"
                         val chipShape = RoundedCornerShape(if (isM3e) (if (selected) 20.dp else 14.dp) else 12.dp)
                         Box(
@@ -2185,7 +2196,7 @@ internal fun UiAndThemesSettingsSubScreen(
                 Spacer(modifier = Modifier.height(14.dp))
 
                 Text(
-                    text = "List Row Density",
+                    text = stringResource(R.string.settings_list_row_density),
                     fontSize = 12.sp,
                     color = TextSecondary,
                     modifier = Modifier.padding(bottom = 8.dp)
@@ -2228,7 +2239,7 @@ internal fun UiAndThemesSettingsSubScreen(
                                 .testTag("list_density_${density.name.lowercase()}")
                         ) {
                             Text(
-                                text = density.label.substringBefore(" ("),
+                                text = density.localizedLabel().substringBefore(" ("),
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 12.sp,
@@ -2467,7 +2478,7 @@ internal fun PerformanceEffectsSettingsSubScreen(
     ) {
         item {
             SettingsSectionCard(
-                title = "PRESET",
+                title = stringResource(R.string.settings_header_preset),
                 isHighlighted = highlightedSettingId == "ui_performance_effects"
             ) {
                 Row(
@@ -2518,7 +2529,7 @@ internal fun PerformanceEffectsSettingsSubScreen(
                                 .testTag("perf_preset_${preset.name.lowercase()}")
                         ) {
                             Text(
-                                text = preset.label,
+                                text = preset.localizedLabel(),
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 13.sp,
@@ -2540,12 +2551,12 @@ internal fun PerformanceEffectsSettingsSubScreen(
 
         item {
             SettingsSegmentedRowsSection(
-                title = "EFFECTS & ANIMATIONS",
+                title = stringResource(R.string.settings_header_effects_anims),
                 rows = listOf(
                     {
                         SettingsCheckboxRow(
-                            title = "Live Backdrop Blur & Glass Glow",
-                            subtitle = "Real-time background blur and glass rim glow on dock, pills, cards, and modals. Turn off for clean solid surfaces and faster scrolling.",
+                            title = stringResource(R.string.settings_perf_blur_title),
+                            subtitle = stringResource(R.string.settings_perf_blur_desc),
                             checked = settings.enableBackdropBlur,
                             accentColor = accentColor,
                             onCheckedChange = onSetBackdropBlur,
@@ -2554,8 +2565,8 @@ internal fun PerformanceEffectsSettingsSubScreen(
                     },
                     {
                         SettingsCheckboxRow(
-                            title = "Navigation Bar Animations",
-                            subtitle = "Sliding liquid pill stretch and animated tab icons on the bottom dock. Turn off for instant tab switching with static icons.",
+                            title = stringResource(R.string.settings_perf_nav_anim_title),
+                            subtitle = stringResource(R.string.settings_perf_nav_anim_desc),
                             checked = settings.enableNavBarAnimations,
                             accentColor = accentColor,
                             onCheckedChange = onSetNavBarAnimations,
@@ -2564,8 +2575,8 @@ internal fun PerformanceEffectsSettingsSubScreen(
                     },
                     {
                         SettingsCheckboxRow(
-                            title = "Folder Depth & Effects",
-                            subtitle = "Ambient thumbnail color bleed, glass sheen, and press motion on Folio and Glass Pockets folders.",
+                            title = stringResource(R.string.settings_perf_folder_fx_title),
+                            subtitle = stringResource(R.string.settings_perf_folder_fx_desc),
                             checked = settings.enableFolderEffects,
                             accentColor = accentColor,
                             onCheckedChange = onSetFolderEffects,
@@ -2929,7 +2940,7 @@ private fun AppUiThemePreviewCard(
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(
-                text = theme.label,
+                text = theme.localizedLabel(),
                 fontFamily = SpaceGroteskFontFamily,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
                 fontSize = 12.sp,
@@ -2941,7 +2952,7 @@ private fun AppUiThemePreviewCard(
             if (selected) {
                 Icon(
                     imageVector = Icons.Default.Check,
-                    contentDescription = "Selected",
+                    contentDescription = stringResource(R.string.label_selected),
                     tint = selectedBorderColor,
                     modifier = Modifier.size(14.dp)
                 )
@@ -3605,7 +3616,7 @@ private fun PlayerControlsThemePreviewCard(
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(
-                text = style.label,
+                text = style.localizedLabel(),
                 fontFamily = SpaceGroteskFontFamily,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
                 fontSize = 12.sp,
@@ -4046,7 +4057,7 @@ private fun PlayerSliderThemePreviewCard(
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(
-                text = style.label,
+                text = style.localizedLabel(),
                 fontFamily = SpaceGroteskFontFamily,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
                 fontSize = 12.sp,
@@ -4111,12 +4122,12 @@ private fun ListSettingsSubScreen(
     ) {
         item {
             SettingsSegmentedRowsSection(
-                title = "MEDIA LIST & MULTI-SELECT",
+                title = stringResource(R.string.list_header_media_multiselect),
                 rows = listOf(
                     {
                         SettingsCheckboxRow(
-                            title = "Last media in each folder",
-                            subtitle = "Distinguish last played media in each folder with a highlight badge",
+                            title = stringResource(R.string.list_last_media_title),
+                            subtitle = stringResource(R.string.list_last_media_desc),
                             checked = settings.highlightLastMediaInFolder,
                             accentColor = accentColor,
                             isHighlighted = highlightedSettingId == "list_last_media",
@@ -4128,8 +4139,8 @@ private fun ListSettingsSubScreen(
                     },
                     {
                         SettingsCheckboxRow(
-                            title = "Scroll down to last media",
-                            subtitle = "Automatically scroll to the last played video when opening a list",
+                            title = stringResource(R.string.list_scroll_last_title),
+                            subtitle = stringResource(R.string.list_scroll_last_desc),
                             checked = settings.scrollToLastMedia,
                             accentColor = accentColor,
                             isHighlighted = highlightedSettingId == "list_scroll_last",
@@ -4141,8 +4152,8 @@ private fun ListSettingsSubScreen(
                     },
                     {
                         SettingsCheckboxRow(
-                            title = "Select thumbnail",
-                            subtitle = "Touch video thumbnail to select item for Multi-Select Batch Mode instead of playing",
+                            title = stringResource(R.string.list_select_thumb_title),
+                            subtitle = stringResource(R.string.list_select_thumb_desc),
                             checked = settings.selectThumbnailToMultiSelect,
                             accentColor = accentColor,
                             isHighlighted = highlightedSettingId == "list_select_thumbnail",
@@ -4154,8 +4165,8 @@ private fun ListSettingsSubScreen(
                     },
                     {
                         SettingsCheckboxRow(
-                            title = "Floating Resume Button",
-                            subtitle = "Show a floating button to resume your last played video",
+                            title = stringResource(R.string.list_floating_resume_title),
+                            subtitle = stringResource(R.string.list_floating_resume_desc),
                             checked = settings.showFloatingResumeMiniBar,
                             accentColor = accentColor,
                             isHighlighted = highlightedSettingId == "list_floating_resume",
@@ -4167,8 +4178,8 @@ private fun ListSettingsSubScreen(
                     },
                     {
                         SettingsCheckboxRow(
-                            title = "Smart Folder & Playlist Resume",
-                            subtitle = "Resume the last video inside open folders and playlists instead of globally",
+                            title = stringResource(R.string.list_smart_resume_title),
+                            subtitle = stringResource(R.string.list_smart_resume_desc),
                             checked = settings.smartContextResume,
                             accentColor = accentColor,
                             isHighlighted = highlightedSettingId == "list_smart_context_resume",
@@ -4180,8 +4191,8 @@ private fun ListSettingsSubScreen(
                     },
                     {
                         SettingsCheckboxRow(
-                            title = "Subtitle Tag",
-                            subtitle = "Show SRT, ASS, or SUB badge on video thumbnails",
+                            title = stringResource(R.string.list_subtitle_tag_title),
+                            subtitle = stringResource(R.string.list_subtitle_tag_desc),
                             checked = settings.showSubtitleTag,
                             accentColor = accentColor,
                             isHighlighted = highlightedSettingId == "list_subtitle_tag",
@@ -4201,7 +4212,7 @@ private fun ListSettingsSubScreen(
             val isLight = onyxTheme.isLightTheme
             val lightSelectedBg = if (onyxTheme.accentOption == AccentThemeOption.OBSIDIAN_MONOCHROME) Color(0xFF14171F) else accentColor
             SettingsSectionCard(
-                title = "PERIOD TAGGED AS 'NEW'",
+                title = stringResource(R.string.list_header_new_period),
                 isHighlighted = highlightedSettingId == "list_new_period"
             ) {
                 Column(
@@ -4248,7 +4259,7 @@ private fun ListSettingsSubScreen(
                                         .testTag("setting_new_period_${period.name.lowercase()}")
                                 ) {
                                     Text(
-                                        text = period.label,
+                                        text = period.localizedLabel(),
                                         fontFamily = if (isM3e) SpaceGroteskFontFamily else JetBrainsMonoFontFamily,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                         fontSize = 12.sp,
@@ -4270,7 +4281,7 @@ private fun ListSettingsSubScreen(
         }
 
         item {
-            SettingsSectionCard(title = "SCANNER FOLDERS & EXTENSIONS") {
+            SettingsSectionCard(title = stringResource(R.string.list_header_scanner_folders)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -4289,14 +4300,14 @@ private fun ListSettingsSubScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Folders",
+                            text = stringResource(R.string.view_mode_folders),
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 15.sp,
                             color = TextPrimary
                         )
                         Text(
-                            text = "$discoveredFoldersCount folders discovered • $hiddenFoldersCount hidden",
+                            text = stringResource(R.string.settings_folders_discovered_hidden_summary, discoveredFoldersCount, hiddenFoldersCount),
                             fontFamily = InterFontFamily,
                             fontSize = 12.sp,
                             color = TextSecondary,
@@ -4327,14 +4338,14 @@ private fun ListSettingsSubScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "File Extensions",
+                            text = stringResource(R.string.dialog_file_extensions_title),
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 15.sp,
                             color = TextPrimary
                         )
                         Text(
-                            text = "${settings.enabledFileExtensions.size} extensions enabled",
+                            text = stringResource(R.string.settings_extensions_enabled_summary, settings.enabledFileExtensions.size),
                             fontFamily = InterFontFamily,
                             fontSize = 12.sp,
                             color = TextSecondary,
@@ -4348,8 +4359,8 @@ private fun ListSettingsSubScreen(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 SettingsCheckboxRow(
-                    title = "Show hidden folders",
-                    subtitle = "Include folders starting with a dot (.)",
+                    title = stringResource(R.string.sort_show_hidden_folders),
+                    subtitle = stringResource(R.string.list_show_hidden_folders_desc),
                     checked = showHiddenFolders,
                     accentColor = accentColor,
                     isHighlighted = highlightedSettingId == "list_show_hidden_folders",
@@ -4427,11 +4438,11 @@ private fun PlayerSettingsSubScreen(
     ) {
         item {
             SettingsSectionCard(
-                title = "SCREEN & ORIENTATION",
+                title = stringResource(R.string.player_header_screen_orient),
                 isHighlighted = highlightedSettingId == "player_orientation" || highlightedSettingId == "player_cutout"
             ) {
                 Text(
-                    text = "Default Screen Orientation",
+                    text = stringResource(R.string.search_item_player_orientation_title),
                     fontSize = 12.sp,
                     color = TextSecondary,
                     modifier = Modifier.padding(bottom = 6.dp)
@@ -4450,14 +4461,14 @@ private fun PlayerSettingsSubScreen(
                             onClick = { onUpdate { it.copy(defaultOrientation = option) } },
                             colors = RadioButtonDefaults.colors(selectedColor = accentColor)
                         )
-                        Text(text = option.label, fontSize = 13.sp, color = TextPrimary)
+                        Text(text = option.localizedLabel(), fontSize = 13.sp, color = TextPrimary)
                     }
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
-                    text = "Full Screen / Cutout Mode",
+                    text = stringResource(R.string.search_item_player_cutout_title),
                     fontSize = 12.sp,
                     color = TextSecondary,
                     modifier = Modifier.padding(bottom = 6.dp)
@@ -4498,7 +4509,7 @@ private fun PlayerSettingsSubScreen(
                                 .padding(horizontal = 14.dp, vertical = 12.dp)
                         ) {
                             Text(
-                                text = mode.label,
+                                text = mode.localizedLabel(),
                                 fontSize = 12.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 color = when {
@@ -4515,8 +4526,8 @@ private fun PlayerSettingsSubScreen(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 SettingsCheckboxRow(
-                    title = "Hide Status Bar",
-                    subtitle = "Keep time and battery hidden when controls open",
+                    title = stringResource(R.string.player_hide_status_bar_title),
+                    subtitle = stringResource(R.string.player_hide_status_bar_desc),
                     checked = settings.hideStatusBarInPlayerControls,
                     accentColor = accentColor,
                     isHighlighted = highlightedSettingId == "player_hide_status_bar",
@@ -4529,10 +4540,10 @@ private fun PlayerSettingsSubScreen(
         }
 
         item {
-            SettingsSectionCard(title = "HUD ELEMENTS & GESTURES") {
+            SettingsSectionCard(title = stringResource(R.string.player_header_hud_gestures)) {
                 SettingsCheckboxRow(
-                    title = "Show Screen Lock Button",
-                    subtitle = "Display padlock icon on bottom-left of player HUD",
+                    title = stringResource(R.string.player_show_lock_btn_title),
+                    subtitle = stringResource(R.string.player_show_lock_btn_desc),
                     checked = settings.showScreenLockButton,
                     accentColor = accentColor,
                     isHighlighted = highlightedSettingId == "player_lock_button",
@@ -4542,8 +4553,8 @@ private fun PlayerSettingsSubScreen(
                     testTag = "setting_show_lock_button"
                 )
                 SettingsCheckboxRow(
-                    title = "Edge-to-Edge Landscape HUD",
-                    subtitle = "Push landscape controls closer to screen sides while clearing camera cutouts",
+                    title = stringResource(R.string.player_edge_hud_title),
+                    subtitle = stringResource(R.string.player_edge_hud_desc),
                     checked = settings.edgeAlignedLandscapeHud,
                     accentColor = accentColor,
                     isHighlighted = highlightedSettingId == "player_edge_aligned_landscape_hud",
@@ -4553,8 +4564,8 @@ private fun PlayerSettingsSubScreen(
                     testTag = "setting_edge_aligned_landscape_hud"
                 )
                 SettingsCheckboxRow(
-                    title = "Double-tap the back button",
-                    subtitle = "Close the player screen by double-tapping the back button",
+                    title = stringResource(R.string.player_double_tap_back_title),
+                    subtitle = stringResource(R.string.player_double_tap_back_desc),
                     checked = doubleTapBackToExit,
                     accentColor = accentColor,
                     isHighlighted = highlightedSettingId == "player_double_tap_back",
@@ -4562,8 +4573,8 @@ private fun PlayerSettingsSubScreen(
                     testTag = "setting_double_tap_back"
                 )
                 SettingsCheckboxRow(
-                    title = "Show Chapters on Player",
-                    subtitle = "Display chapter tick marks on the timeline slider and the chapter switcher pill when a video has chapters",
+                    title = stringResource(R.string.player_show_chapters_title),
+                    subtitle = stringResource(R.string.player_show_chapters_desc),
                     checked = settings.showChaptersOnPlayer,
                     accentColor = accentColor,
                     isHighlighted = highlightedSettingId == "player_show_chapters",
@@ -4599,13 +4610,13 @@ private fun PlayerSettingsSubScreen(
                         .testTag("setting_gesture_bar_size")
                 ) {
                     Text(
-                        text = "Volume & Brightness Bar Size",
+                        text = stringResource(R.string.player_gesture_bar_size_title),
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = TextPrimary
                     )
                     Text(
-                        text = "Resizes expanded bars when controls are hidden",
+                        text = stringResource(R.string.player_gesture_bar_size_desc),
                         fontSize = 11.sp,
                         color = TextSecondary,
                         modifier = Modifier.padding(top = 2.dp, bottom = 8.dp)
@@ -4645,7 +4656,7 @@ private fun PlayerSettingsSubScreen(
                                     .testTag("setting_gesture_bar_size_${sizeOption.name.lowercase()}")
                             ) {
                                 OnyxAutoSizeText(
-                                    text = sizeOption.label,
+                                    text = sizeOption.localizedLabel(),
                                     maxFontSize = 12.sp,
                                     minFontSize = 10.sp,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
@@ -4667,8 +4678,8 @@ private fun PlayerSettingsSubScreen(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 PlayerNavigationHubTile(
-                    title = "Gesture Sensitivity",
-                    subtitle = "Seek, volume, brightness, zoom & edges",
+                    title = stringResource(R.string.settings_cat_gesture_sens_title),
+                    subtitle = stringResource(R.string.player_gesture_sens_short_sub),
                     icon = Icons.Rounded.Tune,
                     accentColor = accentColor,
                     isHighlighted = highlightedSettingId == "player_gesture_sensitivity",
@@ -4679,8 +4690,8 @@ private fun PlayerSettingsSubScreen(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 PlayerNavigationHubTile(
-                    title = "Controls & Gestures Hub",
-                    subtitle = "Swipe zones, indicators, double-tap & seek",
+                    title = stringResource(R.string.gesture_hub_title),
+                    subtitle = stringResource(R.string.player_gestures_hub_short_sub),
                     icon = Icons.Rounded.TouchApp,
                     accentColor = accentColor,
                     isHighlighted = highlightedSettingId == "player_gestures_hub",
@@ -4693,10 +4704,10 @@ private fun PlayerSettingsSubScreen(
                 val listSwipeSubtitle = if (!settings.listSwipeGesturesEnabled) {
                     "Off"
                 } else {
-                    "Videos: ${settings.videoSwipeRightAction.shortLabel} / ${settings.videoSwipeLeftAction.shortLabel} • Folders: ${settings.folderSwipeRightAction.shortLabel} / ${settings.folderSwipeLeftAction.shortLabel}"
+                    stringResource(R.string.settings_swipe_summary_format, settings.videoSwipeRightAction.localizedShortLabel(), settings.videoSwipeLeftAction.localizedShortLabel(), settings.folderSwipeRightAction.localizedShortLabel(), settings.folderSwipeLeftAction.localizedShortLabel())
                 }
                 PlayerNavigationHubTile(
-                    title = "List Swipe Gestures",
+                    title = stringResource(R.string.player_list_swipe_title),
                     subtitle = listSwipeSubtitle,
                     icon = Icons.Default.SwapHoriz,
                     accentColor = accentColor,
@@ -4710,7 +4721,7 @@ private fun PlayerSettingsSubScreen(
 
         item {
             SettingsSectionCard(
-                title = "RESUME MODE",
+                title = stringResource(R.string.player_header_resume_mode),
                 isHighlighted = highlightedSettingId == "player_resume_mode"
             ) {
                 ResumeMode.entries.forEach { mode ->
@@ -4730,13 +4741,13 @@ private fun PlayerSettingsSubScreen(
                         )
                         Column {
                             Text(
-                                text = mode.label,
+                                text = mode.localizedLabel(),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp,
                                 color = TextPrimary
                             )
                             Text(
-                                text = mode.description,
+                                text = mode.localizedDescription(),
                                 fontSize = 11.sp,
                                 color = TextSecondary
                             )
@@ -4765,7 +4776,7 @@ private fun PlayerSettingsSubScreen(
                 .joinToString(", ") { it.second }
                 .ifBlank { "Fit (Default)" }
 
-            SettingsSectionCard(title = "ASPECT RATIOS & STATE") {
+            SettingsSectionCard(title = stringResource(R.string.player_header_aspect_state)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -4784,7 +4795,7 @@ private fun PlayerSettingsSubScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Aspect Ratios",
+                            text = stringResource(R.string.player_aspect_ratios_title),
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 15.sp,
@@ -4823,14 +4834,14 @@ private fun PlayerSettingsSubScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Remember State",
+                            text = stringResource(R.string.player_remember_state_title),
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 15.sp,
                             color = TextPrimary
                         )
                         Text(
-                            text = "Choose which player states persist across restarts",
+                            text = stringResource(R.string.player_remember_state_subtitle),
                             fontSize = 11.sp,
                             color = TextSecondary
                         )
@@ -4907,7 +4918,7 @@ private fun BackgroundPipSettingsSubScreen(
     ) {
         item {
             SettingsSectionCard(
-                title = "AUTO-SWITCH BEHAVIOR (ON APP EXIT)",
+                title = stringResource(R.string.pip_header_auto_switch),
                 isHighlighted = highlightedSettingId == "pip_auto_switch"
             ) {
                 com.example.model.BackgroundPipBehavior.entries.forEach { behavior ->
@@ -4927,14 +4938,14 @@ private fun BackgroundPipSettingsSubScreen(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = behavior.label,
+                                text = behavior.localizedLabel(),
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp,
                                 color = TextPrimary
                             )
                             Text(
-                                text = behavior.description,
+                                text = behavior.localizedDescription(),
                                 fontSize = 11.sp,
                                 color = TextSecondary
                             )
@@ -4946,7 +4957,7 @@ private fun BackgroundPipSettingsSubScreen(
 
         item {
             SettingsSectionCard(
-                title = "PICTURE-IN-PICTURE ENGINE",
+                title = stringResource(R.string.pip_header_engine),
                 isHighlighted = highlightedSettingId == "pip_engine" || highlightedSettingId == "pip_overlay_permission"
             ) {
                 com.example.model.PipWindowMode.entries.forEach { mode ->
@@ -4970,7 +4981,7 @@ private fun BackgroundPipSettingsSubScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
-                                    text = mode.label,
+                                    text = mode.localizedLabel(),
                                     fontFamily = SpaceGroteskFontFamily,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 14.sp,
@@ -4978,7 +4989,7 @@ private fun BackgroundPipSettingsSubScreen(
                                 )
                                 if (mode == com.example.model.PipWindowMode.SYSTEM_PIP && !isSystemPipSupported) {
                                     Text(
-                                        text = "UNAVAILABLE",
+                                        text = stringResource(R.string.label_unavailable),
                                         fontFamily = JetBrainsMonoFontFamily,
                                         fontSize = 9.5.sp,
                                         fontWeight = FontWeight.Bold,
@@ -4987,7 +4998,7 @@ private fun BackgroundPipSettingsSubScreen(
                                 }
                             }
                             Text(
-                                text = mode.description,
+                                text = mode.localizedDescription(),
                                 fontSize = 11.sp,
                                 color = TextSecondary
                             )
@@ -5067,11 +5078,11 @@ private fun BackgroundPipSettingsSubScreen(
 
         item {
             SettingsSectionCard(
-                title = "SMOOTH SWITCH & POPUP CONTROLS"
+                title = stringResource(R.string.pip_header_smooth_controls)
             ) {
                 SettingsCheckboxRow(
-                    title = "Smooth Switch Audio Fade",
-                    subtitle = "Fade volume smoothly when switching playback modes",
+                    title = stringResource(R.string.pip_smooth_fade_title),
+                    subtitle = stringResource(R.string.pip_smooth_fade_desc),
                     checked = settings.smoothSwitchAudioFade,
                     accentColor = accentColor,
                     isHighlighted = highlightedSettingId == "pip_smooth_switch",
@@ -5082,8 +5093,8 @@ private fun BackgroundPipSettingsSubScreen(
                 )
 
                 SettingsCheckboxRow(
-                    title = "Pause When PiP Dismissed",
-                    subtitle = "Pause playback when closing the floating PiP window (turn off to continue in Background Audio)",
+                    title = stringResource(R.string.pip_pause_dismiss_title),
+                    subtitle = stringResource(R.string.pip_pause_dismiss_desc),
                     checked = settings.pipAutoPauseWhenDismissed,
                     accentColor = accentColor,
                     isHighlighted = highlightedSettingId == "pip_pause_dismiss",
@@ -5094,8 +5105,8 @@ private fun BackgroundPipSettingsSubScreen(
                 )
 
                 SettingsCheckboxRow(
-                    title = "Remember Popup Size & Position",
-                    subtitle = "Restore your Custom Resizable Popup's last dragged position and width",
+                    title = stringResource(R.string.pip_remember_bounds_title),
+                    subtitle = stringResource(R.string.pip_remember_bounds_desc),
                     checked = settings.popupRememberSizeAndPosition,
                     accentColor = accentColor,
                     isHighlighted = highlightedSettingId == "pip_remember_bounds",
@@ -5125,21 +5136,21 @@ private fun BackgroundPipSettingsSubScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Reset Custom Popup Size & Position",
+                            text = stringResource(R.string.pip_reset_bounds_title),
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 13.sp,
                             color = TextPrimary
                         )
                         Text(
-                            text = "Restore default floating overlay dimensions and anchor",
+                            text = stringResource(R.string.pip_reset_bounds_desc),
                             fontSize = 11.sp,
                             color = TextSecondary
                         )
                     }
                     Icon(
                         imageVector = Icons.Default.RestartAlt,
-                        contentDescription = "Reset Popup Bounds",
+                        contentDescription = stringResource(R.string.pip_reset_bounds_btn),
                         tint = accentColor,
                         modifier = Modifier.size(18.dp)
                     )
@@ -5149,11 +5160,11 @@ private fun BackgroundPipSettingsSubScreen(
 
         item {
             SettingsSectionCard(
-                title = "PRIVACY PROTECTION",
+                title = stringResource(R.string.pip_header_privacy),
                 isHighlighted = highlightedSettingId == "pip_privacy_vault"
             ) {
                 Text(
-                    text = "Private Vault videos are always shielded and automatically pause on app exit. Vault content never enters System PiP, Custom Resizable Popup, or Background Audio.",
+                    text = stringResource(R.string.pip_privacy_body),
                     fontSize = 12.sp,
                     color = TextSecondary
                 )
@@ -5182,10 +5193,10 @@ private fun DecoderSettingsSubScreen(
         modifier = Modifier.fillMaxSize()
     ) {
         item {
-            SettingsSectionCard(title = "HW+ & FALLBACK DECODER PIPELINE") {
+            SettingsSectionCard(title = stringResource(R.string.decoder_header_pipeline)) {
                 SettingsCheckboxRow(
-                    title = "HW+ decoder (local)",
-                    subtitle = "Use HW+ hybrid hardware-accelerated decoder by default for local files",
+                    title = stringResource(R.string.decoder_hw_plus_local_title),
+                    subtitle = stringResource(R.string.decoder_hw_plus_local_desc),
                     checked = settings.hwPlusLocalDefault,
                     accentColor = accentColor,
                     onCheckedChange = { checked ->
@@ -5194,8 +5205,8 @@ private fun DecoderSettingsSubScreen(
                     testTag = "setting_hw_plus_local"
                 )
                 SettingsCheckboxRow(
-                    title = "HW+ decoder (network)",
-                    subtitle = "Use HW+ decoder by default for HTTP / HLS / DASH network streams",
+                    title = stringResource(R.string.decoder_hw_plus_net_title),
+                    subtitle = stringResource(R.string.decoder_hw_plus_net_desc),
                     checked = settings.hwPlusNetworkDefault,
                     accentColor = accentColor,
                     onCheckedChange = { checked ->
@@ -5204,8 +5215,8 @@ private fun DecoderSettingsSubScreen(
                     testTag = "setting_hw_plus_network"
                 )
                 SettingsCheckboxRow(
-                    title = "Correct aspect ratio",
-                    subtitle = "Respect container DAR/SAR aspect ratio metadata even if bitstream differs",
+                    title = stringResource(R.string.decoder_correct_aspect_title),
+                    subtitle = stringResource(R.string.decoder_correct_aspect_desc),
                     checked = settings.correctAspectRatio,
                     accentColor = accentColor,
                     onCheckedChange = { checked ->
@@ -5217,14 +5228,14 @@ private fun DecoderSettingsSubScreen(
         }
 
         item {
-            SettingsSectionCard(title = "CALIBRATE PLAYBACK POSITION") {
+            SettingsSectionCard(title = stringResource(R.string.decoder_header_calibrate)) {
                 Row(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Global A/V Timestamp Calibration",
+                        text = stringResource(R.string.decoder_av_calibration_title),
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 14.sp,
                         color = TextPrimary
@@ -5255,7 +5266,7 @@ private fun DecoderSettingsSubScreen(
                 ) {
                     Text("-0.50s", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, color = TextMuted)
                     Text(
-                        text = "Reset 0.00s",
+                        text = stringResource(R.string.decoder_reset_zero),
                         fontFamily = JetBrainsMonoFontFamily,
                         fontSize = 11.sp,
                         color = accentColor,
@@ -5314,7 +5325,7 @@ private fun AudioSettingsSubScreen(
     ) {
         item {
             SettingsSectionCard(
-                title = "PREFERRED AUDIO LANGUAGE",
+                title = stringResource(R.string.audio_header_preferred_lang),
                 isHighlighted = highlightedSettingId == "audio_preferred_language"
             ) {
                 Row(
@@ -5335,14 +5346,14 @@ private fun AudioSettingsSubScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Language,
-                            contentDescription = "Preferred Audio Language",
+                            contentDescription = stringResource(R.string.audio_preferred_lang_title),
                             tint = accentColor,
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Preferred Audio Language",
+                                text = stringResource(R.string.audio_preferred_lang_title),
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp,
@@ -5356,7 +5367,7 @@ private fun AudioSettingsSubScreen(
                                 color = accentColor
                             )
                             Text(
-                                text = "Auto-selects matching audio tracks (per-video Remember State takes priority)",
+                                text = stringResource(R.string.audio_preferred_lang_desc),
                                 fontFamily = InterFontFamily,
                                 fontSize = 11.5.sp,
                                 color = TextSecondary
@@ -5373,9 +5384,9 @@ private fun AudioSettingsSubScreen(
         }
 
         item {
-            SettingsSectionCard(title = "VOLUME BOOST & DECODING") {
+            SettingsSectionCard(title = stringResource(R.string.audio_header_boost_decoding)) {
                 SettingsCheckboxRow(
-                    title = "Default Volume Boost Limit (200% Boost)",
+                    title = stringResource(R.string.audio_volume_boost_limit_title),
                     subtitle = "",
                     checked = volumeBoostEnabled,
                     accentColor = NocturneAmber,
@@ -5388,7 +5399,7 @@ private fun AudioSettingsSubScreen(
 
         item {
             SettingsSectionCard(
-                title = "AUDIO OUTPUT CHANNELS",
+                title = stringResource(R.string.audio_header_output_channels),
                 isHighlighted = highlightedSettingId == "audio_output_channels"
             ) {
                 AudioOutputChannelMode.entries.forEach { mode ->
@@ -5405,17 +5416,17 @@ private fun AudioSettingsSubScreen(
                             onClick = { onUpdate { it.copy(audioOutputChannelMode = mode) } },
                             colors = RadioButtonDefaults.colors(selectedColor = accentColor)
                         )
-                        Text(text = mode.label, fontSize = 14.sp, color = TextPrimary)
+                        Text(text = mode.localizedLabel(), fontSize = 14.sp, color = TextPrimary)
                     }
                 }
             }
         }
 
         item {
-            SettingsSectionCard(title = "FOCUS & HEADPHONE BEHAVIOR") {
+            SettingsSectionCard(title = stringResource(R.string.audio_header_focus_headphones)) {
                 SettingsCheckboxRow(
-                    title = "Pause on Audio Focus Loss",
-                    subtitle = "Automatically pause playback when another app or call requests audio focus",
+                    title = stringResource(R.string.audio_focus_loss_title),
+                    subtitle = stringResource(R.string.audio_focus_loss_desc),
                     checked = settings.pauseOnAudioFocusLoss,
                     accentColor = accentColor,
                     isHighlighted = highlightedSettingId == "audio_focus_loss",
@@ -5425,8 +5436,8 @@ private fun AudioSettingsSubScreen(
                     testTag = "setting_pause_audio_focus"
                 )
                 SettingsCheckboxRow(
-                    title = "Auto-Pause When Headphones Disconnected",
-                    subtitle = "Immediately pause playback if wired or Bluetooth headphones disconnect",
+                    title = stringResource(R.string.audio_headphone_disc_title),
+                    subtitle = stringResource(R.string.audio_headphone_disc_desc),
                     checked = settings.autoPauseOnHeadphoneDisconnect,
                     accentColor = accentColor,
                     isHighlighted = highlightedSettingId == "audio_headphone_disconnect",
@@ -5489,17 +5500,12 @@ private fun SubtitleSettingsSubScreen(
         inactiveTickColor = Color.Transparent
     )
 
-    val activeFontSubtitle = remember(
-        subtitleCustomization.fontPreset,
-        subtitleCustomization.customFontDisplayName
+    val activeFontSubtitle = if (subtitleCustomization.fontPreset == com.example.model.AppFontPreset.CUSTOM &&
+        subtitleCustomization.customFontDisplayName.isNotBlank()
     ) {
-        if (subtitleCustomization.fontPreset == com.example.model.AppFontPreset.CUSTOM &&
-            subtitleCustomization.customFontDisplayName.isNotBlank()
-        ) {
-            "Custom • ${subtitleCustomization.customFontDisplayName}"
-        } else {
-            subtitleCustomization.fontPreset.label
-        }
+        stringResource(R.string.settings_custom_named_format, subtitleCustomization.customFontDisplayName)
+    } else {
+        subtitleCustomization.fontPreset.localizedLabel()
     }
 
     OnyxAutoHideScrollStateSync(listState = listState, enabled = isSyncEnabled)
@@ -5522,7 +5528,7 @@ private fun SubtitleSettingsSubScreen(
             Column(modifier = Modifier.fillMaxWidth()) {
                 OnyxMiniCinemaSubtitlePreview(
                     subtitleCustomization = subtitleCustomization,
-                    badgeLabel = "${subtitleCustomization.style.label} • $activeFontSubtitle",
+                    badgeLabel = "${subtitleCustomization.style.localizedLabel()} • $activeFontSubtitle",
                     accentColor = accentColor,
                     testTag = "subtitle_unified_preview_card"
                 )
@@ -5544,7 +5550,7 @@ private fun SubtitleSettingsSubScreen(
         // 2. Single Compact APPEARANCE Card
         item(key = "subtitle_appearance_card") {
             SettingsSectionCard(
-                title = "APPEARANCE",
+                title = stringResource(R.string.sub_header_appearance),
                 isHighlighted = highlightedSettingId in setOf(
                     "sub_style_presets",
                     "sub_font_family",
@@ -5561,14 +5567,14 @@ private fun SubtitleSettingsSubScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Subtitle Style",
+                        text = stringResource(R.string.sub_style_title),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 14.sp,
                         color = TextPrimary
                     )
                     Text(
-                        text = subtitleCustomization.style.label,
+                        text = subtitleCustomization.style.localizedLabel(),
                         fontFamily = InterFontFamily,
                         fontWeight = FontWeight.Medium,
                         fontSize = 12.sp,
@@ -5639,7 +5645,7 @@ private fun SubtitleSettingsSubScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.FontDownload,
-                            contentDescription = "Subtitle Font",
+                            contentDescription = stringResource(R.string.settings_cat_subtitle_font_title),
                             tint = accentColor,
                             modifier = Modifier.size(18.dp)
                         )
@@ -5647,7 +5653,7 @@ private fun SubtitleSettingsSubScreen(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Subtitle Font",
+                            text = stringResource(R.string.settings_cat_subtitle_font_title),
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 14.sp,
@@ -5678,7 +5684,7 @@ private fun SubtitleSettingsSubScreen(
 
                 // 2c. Text Color Swatches (single scrollable row)
                 Text(
-                    text = "Text Color",
+                    text = stringResource(R.string.subtitle_text_color),
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 14.sp,
@@ -5766,7 +5772,7 @@ private fun SubtitleSettingsSubScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Font Size",
+                        text = stringResource(R.string.subtitle_font_size),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Medium,
                         fontSize = 14.sp,
@@ -5796,7 +5802,7 @@ private fun SubtitleSettingsSubScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Background Opacity",
+                        text = stringResource(R.string.subtitle_bg_opacity),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Medium,
                         fontSize = 14.sp,
@@ -5826,7 +5832,7 @@ private fun SubtitleSettingsSubScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Bottom Margin",
+                        text = stringResource(R.string.sub_bottom_margin),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Medium,
                         fontSize = 14.sp,
@@ -5853,7 +5859,7 @@ private fun SubtitleSettingsSubScreen(
         // 3. Single Merged PLAYBACK & AUTOMATION Card (flat rows, hairline dividers)
         item(key = "subtitle_playback_automation_card") {
             SettingsSectionCard(
-                title = "PLAYBACK & AUTOMATION",
+                title = stringResource(R.string.sub_header_playback_auto),
                 isHighlighted = highlightedSettingId in setOf(
                     "sub_preferred_language",
                     "sub_native_ass",
@@ -5878,14 +5884,14 @@ private fun SubtitleSettingsSubScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Language,
-                        contentDescription = "Preferred Subtitle Language",
+                        contentDescription = stringResource(R.string.sub_preferred_lang_title),
                         tint = accentColor,
                         modifier = Modifier.size(19.dp)
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Preferred Subtitle Language",
+                            text = stringResource(R.string.sub_preferred_lang_title),
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 14.sp,
@@ -5916,8 +5922,8 @@ private fun SubtitleSettingsSubScreen(
 
                 // Row 2: Native ASS/SSA Styling
                 SettingsCheckboxRow(
-                    title = "Native ASS/SSA Styling",
-                    subtitle = "Render anime signs & embedded fonts via libass",
+                    title = stringResource(R.string.sub_native_ass_title),
+                    subtitle = stringResource(R.string.sub_native_ass_desc),
                     checked = subtitleCustomization.nativeAssStylingEnabled,
                     accentColor = accentColor,
                     isHighlighted = highlightedSettingId == "sub_native_ass",
@@ -5935,8 +5941,8 @@ private fun SubtitleSettingsSubScreen(
 
                 // Row 3: Auto-Load Matching .srt
                 SettingsCheckboxRow(
-                    title = "Auto-Load Matching .srt",
-                    subtitle = "Attach matching subtitle files in the same folder",
+                    title = stringResource(R.string.sub_autoload_srt_title),
+                    subtitle = stringResource(R.string.sub_autoload_srt_desc),
                     checked = settings.autoLoadMatchingSrt,
                     accentColor = accentColor,
                     isHighlighted = highlightedSettingId == "sub_autoload_srt",
@@ -5951,7 +5957,7 @@ private fun SubtitleSettingsSubScreen(
         // 4. Flattened ONLINE SUBTITLES (OPENSUBTITLES) Card
         item(key = "subtitle_opensubtitles_card") {
             SettingsSectionCard(
-                title = "ONLINE SUBTITLES (OPENSUBTITLES)",
+                title = stringResource(R.string.sub_header_online),
                 isHighlighted = highlightedSettingId == "sub_opensubtitles"
             ) {
                 OnlineSubtitlesSettingsContent(
@@ -6037,7 +6043,7 @@ private fun SubtitleStylePreviewCard(
                 .padding(horizontal = 2.dp)
         ) {
             Text(
-                text = style.label,
+                text = style.localizedLabel(),
                 fontFamily = SpaceGroteskFontFamily,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 fontSize = 11.sp,
@@ -6058,7 +6064,7 @@ private fun SubtitleStylePreviewCard(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Check,
-                        contentDescription = "Selected",
+                        contentDescription = stringResource(R.string.label_selected),
                         tint = contrastContentColor(onyxTheme.accentColor),
                         modifier = Modifier.size(10.dp)
                     )
@@ -6455,10 +6461,10 @@ private fun GeneralSettingsSubScreen(
         }
 
         item {
-            SettingsSectionCard(title = "STARTUP & LAUNCH") {
+            SettingsSectionCard(title = stringResource(R.string.gen_header_startup)) {
                 SettingsCheckboxRow(
-                    title = "Startup Animation",
-                    subtitle = "Play intro animation on launch. Turn off for instant startup.",
+                    title = stringResource(R.string.gen_startup_anim_title),
+                    subtitle = stringResource(R.string.gen_startup_anim_desc),
                     checked = settings.showStartupAnimation,
                     accentColor = accentColor,
                     isHighlighted = highlightedSettingId == "gen_startup_animation",
@@ -6472,7 +6478,7 @@ private fun GeneralSettingsSubScreen(
 
         item {
             SettingsSectionCard(
-                title = "PRIVATE VAULT",
+                title = stringResource(R.string.gen_header_private_vault),
                 isHighlighted = highlightedSettingId == "gen_vault_fingerprint"
             ) {
                 Row(
@@ -6499,7 +6505,7 @@ private fun GeneralSettingsSubScreen(
                         Spacer(modifier = Modifier.width(12.dp))
                         Column {
                             Text(
-                                text = "Open Private Vault",
+                                text = stringResource(R.string.gen_open_private_vault),
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp,
@@ -6566,7 +6572,7 @@ private fun GeneralSettingsSubScreen(
                             Spacer(modifier = Modifier.width(12.dp))
                             Column {
                                 Text(
-                                    text = "Fingerprint Unlock",
+                                    text = stringResource(R.string.vault_fingerprint_title),
                                     fontFamily = SpaceGroteskFontFamily,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 14.sp,
@@ -6592,7 +6598,7 @@ private fun GeneralSettingsSubScreen(
         }
 
         item {
-            SettingsSectionCard(title = "TOOLS & EXTERNAL SOURCES") {
+            SettingsSectionCard(title = stringResource(R.string.gen_header_tools_sources)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -6610,14 +6616,14 @@ private fun GeneralSettingsSubScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Network Stream (HTTP / HLS / DASH / RTSP)",
+                            text = stringResource(R.string.gen_network_stream_title),
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp,
                             color = TextPrimary
                         )
                         Text(
-                            text = "Open direct video URLs and manage recent network streams",
+                            text = stringResource(R.string.gen_network_stream_desc),
                             fontFamily = InterFontFamily,
                             fontSize = 11.5.sp,
                             color = TextSecondary
@@ -6645,14 +6651,14 @@ private fun GeneralSettingsSubScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "External File Picker (SAF / USB OTG)",
+                            text = stringResource(R.string.gen_external_picker_title),
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp,
                             color = TextPrimary
                         )
                         Text(
-                            text = "Open unindexed local video files from any device folder",
+                            text = stringResource(R.string.gen_external_picker_desc),
                             fontFamily = InterFontFamily,
                             fontSize = 11.5.sp,
                             color = TextSecondary
@@ -6665,7 +6671,7 @@ private fun GeneralSettingsSubScreen(
 
         item {
             SettingsSectionCard(
-                title = "DIAGNOSTICS",
+                title = stringResource(R.string.gen_header_diagnostics),
                 isHighlighted = highlightedSettingId == "gen_telemetry_hud"
             ) {
                 Row(
@@ -6700,14 +6706,14 @@ private fun GeneralSettingsSubScreen(
                         Spacer(modifier = Modifier.width(12.dp))
                         Column {
                             Text(
-                                text = "Live Decoder & Frame Rate Debug Overlay",
+                                text = stringResource(R.string.gen_telemetry_hud_title),
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp,
                                 color = TextPrimary
                             )
                             Text(
-                                text = "Show live FPS, dropped frames, active decoder, bitrate & buffer in top-left of player",
+                                text = stringResource(R.string.gen_telemetry_hud_desc),
                                 fontFamily = InterFontFamily,
                                 fontSize = 11.5.sp,
                                 color = TextSecondary
@@ -6725,7 +6731,7 @@ private fun GeneralSettingsSubScreen(
         }
 
         item {
-            SettingsSectionCard(title = "DATA & FACTORY RESET") {
+            SettingsSectionCard(title = stringResource(R.string.gen_header_data_reset)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -6749,20 +6755,20 @@ private fun GeneralSettingsSubScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.UploadFile,
-                            contentDescription = "Export Backup",
+                            contentDescription = stringResource(R.string.gen_export_backup_btn),
                             tint = accentColor
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Column {
                             Text(
-                                text = "Export Backup (JSON)",
+                                text = stringResource(R.string.gen_export_backup_title),
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp,
                                 color = TextPrimary
                             )
                             Text(
-                                text = "Save all settings & watch history. Vault & OpenSubtitles credentials are excluded.",
+                                text = stringResource(R.string.gen_export_backup_desc),
                                 fontFamily = InterFontFamily,
                                 fontSize = 11.5.sp,
                                 color = TextSecondary
@@ -6801,20 +6807,20 @@ private fun GeneralSettingsSubScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Download,
-                            contentDescription = "Import Backup",
+                            contentDescription = stringResource(R.string.gen_import_backup_btn),
                             tint = NocturneEmerald
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Column {
                             Text(
-                                text = "Import Backup (JSON)",
+                                text = stringResource(R.string.gen_import_backup_title),
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp,
                                 color = TextPrimary
                             )
                             Text(
-                                text = "Restore settings and optionally watch history without restarting Onyx",
+                                text = stringResource(R.string.gen_import_backup_desc),
                                 fontFamily = InterFontFamily,
                                 fontSize = 11.5.sp,
                                 color = TextSecondary
@@ -6875,14 +6881,14 @@ private fun GeneralSettingsSubScreen(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Text(
-                            text = "Clear Watch History & Playback Positions",
+                            text = stringResource(R.string.gen_clear_history_title),
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp,
                             color = NocturneCoral
                         )
                         Text(
-                            text = "Wipe saved resume positions and watch statistics",
+                            text = stringResource(R.string.gen_clear_history_desc),
                             fontFamily = InterFontFamily,
                             fontSize = 11.5.sp,
                             color = TextSecondary
@@ -6912,14 +6918,14 @@ private fun GeneralSettingsSubScreen(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Text(
-                            text = "Reset All Settings to Factory Defaults",
+                            text = stringResource(R.string.gen_factory_reset_title),
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp,
                             color = NocturneAmber
                         )
                         Text(
-                            text = "Restore all library, player, audio & subtitle settings to defaults",
+                            text = stringResource(R.string.gen_factory_reset_desc),
                             fontFamily = InterFontFamily,
                             fontSize = 11.5.sp,
                             color = TextSecondary
@@ -6978,7 +6984,7 @@ private fun VisualStylingSettingsSubScreen(
         item {
             Box(modifier = Modifier.padding(bottom = 16.dp)) {
             SettingsSectionCard(
-                title = "CURATED ACCENT PALETTE",
+                title = stringResource(R.string.settings_header_accent_palette),
                 isHighlighted = highlightedSettingId == "visual_accent_palette"
             ) {
                 FlowRow(
@@ -7026,7 +7032,7 @@ private fun VisualStylingSettingsSubScreen(
                                 if (selected) {
                                     Icon(
                                         imageVector = Icons.Default.Check,
-                                        contentDescription = option.label,
+                                        contentDescription = option.localizedLabel(),
                                         tint = contrastContentColor(swatchColor),
                                         modifier = Modifier.size(11.dp)
                                     )
@@ -7034,7 +7040,7 @@ private fun VisualStylingSettingsSubScreen(
                             }
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = option.label,
+                                text = option.localizedLabel(),
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 12.sp,
@@ -7055,12 +7061,12 @@ private fun VisualStylingSettingsSubScreen(
         item(key = "glass_style_header") {
             val isGlassHighlighted = highlightedSettingId == "visual_glass_style" || highlightedSettingId == "visual_border_glow"
             SettingsSectionCardHeader(
-                title = "GLASS SURFACE STYLE & BORDER GLOW",
+                title = stringResource(R.string.settings_header_glass_glow),
                 isHighlighted = isGlassHighlighted,
                 bottomPadding = 8.dp
             ) {
                 Text(
-                    text = "Glass Surface Style",
+                    text = stringResource(R.string.settings_glass_surface_style),
                     fontSize = 12.sp,
                     color = TextSecondary
                 )
@@ -7114,7 +7120,7 @@ private fun VisualStylingSettingsSubScreen(
                                 .testTag("glass_style_${style.name.lowercase()}")
                         ) {
                             Text(
-                                text = style.label,
+                                text = style.localizedLabel(),
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 12.sp,
@@ -7151,7 +7157,7 @@ private fun VisualStylingSettingsSubScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "Glass Border Glow Intensity",
+                            text = stringResource(R.string.settings_glass_border_glow),
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 13.sp,
                             color = TextPrimary
@@ -7184,7 +7190,7 @@ private fun VisualStylingSettingsSubScreen(
         // 3. PLAYER CONTROLS THEME (lazy per-row inside seamless card segments)
         item(key = "player_controls_header") {
             SettingsSectionCardHeader(
-                title = "PLAYER CONTROLS THEME",
+                title = stringResource(R.string.settings_header_player_controls_theme),
                 isHighlighted = highlightedSettingId == "visual_player_controls"
             )
         }
@@ -7225,7 +7231,7 @@ private fun VisualStylingSettingsSubScreen(
         // 4. PLAYER TIMELINE SLIDER (lazy per-row inside seamless card segments)
         item(key = "player_slider_header") {
             SettingsSectionCardHeader(
-                title = "PLAYER TIMELINE SLIDER",
+                title = stringResource(R.string.settings_header_player_slider_theme),
                 isHighlighted = highlightedSettingId == "visual_timeline_slider"
             )
         }
@@ -7330,7 +7336,7 @@ private fun AboutSettingsSubScreen(
         // 1. BRAND HEADER CARD
         item(contentType = "about_brand_header_card") {
             val versionCopyText =
-                "Onyx v$formattedVersion (Build ${BuildConfig.VERSION_CODE}) • Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
+                stringResource(R.string.about_version_full_format, formattedVersion, BuildConfig.VERSION_CODE, Build.VERSION.RELEASE, Build.VERSION.SDK_INT)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -7348,7 +7354,7 @@ private fun AboutSettingsSubScreen(
                     .clickable {
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                         cm?.setPrimaryClip(ClipData.newPlainText("Onyx Version Info", versionCopyText))
-                        Toast.makeText(context, "Version info copied", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, context.getString(R.string.about_version_info_copied), Toast.LENGTH_SHORT).show()
                     }
                     .padding(18.dp)
                     .testTag("about_brand_header_card")
@@ -7374,7 +7380,7 @@ private fun AboutSettingsSubScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.PlayArrow,
-                            contentDescription = "Onyx Video Player",
+                            contentDescription = stringResource(R.string.about_app_title),
                             tint = accentColor,
                             modifier = Modifier.size(30.dp)
                         )
@@ -7382,7 +7388,7 @@ private fun AboutSettingsSubScreen(
                     Spacer(modifier = Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Onyx Video Player",
+                            text = stringResource(R.string.about_app_title),
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 19.sp,
@@ -7390,7 +7396,7 @@ private fun AboutSettingsSubScreen(
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "Version $formattedVersion (Build ${BuildConfig.VERSION_CODE})",
+                            text = stringResource(R.string.about_version_build_format, formattedVersion, BuildConfig.VERSION_CODE),
                             fontFamily = JetBrainsMonoFontFamily,
                             fontWeight = FontWeight.Medium,
                             fontSize = 11.5.sp,
@@ -7402,13 +7408,13 @@ private fun AboutSettingsSubScreen(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 Text(
-                    text = "Minimalist native offline video player",
+                    text = stringResource(R.string.about_tagline),
                     fontSize = 13.sp,
                     color = TextSecondary
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Android ${Build.VERSION.RELEASE} • API ${Build.VERSION.SDK_INT}",
+                    text = stringResource(R.string.about_android_api_format, Build.VERSION.RELEASE, Build.VERSION.SDK_INT),
                     fontFamily = JetBrainsMonoFontFamily,
                     fontSize = 11.sp,
                     color = TextMuted
@@ -7420,13 +7426,13 @@ private fun AboutSettingsSubScreen(
         if (ENABLE_IN_APP_UPDATER) {
             item(contentType = "about_updates_card") {
                 SettingsSectionCard(
-                    title = "UPDATES & NOTICES",
+                    title = stringResource(R.string.about_header_updates),
                     isHighlighted = highlightedSettingId == "about_updates"
                 ) {
                     val checkSubtitle = when {
                         isCheckingForUpdates -> "Checking for updates…"
                         !manualUpdateStatusMessage.isNullOrBlank() -> manualUpdateStatusMessage
-                        else -> "Installed v$formattedVersion • Check for new releases or notices"
+                        else -> stringResource(R.string.about_installed_check_format, formattedVersion)
                     }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -7447,7 +7453,7 @@ private fun AboutSettingsSubScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.SystemUpdate,
-                                contentDescription = "Check for Updates",
+                                contentDescription = stringResource(R.string.about_check_updates_title),
                                 tint = accentColor,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -7455,7 +7461,7 @@ private fun AboutSettingsSubScreen(
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Check for Updates",
+                                text = stringResource(R.string.about_check_updates_title),
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp,
@@ -7511,7 +7517,7 @@ private fun AboutSettingsSubScreen(
                                 .padding(end = 12.dp)
                         ) {
                             Text(
-                                text = "Auto-check for updates & notices",
+                                text = stringResource(R.string.about_auto_check_title),
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp,
@@ -7519,7 +7525,7 @@ private fun AboutSettingsSubScreen(
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "Check automatically on app start (zero trackers)",
+                                text = stringResource(R.string.about_auto_check_desc),
                                 fontFamily = InterFontFamily,
                                 fontSize = 11.5.sp,
                                 color = TextSecondary
@@ -7537,7 +7543,7 @@ private fun AboutSettingsSubScreen(
         // 2. ENGINE & ARCHITECTURE CARD
         item(contentType = "about_engine_architecture_card") {
             SettingsSectionCard(
-                title = "ENGINE & ARCHITECTURE",
+                title = stringResource(R.string.about_header_engine),
                 isHighlighted = highlightedSettingId == "about_engine"
             ) {
                 Column(
@@ -7545,17 +7551,17 @@ private fun AboutSettingsSubScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     AboutKeyValueRow(
-                        label = "Playback Core",
+                        label = stringResource(R.string.about_playback_core_label),
                         value = "AndroidX Media3 + NextLib (FFmpeg)"
                     )
                     HorizontalDivider(color = onyxTheme.glassBorderColor.copy(alpha = 0.45f), thickness = 0.6.dp)
                     AboutKeyValueRow(
-                        label = "Video Pipeline",
+                        label = stringResource(R.string.about_video_pipeline_label),
                         value = "Media3 Hardware Video • NextLib FFmpeg Audio"
                     )
                     HorizontalDivider(color = onyxTheme.glassBorderColor.copy(alpha = 0.45f), thickness = 0.6.dp)
                     AboutKeyValueRow(
-                        label = "Subtitles",
+                        label = stringResource(R.string.hud_tile_subtitles),
                         value = "SRT • ASS/SSA • Embedded & OpenSubtitles"
                     )
                 }
@@ -7565,7 +7571,7 @@ private fun AboutSettingsSubScreen(
         // 3. OPEN SOURCE & INFO CARD
         item(contentType = "about_open_source_card") {
             SettingsSectionCard(
-                title = "OPEN SOURCE & INFO",
+                title = stringResource(R.string.about_header_open_source),
                 isHighlighted = highlightedSettingId == "about_licenses"
             ) {
                 Row(
@@ -7587,7 +7593,7 @@ private fun AboutSettingsSubScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Code,
-                            contentDescription = "Open-Source Licenses & Credits",
+                            contentDescription = stringResource(R.string.about_licenses_title),
                             tint = accentColor,
                             modifier = Modifier.size(18.dp)
                         )
@@ -7595,7 +7601,7 @@ private fun AboutSettingsSubScreen(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Open-Source Licenses & Credits",
+                            text = stringResource(R.string.about_licenses_title),
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp,
@@ -7603,7 +7609,7 @@ private fun AboutSettingsSubScreen(
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "Media3, NextLib, FFmpeg, libass & more",
+                            text = stringResource(R.string.about_licenses_short_desc),
                             fontFamily = InterFontFamily,
                             fontSize = 11.5.sp,
                             color = TextSecondary,
@@ -7649,7 +7655,7 @@ private fun AboutSettingsSubScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Description,
-                            contentDescription = "Project & License",
+                            contentDescription = stringResource(R.string.about_project_license_title),
                             tint = TextSecondary,
                             modifier = Modifier.size(18.dp)
                         )
@@ -7657,7 +7663,7 @@ private fun AboutSettingsSubScreen(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Project & License",
+                            text = stringResource(R.string.about_project_license_title),
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp,
@@ -7665,7 +7671,7 @@ private fun AboutSettingsSubScreen(
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "Open-source under GNU GPL v3.0. Built with AndroidX Media3, NextLib, and FFmpeg.",
+                            text = stringResource(R.string.about_project_license_desc),
                             fontFamily = InterFontFamily,
                             fontSize = 11.5.sp,
                             color = TextSecondary
@@ -7688,7 +7694,7 @@ private fun AboutSettingsSubScreen(
             val diagnosticsSubtitle = if (snapshot == null) {
                 "No crashes recorded"
             } else {
-                "Last crash: ${snapshot.lastModifiedFormatted}"
+                stringResource(R.string.about_last_crash_format, snapshot.lastModifiedFormatted)
             }
 
             Column(
@@ -7726,7 +7732,7 @@ private fun AboutSettingsSubScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.BugReport,
-                            contentDescription = "Diagnostics & Crash Log",
+                            contentDescription = stringResource(R.string.about_diagnostics_title),
                             tint = if (snapshot != null) NocturneAmber else TextSecondary,
                             modifier = Modifier.size(18.dp)
                         )
@@ -7734,7 +7740,7 @@ private fun AboutSettingsSubScreen(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Diagnostics & Crash Log",
+                            text = stringResource(R.string.about_diagnostics_title),
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp,
@@ -7777,7 +7783,7 @@ private fun AboutSettingsSubScreen(
                                     .testTag("about_crash_log_empty_row")
                             ) {
                                 Text(
-                                    text = "No crashes have been recorded on this device.",
+                                    text = stringResource(R.string.about_no_crashes_device),
                                     fontSize = 12.sp,
                                     color = TextSecondary
                                 )
@@ -7813,7 +7819,7 @@ private fun AboutSettingsSubScreen(
                                                     clipboard?.setPrimaryClip(
                                                         ClipData.newPlainText("Onyx Crash Log", snapshot.content)
                                                     )
-                                                    Toast.makeText(context, "Crash log copied", Toast.LENGTH_SHORT).show()
+                                                    Toast.makeText(context, context.getString(R.string.about_crash_log_copied), Toast.LENGTH_SHORT).show()
                                                 } catch (_: Exception) {
                                                 }
                                             }
@@ -7828,7 +7834,7 @@ private fun AboutSettingsSubScreen(
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
-                                            text = "Copy Log",
+                                            text = stringResource(R.string.about_copy_log_btn),
                                             fontFamily = SpaceGroteskFontFamily,
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 13.sp,
@@ -7858,7 +7864,7 @@ private fun AboutSettingsSubScreen(
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
-                                            text = "Clear",
+                                            text = stringResource(R.string.action_clear),
                                             fontFamily = SpaceGroteskFontFamily,
                                             fontWeight = FontWeight.SemiBold,
                                             fontSize = 13.sp,
@@ -8657,13 +8663,13 @@ internal fun FolderWhitelistDialog(
         hiddenFolderPaths.map { it.trim().trimEnd('/').lowercase() }.filter { it.isNotEmpty() }.toSet()
     }
     OnyxSettingsModalDialog(
-        title = "Folders",
-        subtitle = "Uncheck any folder to hide it from the library scan",
+        title = stringResource(R.string.view_mode_folders),
+        subtitle = stringResource(R.string.dialog_folders_subtitle),
         icon = Icons.Default.Folder,
         iconTint = onyxTheme.accentColor,
         onDismiss = onDismiss,
         dialogTestTag = "folder_whitelist_dialog",
-        doneButtonText = "Done",
+        doneButtonText = stringResource(R.string.action_done),
         doneButtonTestTag = "folder_whitelist_done_button",
         doneButtonColor = onyxTheme.accentColor,
         maxHeightCap = 640.dp
@@ -8676,7 +8682,7 @@ internal fun FolderWhitelistDialog(
                     .padding(vertical = 24.dp)
             ) {
                 Text(
-                    text = "No device video folders discovered yet.",
+                    text = stringResource(R.string.dialog_folders_empty),
                     fontFamily = InterFontFamily,
                     fontSize = 13.sp,
                     color = TextSecondary
@@ -8702,7 +8708,7 @@ internal fun FolderWhitelistDialog(
                     val folderNormPath = folder.path.trim().trimEnd('/').lowercase()
                     val isVisible = folder.bucketId !in hiddenBucketIds &&
                         (folderNormPath.isEmpty() || folderNormPath !in normalizedHiddenPaths)
-                    val countLabel = if (folder.videoCount == 1) "1 video" else "${folder.videoCount} videos"
+                    val countLabel = pluralStringResource(R.plurals.folder_video_count, folder.videoCount, folder.videoCount)
                     val readablePath = formatReadableStoragePath(folder.path)
                     val subtitleText = if (readablePath.isNotEmpty()) {
                         "$countLabel • $readablePath"
@@ -8764,13 +8770,13 @@ internal fun FileExtensionsDialog(
     val onyxTheme = LocalOnyxThemeState.current
     val allExts = NocturneGlobalSettings.DEFAULT_VIDEO_EXTENSIONS.sorted()
     OnyxSettingsModalDialog(
-        title = "File Extensions",
-        subtitle = "Video formats recognized by the MediaStore & SAF scanner",
+        title = stringResource(R.string.dialog_file_extensions_title),
+        subtitle = stringResource(R.string.dialog_file_extensions_subtitle),
         icon = Icons.Default.ViewList,
         iconTint = onyxTheme.accentColor,
         onDismiss = onDismiss,
         dialogTestTag = "file_extensions_dialog",
-        doneButtonText = "Done",
+        doneButtonText = stringResource(R.string.action_done),
         doneButtonTestTag = "file_extensions_done_button",
         doneButtonColor = onyxTheme.accentColor,
         maxHeightCap = 640.dp
@@ -8832,13 +8838,13 @@ private fun AspectRatiosSelectionDialog(
     )
     val onyxTheme = LocalOnyxThemeState.current
     OnyxSettingsModalDialog(
-        title = "Aspect Ratios",
-        subtitle = "Ratios included when cycling aspect mode in player",
+        title = stringResource(R.string.player_aspect_ratios_title),
+        subtitle = stringResource(R.string.player_aspect_ratios_subtitle),
         icon = Icons.Default.PlayCircleOutline,
         iconTint = onyxTheme.accentColor,
         onDismiss = onDismiss,
         dialogTestTag = "aspect_ratios_dialog",
-        doneButtonText = "Done",
+        doneButtonText = stringResource(R.string.action_done),
         doneButtonTestTag = "aspect_ratios_done_button",
         doneButtonColor = onyxTheme.accentColor,
         maxHeightCap = 640.dp
@@ -8907,12 +8913,12 @@ private fun RememberStateSelectionDialog(
 ) {
     val sections = listOf(
         RememberStateSectionGroup(
-            title = "PLAYBACK SPEED",
+            title = stringResource(R.string.rem_header_playback_speed),
             helperNote = "Only one speed mode can be active at a time",
             rows = listOf(
                 RememberStateToggleRow(
                     key = "playback_speed_all_videos",
-                    label = "Playback Speed (All Videos)",
+                    label = stringResource(R.string.rem_speed_all_videos),
                     checked = config.playbackSpeedAllVideos,
                     onToggle = { cur, enabled ->
                         cur.copy(
@@ -8924,7 +8930,7 @@ private fun RememberStateSelectionDialog(
                 ),
                 RememberStateToggleRow(
                     key = "playback_speed_per_folder",
-                    label = "Playback Speed (Per Folder)",
+                    label = stringResource(R.string.rem_speed_per_folder),
                     checked = config.playbackSpeedPerFolder,
                     onToggle = { cur, enabled ->
                         cur.copy(
@@ -8936,7 +8942,7 @@ private fun RememberStateSelectionDialog(
                 ),
                 RememberStateToggleRow(
                     key = "playback_speed_per_video",
-                    label = "Playback Speed (Per Video)",
+                    label = stringResource(R.string.rem_speed_per_video),
                     checked = config.playbackSpeedPerVideo,
                     onToggle = { cur, enabled ->
                         cur.copy(
@@ -8949,12 +8955,12 @@ private fun RememberStateSelectionDialog(
             )
         ),
         RememberStateSectionGroup(
-            title = "MANUAL ZOOM",
+            title = stringResource(R.string.rem_header_manual_zoom),
             helperNote = "Only one zoom mode can be active at a time",
             rows = listOf(
                 RememberStateToggleRow(
                     key = "manual_zoom_all_videos",
-                    label = "Manual Zoom (All Videos)",
+                    label = stringResource(R.string.rem_zoom_all_videos),
                     checked = rememberManualZoomAllVideos,
                     onToggle = { cur, enabled ->
                         onSetRememberManualZoomAllVideos(enabled)
@@ -8963,7 +8969,7 @@ private fun RememberStateSelectionDialog(
                 ),
                 RememberStateToggleRow(
                     key = "manual_zoom_per_video",
-                    label = "Manual Zoom (Per Video)",
+                    label = stringResource(R.string.rem_zoom_per_video),
                     checked = rememberManualZoomPerVideo,
                     onToggle = { cur, enabled ->
                         onSetRememberManualZoomPerVideo(enabled)
@@ -8973,86 +8979,86 @@ private fun RememberStateSelectionDialog(
             )
         ),
         RememberStateSectionGroup(
-            title = "DISPLAY",
+            title = stringResource(R.string.rem_header_display),
             rows = listOf(
                 RememberStateToggleRow(
                     key = "aspect_ratio",
-                    label = "Aspect Ratio",
+                    label = stringResource(R.string.tool_aspect_ratio),
                     checked = config.aspectRatio,
                     onToggle = { cur, enabled -> cur.copy(aspectRatio = enabled) }
                 ),
                 RememberStateToggleRow(
                     key = "screen_brightness",
-                    label = "Screen Brightness",
+                    label = stringResource(R.string.rem_screen_brightness),
                     checked = config.screenBrightness,
                     onToggle = { cur, enabled -> cur.copy(screenBrightness = enabled) }
                 ),
                 RememberStateToggleRow(
                     key = "night_mode",
-                    label = "Night Mode",
+                    label = stringResource(R.string.rem_night_mode),
                     checked = config.nightMode,
                     onToggle = { cur, enabled -> cur.copy(nightMode = enabled) }
                 )
             )
         ),
         RememberStateSectionGroup(
-            title = "AUDIO",
+            title = stringResource(R.string.rem_header_audio),
             rows = listOf(
                 RememberStateToggleRow(
                     key = "audio_track",
-                    label = "Audio Track",
+                    label = stringResource(R.string.rem_audio_track),
                     checked = config.audioTrack,
                     onToggle = { cur, enabled -> cur.copy(audioTrack = enabled) }
                 ),
                 RememberStateToggleRow(
                     key = "equalizer",
-                    label = "Equalizer",
+                    label = stringResource(R.string.ribbon_equalizer),
                     checked = config.equalizer,
                     onToggle = { cur, enabled -> cur.copy(equalizer = enabled) }
                 ),
                 RememberStateToggleRow(
                     key = "mute",
-                    label = "Mute",
+                    label = stringResource(R.string.ribbon_mute),
                     checked = config.mute,
                     onToggle = { cur, enabled -> cur.copy(mute = enabled) }
                 )
             )
         ),
         RememberStateSectionGroup(
-            title = "PLAYBACK & QUEUE",
+            title = stringResource(R.string.rem_header_playback_queue),
             rows = listOf(
                 RememberStateToggleRow(
                     key = "loop_mode",
-                    label = "Loop Mode",
+                    label = stringResource(R.string.rem_loop_mode),
                     checked = config.loopMode,
                     onToggle = { cur, enabled -> cur.copy(loopMode = enabled) }
                 ),
                 RememberStateToggleRow(
                     key = "shuffle",
-                    label = "Shuffle",
+                    label = stringResource(R.string.action_shuffle),
                     checked = config.shuffle,
                     onToggle = { cur, enabled -> cur.copy(shuffle = enabled) }
                 ),
                 RememberStateToggleRow(
                     key = "ab_repeat",
-                    label = "A-B Repeat",
+                    label = stringResource(R.string.cd_ab_repeat),
                     checked = config.abRepeat,
                     onToggle = { cur, enabled -> cur.copy(abRepeat = enabled) }
                 )
             )
         ),
         RememberStateSectionGroup(
-            title = "MULTITASKING",
+            title = stringResource(R.string.rem_header_multitasking),
             rows = listOf(
                 RememberStateToggleRow(
                     key = "background_play",
-                    label = "Background Play",
+                    label = stringResource(R.string.rem_bg_play),
                     checked = config.backgroundPlay,
                     onToggle = { cur, enabled -> cur.copy(backgroundPlay = enabled) }
                 ),
                 RememberStateToggleRow(
                     key = "pip_mode",
-                    label = "PiP Mode",
+                    label = stringResource(R.string.rem_pip_mode),
                     checked = config.pipMode,
                     onToggle = { cur, enabled -> cur.copy(pipMode = enabled) }
                 )
@@ -9062,13 +9068,13 @@ private fun RememberStateSelectionDialog(
 
     val onyxTheme = LocalOnyxThemeState.current
     OnyxSettingsModalDialog(
-        title = "Remember State",
-        subtitle = "Choose which player states persist across restarts",
+        title = stringResource(R.string.player_remember_state_title),
+        subtitle = stringResource(R.string.player_remember_state_subtitle),
         icon = Icons.Default.Build,
         iconTint = onyxTheme.accentColor,
         onDismiss = onDismiss,
         dialogTestTag = "remember_state_dialog",
-        doneButtonText = "Done",
+        doneButtonText = stringResource(R.string.action_done),
         doneButtonTestTag = "remember_state_done_button",
         doneButtonColor = onyxTheme.accentColor
     ) {
@@ -9170,36 +9176,38 @@ private fun OnyxLanguagePickerDialog(
     onDismiss: () -> Unit
 ) {
     val onyxTheme = LocalOnyxThemeState.current
+    val pickerContext = LocalContext.current
+    val localizedPickerCtx = remember(pickerContext) { OnyxLocaleManager.getLocalizedContext(pickerContext) }
     var query by remember { mutableStateOf("") }
     val normalizedSelected = selectedCode.trim().lowercase(Locale.US)
     val deviceLangLabel = remember { OnyxMediaLanguages.deviceLanguageDisplayName() }
 
-    val allEntries = remember(includeOffOption, deviceLangLabel) {
+    val allEntries = remember(includeOffOption, deviceLangLabel, localizedPickerCtx) {
         buildList {
             add(
                 LanguagePickerEntry(
                     code = OnyxMediaLanguages.CODE_AUTO,
-                    title = "File Default (Auto)",
-                    subtitle = "Use the video file's built-in default track",
-                    badge = "AUTO"
+                    title = localizedPickerCtx.getString(R.string.lang_file_default_auto),
+                    subtitle = localizedPickerCtx.getString(R.string.lang_file_default_auto_desc),
+                    badge = localizedPickerCtx.getString(R.string.settings_badge_auto)
                 )
             )
             if (includeOffOption) {
                 add(
                     LanguagePickerEntry(
                         code = OnyxMediaLanguages.CODE_OFF,
-                        title = "Off (Disabled by Default)",
-                        subtitle = "Keep subtitles off unless manually enabled in-player",
-                        badge = "OFF"
+                        title = localizedPickerCtx.getString(R.string.lang_off_disabled_default),
+                        subtitle = localizedPickerCtx.getString(R.string.lang_off_disabled_desc),
+                        badge = localizedPickerCtx.getString(R.string.settings_badge_off)
                     )
                 )
             }
             add(
                 LanguagePickerEntry(
                     code = OnyxMediaLanguages.CODE_SYSTEM,
-                    title = "Device Language",
-                    subtitle = "Follow Android system locale ($deviceLangLabel)",
-                    badge = "SYS"
+                    title = localizedPickerCtx.getString(R.string.lang_device_language),
+                    subtitle = localizedPickerCtx.getString(R.string.lang_follow_system_locale, deviceLangLabel),
+                    badge = localizedPickerCtx.getString(R.string.settings_badge_sys)
                 )
             )
             OnyxMediaLanguages.CURATED_LANGUAGES.forEach { lang ->
@@ -9231,12 +9239,12 @@ private fun OnyxLanguagePickerDialog(
 
     OnyxSettingsModalDialog(
         title = title,
-        subtitle = "Filter by language name or ISO code",
+        subtitle = stringResource(R.string.lang_picker_subtitle),
         icon = Icons.Default.Language,
         iconTint = accentColor,
         onDismiss = onDismiss,
         dialogTestTag = "language_picker_dialog",
-        doneButtonText = "Done",
+        doneButtonText = stringResource(R.string.action_done),
         doneButtonColor = accentColor,
         maxHeightCap = 640.dp
     ) {
@@ -9252,7 +9260,7 @@ private fun OnyxLanguagePickerDialog(
                 singleLine = true,
                 placeholder = {
                     Text(
-                        text = "Search language or ISO code...",
+                        text = stringResource(R.string.lang_picker_search_hint),
                         fontFamily = InterFontFamily,
                         fontSize = 13.sp,
                         color = TextSecondary
@@ -9261,7 +9269,7 @@ private fun OnyxLanguagePickerDialog(
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Default.Search,
-                        contentDescription = "Search languages",
+                        contentDescription = stringResource(R.string.cd_search_languages),
                         tint = TextSecondary,
                         modifier = Modifier.size(18.dp)
                     )
@@ -9271,7 +9279,7 @@ private fun OnyxLanguagePickerDialog(
                         IconButton(onClick = { query = "" }) {
                             Icon(
                                 imageVector = Icons.Default.Close,
-                                contentDescription = "Clear search",
+                                contentDescription = stringResource(R.string.action_clear_search),
                                 tint = TextSecondary,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -9305,7 +9313,7 @@ private fun OnyxLanguagePickerDialog(
                 if (keyedFilteredLanguages.isEmpty()) {
                     item(key = "language_picker_empty", contentType = "language_picker_empty") {
                         Text(
-                            text = "No matching languages found",
+                            text = stringResource(R.string.lang_picker_empty),
                             fontFamily = InterFontFamily,
                             fontSize = 13.sp,
                             color = TextSecondary,
@@ -9374,7 +9382,7 @@ private fun OnyxLanguagePickerDialog(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Icon(
                                     imageVector = Icons.Default.Check,
-                                    contentDescription = "Selected",
+                                    contentDescription = stringResource(R.string.label_selected),
                                     tint = accentColor,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -9405,13 +9413,13 @@ private fun OnyxBackupImportConfirmDialog(
     }
 
     OnyxSettingsModalDialog(
-        title = "Import Onyx Backup",
-        subtitle = "Schema v${backup.schemaVersion} • $exportedDateLabel",
+        title = stringResource(R.string.backup_import_modal_title),
+        subtitle = stringResource(R.string.backup_import_schema_date, backup.schemaVersion, exportedDateLabel),
         icon = Icons.Default.Download,
         iconTint = accentColor,
         onDismiss = onDismiss,
         dialogTestTag = "backup_import_confirm_dialog",
-        doneButtonText = "Cancel",
+        doneButtonText = stringResource(R.string.action_cancel),
         doneButtonColor = TextSecondary
     ) {
         Column(
@@ -9426,13 +9434,13 @@ private fun OnyxBackupImportConfirmDialog(
                     .padding(12.dp)
             ) {
                 Text(
-                    text = "• ${backup.settingsCount} App Settings entries",
+                    text = stringResource(R.string.backup_import_settings_line, backup.settingsCount),
                     fontFamily = JetBrainsMonoFontFamily,
                     fontSize = 12.sp,
                     color = TextPrimary
                 )
                 Text(
-                    text = "• ${backup.historyCount} Watch History & per-video entries",
+                    text = stringResource(R.string.backup_import_history_line, backup.historyCount),
                     fontFamily = JetBrainsMonoFontFamily,
                     fontSize = 12.sp,
                     color = TextPrimary
@@ -9440,7 +9448,7 @@ private fun OnyxBackupImportConfirmDialog(
             }
 
             Text(
-                text = "Private Vault security data and OpenSubtitles credentials are never overwritten.",
+                text = stringResource(R.string.backup_import_privacy_note),
                 fontFamily = InterFontFamily,
                 fontSize = 11.5.sp,
                 lineHeight = 16.sp,
@@ -9463,7 +9471,7 @@ private fun OnyxBackupImportConfirmDialog(
                         .testTag("backup_import_all_button")
                 ) {
                     Text(
-                        text = "Import Settings + History",
+                        text = stringResource(R.string.backup_import_both_btn),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.5.sp,
@@ -9482,7 +9490,7 @@ private fun OnyxBackupImportConfirmDialog(
                         .testTag("backup_import_settings_only_button")
                 ) {
                     Text(
-                        text = "Settings Only",
+                        text = stringResource(R.string.backup_import_settings_only_btn),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 13.5.sp,
@@ -9606,6 +9614,7 @@ private data class HiddenFolderDisplayEntry(
 )
 
 private fun buildHiddenFolderDisplayEntries(
+    context: android.content.Context,
     discoveredFolders: List<VideoFolder>,
     hiddenBucketIds: Set<String>,
     hiddenFolderPaths: Set<String>
@@ -9617,6 +9626,7 @@ private fun buildHiddenFolderDisplayEntries(
         .map { it.trim().trimEnd('/').lowercase() }
         .filter { it.isNotEmpty() }
         .toSet()
+    val internalStorageLabel = context.getString(R.string.storage_internal_storage)
 
     discoveredFolders.forEach { folder ->
         val normPath = folder.path.trim().trimEnd('/').lowercase()
@@ -9625,8 +9635,8 @@ private fun buildHiddenFolderDisplayEntries(
         if (isHidden) {
             matchedBuckets.add(folder.bucketId)
             if (normPath.isNotEmpty()) matchedNormalizedPaths.add(normPath)
-            val countLabel = if (folder.videoCount == 1) "1 video" else "${folder.videoCount} videos"
-            val readablePath = formatReadableStoragePath(folder.path)
+            val countLabel = context.resources.getQuantityString(R.plurals.folder_video_count, folder.videoCount, folder.videoCount)
+            val readablePath = formatReadableStoragePath(folder.path, internalStorageLabel)
             val subtitle = if (readablePath.isNotEmpty()) {
                 "$countLabel • $readablePath"
             } else {
@@ -9635,7 +9645,7 @@ private fun buildHiddenFolderDisplayEntries(
             entries.add(
                 HiddenFolderDisplayEntry(
                     key = "folder_${folder.bucketId}_${normPath}",
-                    title = folder.name.ifBlank { "Folder" },
+                    title = folder.name.ifBlank { context.getString(R.string.label_folder_fallback) },
                     subtitle = subtitle,
                     bucketId = folder.bucketId,
                     path = folder.path.takeIf { it.isNotBlank() }
@@ -9654,7 +9664,7 @@ private fun buildHiddenFolderDisplayEntries(
                 HiddenFolderDisplayEntry(
                     key = "path_$norm",
                     title = leafName,
-                    subtitle = formatReadableStoragePath(trimmed),
+                    subtitle = formatReadableStoragePath(trimmed, internalStorageLabel),
                     bucketId = null,
                     path = trimmed
                 )
@@ -9667,8 +9677,8 @@ private fun buildHiddenFolderDisplayEntries(
             entries.add(
                 HiddenFolderDisplayEntry(
                     key = "bucket_$bucketId",
-                    title = "Hidden Folder",
-                    subtitle = "Bucket ID: $bucketId",
+                    title = context.getString(R.string.label_hidden_folder),
+                    subtitle = context.getString(R.string.label_bucket_id_format, bucketId),
                     bucketId = bucketId,
                     path = null
                 )
@@ -9695,7 +9705,7 @@ private fun ListSwipeActionPickerDialog(
         iconTint = accentColor,
         onDismiss = onDismiss,
         dialogTestTag = "list_swipe_action_picker_dialog",
-        doneButtonText = "Cancel",
+        doneButtonText = stringResource(R.string.action_cancel),
         doneButtonColor = TextSecondary
     ) {
         Column(
@@ -9747,7 +9757,7 @@ private fun ListSwipeActionPickerDialog(
                             modifier = Modifier.size(19.dp)
                         )
                         Text(
-                            text = action.label,
+                            text = action.localizedLabel(),
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                             fontSize = 14.5.sp,
@@ -9757,7 +9767,7 @@ private fun ListSwipeActionPickerDialog(
                     if (isSelected) {
                         Icon(
                             imageVector = Icons.Default.Check,
-                            contentDescription = "Selected",
+                            contentDescription = stringResource(R.string.label_selected),
                             tint = accentColor,
                             modifier = Modifier.size(18.dp)
                         )
@@ -9785,7 +9795,7 @@ private fun FolderSwipeActionPickerDialog(
         iconTint = accentColor,
         onDismiss = onDismiss,
         dialogTestTag = "folder_swipe_action_picker_dialog",
-        doneButtonText = "Cancel",
+        doneButtonText = stringResource(R.string.action_cancel),
         doneButtonColor = TextSecondary
     ) {
         Column(
@@ -9832,7 +9842,7 @@ private fun FolderSwipeActionPickerDialog(
                             modifier = Modifier.size(19.dp)
                         )
                         Text(
-                            text = action.label,
+                            text = action.localizedLabel(),
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                             fontSize = 14.5.sp,
@@ -9842,7 +9852,7 @@ private fun FolderSwipeActionPickerDialog(
                     if (isSelected) {
                         Icon(
                             imageVector = Icons.Default.Check,
-                            contentDescription = "Selected",
+                            contentDescription = stringResource(R.string.label_selected),
                             tint = accentColor,
                             modifier = Modifier.size(18.dp)
                         )
@@ -9870,12 +9880,18 @@ internal fun ListSwipeGesturesEditorDialog(
 ) {
     val onyxTheme = LocalOnyxThemeState.current
     val swipesEnabled = settings.listSwipeGesturesEnabled
+    val dialogBaseContext = LocalContext.current
+    val localizedDialogContext = remember(dialogBaseContext) {
+        OnyxLocaleManager.getLocalizedContext(dialogBaseContext)
+    }
     val hiddenEntries = remember(
+        localizedDialogContext,
         discoveredFolders,
         settings.hiddenFolderBucketIds,
         settings.hiddenFolderPaths
     ) {
         buildHiddenFolderDisplayEntries(
+            context = localizedDialogContext,
             discoveredFolders = discoveredFolders,
             hiddenBucketIds = settings.hiddenFolderBucketIds,
             hiddenFolderPaths = settings.hiddenFolderPaths
@@ -9883,14 +9899,14 @@ internal fun ListSwipeGesturesEditorDialog(
     }
 
     OnyxSettingsModalDialog(
-        title = "List Swipe Gestures",
-        subtitle = "Snap-back swipe actions & hidden folders",
+        title = stringResource(R.string.player_list_swipe_title),
+        subtitle = stringResource(R.string.player_list_swipe_subtitle),
         icon = Icons.Default.SwapHoriz,
         iconTint = accentColor,
         onDismiss = onDismiss,
         dialogTestTag = "list_swipe_gestures_editor_dialog",
         closeButtonTestTag = "list_swipe_editor_close_button",
-        doneButtonText = "Done",
+        doneButtonText = stringResource(R.string.action_done),
         doneButtonTestTag = "list_swipe_editor_done_button",
         doneButtonColor = accentColor
     ) {
@@ -9920,14 +9936,14 @@ internal fun ListSwipeGesturesEditorDialog(
                         .padding(end = 12.dp)
                 ) {
                     Text(
-                        text = "Enable List Swipe Gestures",
+                        text = stringResource(R.string.swipe_enable_master_title),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.5.sp,
                         color = TextPrimary
                     )
                     Text(
-                        text = "Master switch for swipe actions across lists",
+                        text = stringResource(R.string.swipe_enable_master_desc),
                         fontFamily = InterFontFamily,
                         fontSize = 11.5.sp,
                         color = TextSecondary
@@ -9950,7 +9966,7 @@ internal fun ListSwipeGesturesEditorDialog(
                     .alpha(if (swipesEnabled) 1f else 0.45f)
             ) {
                 Text(
-                    text = "VIDEO SWIPE ACTIONS",
+                    text = stringResource(R.string.swipe_header_video_actions),
                     fontFamily = JetBrainsMonoFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 10.5.sp,
@@ -9971,14 +9987,14 @@ internal fun ListSwipeGesturesEditorDialog(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Swipe Right",
+                            text = stringResource(R.string.swipe_right_label),
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.5.sp,
                             color = if (swipesEnabled) TextPrimary else TextSecondary
                         )
                         Text(
-                            text = settings.videoSwipeRightAction.label,
+                            text = settings.videoSwipeRightAction.localizedLabel(),
                             fontFamily = InterFontFamily,
                             fontSize = 12.sp,
                             color = if (swipesEnabled) accentColor else TextSecondary,
@@ -10001,14 +10017,14 @@ internal fun ListSwipeGesturesEditorDialog(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Swipe Left",
+                            text = stringResource(R.string.swipe_left_label),
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.5.sp,
                             color = if (swipesEnabled) TextPrimary else TextSecondary
                         )
                         Text(
-                            text = settings.videoSwipeLeftAction.label,
+                            text = settings.videoSwipeLeftAction.localizedLabel(),
                             fontFamily = InterFontFamily,
                             fontSize = 12.sp,
                             color = if (swipesEnabled) accentColor else TextSecondary,
@@ -10028,7 +10044,7 @@ internal fun ListSwipeGesturesEditorDialog(
                     .alpha(if (swipesEnabled) 1f else 0.45f)
             ) {
                 Text(
-                    text = "PER-SCREEN TOGGLES",
+                    text = stringResource(R.string.swipe_header_per_screen),
                     fontFamily = JetBrainsMonoFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 10.5.sp,
@@ -10046,8 +10062,8 @@ internal fun ListSwipeGesturesEditorDialog(
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         SwipeScopeToggleRow(
-                            title = "Home Folders",
-                            subtitle = "Right: ${settings.folderSwipeRightAction.shortLabel} • Left: ${settings.folderSwipeLeftAction.shortLabel} (single-column)",
+                            title = stringResource(R.string.swipe_home_folders_title),
+                            subtitle = stringResource(R.string.settings_folder_swipe_summary_format, settings.folderSwipeRightAction.localizedShortLabel(), settings.folderSwipeLeftAction.localizedShortLabel()),
                             checked = settings.swipeHomeFoldersEnabled,
                             enabled = swipesEnabled,
                             onCheckedChange = { checked ->
@@ -10069,7 +10085,7 @@ internal fun ListSwipeGesturesEditorDialog(
                             ) {
                                 FolderSwipeDirectionPill(
                                     directionLabel = "SWIPE RIGHT",
-                                    actionLabel = settings.folderSwipeRightAction.label,
+                                    actionLabel = settings.folderSwipeRightAction.localizedLabel(),
                                     accentColor = accentColor,
                                     onClick = onOpenFolderSwipeRightPicker,
                                     modifier = Modifier
@@ -10078,7 +10094,7 @@ internal fun ListSwipeGesturesEditorDialog(
                                 )
                                 FolderSwipeDirectionPill(
                                     directionLabel = "SWIPE LEFT",
-                                    actionLabel = settings.folderSwipeLeftAction.label,
+                                    actionLabel = settings.folderSwipeLeftAction.localizedLabel(),
                                     accentColor = accentColor,
                                     onClick = onOpenFolderSwipeLeftPicker,
                                     modifier = Modifier
@@ -10091,8 +10107,8 @@ internal fun ListSwipeGesturesEditorDialog(
 
                     HorizontalDivider(color = onyxTheme.hairlineDividerColor, thickness = 0.5.dp)
                     SwipeScopeToggleRow(
-                        title = "History",
-                        subtitle = "Right: Restart • Left: Remove",
+                        title = stringResource(R.string.tab_history),
+                        subtitle = stringResource(R.string.swipe_history_desc),
                         checked = settings.swipeHistoryEnabled,
                         enabled = swipesEnabled,
                         onCheckedChange = { checked ->
@@ -10102,8 +10118,8 @@ internal fun ListSwipeGesturesEditorDialog(
                     )
                     HorizontalDivider(color = onyxTheme.hairlineDividerColor, thickness = 0.5.dp)
                     SwipeScopeToggleRow(
-                        title = "Private Vault",
-                        subtitle = "Right: Restore • Left: Delete",
+                        title = stringResource(R.string.tab_vault),
+                        subtitle = stringResource(R.string.swipe_vault_desc),
                         checked = settings.swipeVaultEnabled,
                         enabled = swipesEnabled,
                         onCheckedChange = { checked ->
@@ -10127,7 +10143,7 @@ internal fun ListSwipeGesturesEditorDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "HIDDEN FOLDERS",
+                        text = stringResource(R.string.swipe_header_hidden_folders),
                         fontFamily = JetBrainsMonoFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 10.5.sp,
@@ -10147,7 +10163,7 @@ internal fun ListSwipeGesturesEditorDialog(
                             .padding(horizontal = 8.dp, vertical = 2.dp)
                     ) {
                         Text(
-                            text = "${hiddenEntries.size} hidden",
+                            text = stringResource(R.string.settings_hidden_count_badge, hiddenEntries.size),
                             fontFamily = JetBrainsMonoFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 10.5.sp,
@@ -10157,7 +10173,7 @@ internal fun ListSwipeGesturesEditorDialog(
                 }
                 if (hiddenEntries.isNotEmpty()) {
                     Text(
-                        text = "Unhide All",
+                        text = stringResource(R.string.action_unhide_all),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp,
@@ -10189,7 +10205,7 @@ internal fun ListSwipeGesturesEditorDialog(
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
-                        text = "No hidden folders. Hide any Home folder via multi-select or list swipe.",
+                        text = stringResource(R.string.swipe_hidden_folders_empty),
                         fontFamily = InterFontFamily,
                         fontSize = 12.sp,
                         color = TextSecondary
@@ -10246,7 +10262,7 @@ internal fun ListSwipeGesturesEditorDialog(
                                     .testTag("unhide_folder_button_${entry.key}")
                             ) {
                                 Text(
-                                    text = "Unhide",
+                                    text = stringResource(R.string.action_unhide),
                                     fontFamily = SpaceGroteskFontFamily,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 12.sp,
@@ -10377,8 +10393,32 @@ data class SettingsSearchItem(
     val keywords: List<String> = emptyList(),
     val dialog: SettingsSearchDialog? = null,
     val action: SettingsSearchAction = SettingsSearchAction.NAVIGATE,
-    val isToggle: Boolean = false
-)
+    val isToggle: Boolean = false,
+    @androidx.annotation.StringRes val titleRes: Int = 0,
+    @androidx.annotation.StringRes val subtitleRes: Int = 0,
+    @androidx.annotation.StringRes val breadcrumbRes: Int = 0
+) {
+    fun localizedTitle(context: android.content.Context): String =
+        if (titleRes != 0) context.getString(titleRes) else title
+
+    fun localizedSubtitle(context: android.content.Context): String =
+        if (subtitleRes != 0) context.getString(subtitleRes) else subtitle
+
+    fun localizedBreadcrumb(context: android.content.Context): String =
+        if (breadcrumbRes != 0) context.getString(breadcrumbRes) else breadcrumb
+
+    @Composable
+    fun localizedTitle(): String =
+        if (titleRes != 0) stringResource(titleRes) else title
+
+    @Composable
+    fun localizedSubtitle(): String =
+        if (subtitleRes != 0) stringResource(subtitleRes) else subtitle
+
+    @Composable
+    fun localizedBreadcrumb(): String =
+        if (breadcrumbRes != 0) stringResource(breadcrumbRes) else breadcrumb
+}
 
 data class SettingsSearchResultSelection(
     val id: String,
@@ -10401,8 +10441,11 @@ fun OnyxSettingsSearchOverlay(
         exit = fadeOut(tween(durationMillis = 160, easing = FastOutSlowInEasing))
     ) {
         val context = LocalContext.current
-        val prefs = remember(context) { NocturnePrefs(context.applicationContext) }
         val globalSettings by viewModel.globalSettings.collectAsState()
+        val localizedContext = remember(context) {
+            OnyxLocaleManager.getLocalizedContext(context)
+        }
+        val prefs = remember(context) { NocturnePrefs(context.applicationContext) }
         val gestureConfig by viewModel.gestureConfig.collectAsState()
         val subtitleCustomization by viewModel.subtitleCustomization.collectAsState()
         val volumeBoostEnabled by viewModel.playerEngine.isVolumeBoostEnabled.collectAsState()
@@ -10424,8 +10467,11 @@ fun OnyxSettingsSearchOverlay(
             }
         }
 
-        val results = remember(query) {
-            searchSettingsRegistry(query)
+        val results = remember(query, localizedContext) {
+            searchSettingsRegistry(
+                rawQuery = query,
+                context = localizedContext
+            )
         }
 
         LaunchedEffect(isVisible) {
@@ -10499,7 +10545,7 @@ fun OnyxSettingsSearchOverlay(
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Close Settings Search",
+                        contentDescription = stringResource(R.string.settings_search_close_cd),
                         tint = TextPrimary,
                         modifier = Modifier.size(20.dp)
                     )
@@ -10532,7 +10578,7 @@ fun OnyxSettingsSearchOverlay(
                     ) {
                         if (query.isEmpty()) {
                             Text(
-                                text = "Search Onyx settings…",
+                                text = stringResource(R.string.settings_search_placeholder),
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontSize = 15.sp,
                                 color = TextMuted,
@@ -10579,7 +10625,7 @@ fun OnyxSettingsSearchOverlay(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
-                                contentDescription = "Clear Search Query",
+                                contentDescription = stringResource(R.string.settings_search_clear_cd),
                                 tint = TextSecondary,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -10616,14 +10662,14 @@ fun OnyxSettingsSearchOverlay(
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         Text(
-                                            text = "RECENT SEARCHES",
+                                            text = stringResource(R.string.settings_search_recent_header),
                                             fontFamily = if (onyxTheme.isMaterialExpressive) SpaceGroteskFontFamily else JetBrainsMonoFontFamily,
                                             fontWeight = if (onyxTheme.isMaterialExpressive) FontWeight.SemiBold else FontWeight.Bold,
                                             fontSize = 11.sp,
                                             color = if (onyxTheme.isMaterialExpressive) onyxTheme.m3Primary else accentColor
                                         )
                                         Text(
-                                            text = "Clear",
+                                            text = stringResource(R.string.action_clear),
                                             fontFamily = SpaceGroteskFontFamily,
                                             fontWeight = FontWeight.SemiBold,
                                             fontSize = 12.sp,
@@ -10679,7 +10725,7 @@ fun OnyxSettingsSearchOverlay(
                         item(key = "settings_quick_searches") {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Text(
-                                    text = "QUICK SEARCHES",
+                                    text = stringResource(R.string.settings_search_quick_header),
                                     fontFamily = if (onyxTheme.isMaterialExpressive) SpaceGroteskFontFamily else JetBrainsMonoFontFamily,
                                     fontWeight = if (onyxTheme.isMaterialExpressive) FontWeight.SemiBold else FontWeight.Bold,
                                     fontSize = 11.sp,
@@ -10690,7 +10736,9 @@ fun OnyxSettingsSearchOverlay(
                                     verticalArrangement = Arrangement.spacedBy(8.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    SETTINGS_SEARCH_SUGGESTIONS.forEach { chip ->
+                                    SETTINGS_SEARCH_SUGGESTION_RES.forEachIndexed { idx, chipRes ->
+                                        val chip = stringResource(chipRes)
+                                        val englishKey = SETTINGS_SEARCH_SUGGESTIONS.getOrElse(idx) { chip }
                                         val chipBg = if (onyxTheme.isMaterialExpressive) {
                                             m3eSettingsUnselectedChipBg(onyxTheme)
                                         } else if (isLight) Color(0xFFEBF0F7) else NocturneCardElevated
@@ -10707,13 +10755,16 @@ fun OnyxSettingsSearchOverlay(
                                                     recordRecentSearch(chip)
                                                 }
                                                 .padding(horizontal = 14.dp, vertical = 9.dp)
-                                                .testTag("settings_search_chip_${chip.lowercase().replace(" ", "_")}")
+                                                .testTag("settings_search_chip_${englishKey.lowercase(Locale.ROOT).replace(" ", "_")}")
                                         ) {
-                                            Text(
+                                            OnyxAutoSizeText(
                                                 text = chip,
                                                 fontFamily = SpaceGroteskFontFamily,
                                                 fontWeight = FontWeight.SemiBold,
-                                                fontSize = 12.5.sp,
+                                                maxFontSize = 12.5.sp,
+                                                minFontSize = 10.sp,
+                                                maxLines = 1,
+                                                softWrap = false,
                                                 color = if (onyxTheme.isMaterialExpressive) onyxTheme.m3OnSurface else TextPrimary
                                             )
                                         }
@@ -10748,14 +10799,14 @@ fun OnyxSettingsSearchOverlay(
                                 modifier = Modifier.size(40.dp)
                             )
                             Text(
-                                text = "No matching settings found",
+                                text = stringResource(R.string.settings_search_no_results_title),
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 16.sp,
                                 color = TextPrimary
                             )
                             Text(
-                                text = "Try searching for PiP, Language, Backup, Gestures, Brightness, or Subtitles.",
+                                text = stringResource(R.string.settings_search_no_results_desc),
                                 fontSize = 12.5.sp,
                                 color = TextSecondary
                             )
@@ -10775,7 +10826,7 @@ fun OnyxSettingsSearchOverlay(
                                     .padding(horizontal = 16.dp, vertical = 8.dp)
                             ) {
                                 Text(
-                                    text = "Clear search",
+                                    text = stringResource(R.string.action_clear_search),
                                     fontFamily = SpaceGroteskFontFamily,
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 12.5.sp,
@@ -10805,7 +10856,11 @@ fun OnyxSettingsSearchOverlay(
                     ) {
                         item(key = "settings_search_count", contentType = "settings_search_count") {
                             Text(
-                                text = "${results.size} ${if (results.size == 1) "RESULT" else "RESULTS"}",
+                                text = androidx.compose.ui.res.pluralStringResource(
+                                    R.plurals.settings_search_results_count,
+                                    results.size,
+                                    results.size
+                                ),
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 10.5.sp,
@@ -10862,7 +10917,7 @@ fun OnyxSettingsSearchOverlay(
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Text(
-                                        text = item.title,
+                                        text = item.localizedTitle(),
                                         fontFamily = SpaceGroteskFontFamily,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 14.sp,
@@ -10871,7 +10926,7 @@ fun OnyxSettingsSearchOverlay(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = item.breadcrumb,
+                                        text = item.localizedBreadcrumb(),
                                         fontFamily = InterFontFamily,
                                         fontWeight = FontWeight.Medium,
                                         fontSize = 11.sp,
@@ -10880,7 +10935,7 @@ fun OnyxSettingsSearchOverlay(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = item.subtitle,
+                                        text = item.localizedSubtitle(),
                                         fontSize = 11.5.sp,
                                         color = TextSecondary,
                                         maxLines = 1,

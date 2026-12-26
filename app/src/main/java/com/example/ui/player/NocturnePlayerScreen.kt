@@ -10256,7 +10256,7 @@ private fun customizeGridLabel(item: QuickActionItem): String {
         QuickActionItem.SLEEP_TIMER -> stringResource(R.string.ribbon_timer)
         QuickActionItem.BACKGROUND_PLAY -> stringResource(R.string.ribbon_bg_play)
         QuickActionItem.LOOP -> stringResource(R.string.ribbon_loop)
-        else -> item.label
+        else -> item.localizedLabel()
     }
 }
 
@@ -10377,7 +10377,7 @@ private fun QuickActionIconGraphic(
     } else {
         Icon(
             imageVector = iconForQuickAction(item, loopMode, isMuted),
-            contentDescription = item.label,
+            contentDescription = item.localizedLabel(),
             tint = tint,
             modifier = modifier
         )

@@ -49,7 +49,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import com.example.R
+import com.example.locale.OnyxLocaleManager
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -81,6 +85,8 @@ fun OnlineSubtitlesSettingsContent(
     onlineSubtitleManager: OnlineSubtitleManager,
     accentColor: Color
 ) {
+    val context = LocalContext.current
+    val localizedContext = remember(context) { OnyxLocaleManager.getLocalizedContext(context) }
     val onyxTheme = LocalOnyxThemeState.current
     val scope = rememberCoroutineScope()
 
@@ -146,7 +152,7 @@ fun OnlineSubtitlesSettingsContent(
                     )
                     Column {
                         Text(
-                            text = "Default Online Language",
+                            text = stringResource(R.string.os_default_lang_title),
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 14.sp,
@@ -167,7 +173,7 @@ fun OnlineSubtitlesSettingsContent(
                 }
                 Icon(
                     imageVector = if (showLangSelector) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                    contentDescription = "Choose Language",
+                    contentDescription = stringResource(R.string.os_cd_choose_lang),
                     tint = secondaryTextColor,
                     modifier = Modifier.size(20.dp)
                 )
@@ -258,16 +264,16 @@ fun OnlineSubtitlesSettingsContent(
                     )
                     Column {
                         Text(
-                            text = "OpenSubtitles Account",
+                            text = stringResource(R.string.os_account_title),
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 14.sp,
                             color = primaryTextColor
                         )
                         val accountSummary = if (isLoggedIn) {
-                            "Signed in as ${username.ifBlank { prefs.openSubtitlesUsername }}"
+                            stringResource(R.string.os_signed_in_as, username.ifBlank { prefs.openSubtitlesUsername })
                         } else {
-                            "Not signed in • 20/day free limit"
+                            stringResource(R.string.os_not_signed_in_limit)
                         }
                         Text(
                             text = accountSummary,
@@ -278,7 +284,9 @@ fun OnlineSubtitlesSettingsContent(
                 }
                 Icon(
                     imageVector = if (isAccountExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                    contentDescription = if (isAccountExpanded) "Collapse Account" else "Expand Account",
+                    contentDescription = stringResource(
+                        if (isAccountExpanded) R.string.os_cd_collapse_account else R.string.os_cd_expand_account
+                    ),
                     tint = secondaryTextColor,
                     modifier = Modifier.size(20.dp)
                 )
@@ -310,31 +318,35 @@ fun OnlineSubtitlesSettingsContent(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.CheckCircle,
-                                    contentDescription = "Signed In",
+                                    contentDescription = stringResource(R.string.os_cd_signed_in),
                                     tint = NocturneEmerald,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Column {
                                     Text(
-                                        text = "Signed in as ${username.ifBlank { prefs.openSubtitlesUsername }}",
+                                        text = stringResource(R.string.os_signed_in_as, username.ifBlank { prefs.openSubtitlesUsername }),
                                         fontFamily = SpaceGroteskFontFamily,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 13.sp,
                                         color = primaryTextColor
                                     )
+                                    val quotaText = if (allowedDownloads > 0) {
+                                        stringResource(R.string.os_quota_daily_format, allowedDownloads)
+                                    } else {
+                                        stringResource(R.string.os_account_active)
+                                    }
+                                    val remainingText = if (remainingDownloads >= 0) {
+                                        stringResource(R.string.os_remaining_left_format, remainingDownloads)
+                                    } else {
+                                        ""
+                                    }
                                     val quotaLine = buildString {
                                         if (userLevel.isNotBlank()) {
                                             append(userLevel)
                                             append(" • ")
                                         }
-                                        if (allowedDownloads > 0) {
-                                            append("$allowedDownloads/day quota")
-                                        } else {
-                                            append("Account active")
-                                        }
-                                        if (remainingDownloads >= 0) {
-                                            append(" ($remainingDownloads left)")
-                                        }
+                                        append(quotaText)
+                                        append(remainingText)
                                     }
                                     Text(
                                         text = quotaLine,
@@ -353,14 +365,14 @@ fun OnlineSubtitlesSettingsContent(
                                     allowedDownloads = -1
                                     remainingDownloads = -1
                                     userLevel = ""
-                                    authStatusMessage = "Signed out of OpenSubtitles."
+                                    authStatusMessage = localizedContext.getString(R.string.os_signed_out_msg)
                                     authIsError = false
                                 },
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier.testTag("settings_os_sign_out_button")
                             ) {
                                 Text(
-                                    text = "Sign Out",
+                                    text = stringResource(R.string.os_sign_out),
                                     fontFamily = SpaceGroteskFontFamily,
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 12.sp,
@@ -375,7 +387,7 @@ fun OnlineSubtitlesSettingsContent(
                             singleLine = true,
                             placeholder = {
                                 Text(
-                                    text = "OpenSubtitles Username",
+                                    text = stringResource(R.string.os_username_hint),
                                     fontSize = 13.sp,
                                     color = secondaryTextColor.copy(alpha = 0.7f)
                                 )
@@ -405,7 +417,7 @@ fun OnlineSubtitlesSettingsContent(
                             singleLine = true,
                             placeholder = {
                                 Text(
-                                    text = "Password",
+                                    text = stringResource(R.string.os_password_hint),
                                     fontSize = 13.sp,
                                     color = secondaryTextColor.copy(alpha = 0.7f)
                                 )
@@ -423,7 +435,9 @@ fun OnlineSubtitlesSettingsContent(
                                 IconButton(onClick = { showPassword = !showPassword }) {
                                     Icon(
                                         imageVector = if (showPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                        contentDescription = if (showPassword) "Hide Password" else "Show Password",
+                                        contentDescription = stringResource(
+                                            if (showPassword) R.string.os_cd_hide_password else R.string.os_cd_show_password
+                                        ),
                                         tint = secondaryTextColor,
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -464,7 +478,10 @@ fun OnlineSubtitlesSettingsContent(
                                             password = ""
                                             allowedDownloads = res.data.allowedDownloads
                                             userLevel = res.data.userLevel
-                                            authStatusMessage = "Signed in (${res.data.allowedDownloads} downloads/day)."
+                                            authStatusMessage = localizedContext.getString(
+                                                R.string.os_signed_in_quota_msg,
+                                                res.data.allowedDownloads
+                                            )
                                             authIsError = false
                                         }
                                         is OnlineSubtitleOutcome.Error -> {
@@ -493,14 +510,14 @@ fun OnlineSubtitlesSettingsContent(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "Signing In...",
+                                    text = stringResource(R.string.os_signing_in),
                                     fontFamily = SpaceGroteskFontFamily,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp
                                 )
                             } else {
                                 Text(
-                                    text = "Sign In to OpenSubtitles",
+                                    text = stringResource(R.string.os_sign_in_button),
                                     fontFamily = SpaceGroteskFontFamily,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp
@@ -551,17 +568,19 @@ fun OnlineSubtitlesSettingsContent(
                     )
                     Column {
                         Text(
-                            text = "Advanced API Key",
+                            text = stringResource(R.string.os_advanced_api_key_title),
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 14.sp,
                             color = primaryTextColor
                         )
-                        val advancedSummary = when {
-                            apiKey.trim().isNotEmpty() -> "Custom API key active"
-                            hasBuiltInKey -> "Built-in key active"
-                            else -> "Custom API key override"
-                        }
+                        val advancedSummary = stringResource(
+                            when {
+                                apiKey.trim().isNotEmpty() -> R.string.os_custom_key_active
+                                hasBuiltInKey -> R.string.os_builtin_key_active
+                                else -> R.string.os_custom_key_override
+                            }
+                        )
                         Text(
                             text = advancedSummary,
                             fontSize = 11.5.sp,
@@ -571,7 +590,9 @@ fun OnlineSubtitlesSettingsContent(
                 }
                 Icon(
                     imageVector = if (isAdvancedExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                    contentDescription = if (isAdvancedExpanded) "Collapse Advanced" else "Expand Advanced",
+                    contentDescription = stringResource(
+                        if (isAdvancedExpanded) R.string.os_cd_collapse_advanced else R.string.os_cd_expand_advanced
+                    ),
                     tint = secondaryTextColor,
                     modifier = Modifier.size(20.dp)
                 )
@@ -590,7 +611,7 @@ fun OnlineSubtitlesSettingsContent(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "Custom OpenSubtitles API Key",
+                            text = stringResource(R.string.os_custom_os_api_key_label),
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 13.sp,
@@ -598,7 +619,7 @@ fun OnlineSubtitlesSettingsContent(
                         )
                         if (apiKeySavedNotice) {
                             Text(
-                                text = "Saved",
+                                text = stringResource(R.string.label_saved),
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 11.sp,
@@ -606,7 +627,7 @@ fun OnlineSubtitlesSettingsContent(
                             )
                         } else if (hasBuiltInKey && apiKey.trim().isEmpty()) {
                             Text(
-                                text = "Built-in Active",
+                                text = stringResource(R.string.os_builtin_active_badge),
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 11.sp,
@@ -625,11 +646,10 @@ fun OnlineSubtitlesSettingsContent(
                         singleLine = true,
                         placeholder = {
                             Text(
-                                text = if (hasBuiltInKey) {
-                                    "Optional — leave blank to use built-in key"
-                                } else {
-                                    "Enter your OpenSubtitles API Key"
-                                },
+                                text = stringResource(
+                                    if (hasBuiltInKey) R.string.os_api_key_optional_hint
+                                    else R.string.os_api_key_enter_hint
+                                ),
                                 fontSize = 13.sp,
                                 color = secondaryTextColor.copy(alpha = 0.7f)
                             )
@@ -646,7 +666,9 @@ fun OnlineSubtitlesSettingsContent(
                             ) {
                                 Icon(
                                     imageVector = if (showApiKey) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                    contentDescription = if (showApiKey) "Hide API Key" else "Show API Key",
+                                    contentDescription = stringResource(
+                                        if (showApiKey) R.string.cd_hide_api_key else R.string.cd_show_api_key
+                                    ),
                                     tint = secondaryTextColor,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -671,11 +693,10 @@ fun OnlineSubtitlesSettingsContent(
                     )
 
                     Text(
-                        text = if (hasBuiltInKey) {
-                            "Built-in OpenSubtitles key is active. Optionally enter your own key from opensubtitles.com -> API Consumers to override it."
-                        } else {
-                            "Free key from opensubtitles.com -> API Consumers; enable Anonymous Downloads for 5/day without login."
-                        },
+                        text = stringResource(
+                            if (hasBuiltInKey) R.string.os_api_key_builtin_help
+                            else R.string.os_api_key_free_help
+                        ),
                         fontSize = 11.sp,
                         lineHeight = 15.sp,
                         color = secondaryTextColor

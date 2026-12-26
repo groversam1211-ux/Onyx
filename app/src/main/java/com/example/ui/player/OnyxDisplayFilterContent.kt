@@ -263,7 +263,7 @@ fun OnyxDisplayFilterContent(
                             .testTag("picture_preset_${preset.id}")
                     ) {
                         Text(
-                            text = preset.label,
+                            text = preset.localizedLabel(),
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = if (activePill) FontWeight.Bold else FontWeight.Medium,
                             fontSize = 11.5.sp,

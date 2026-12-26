@@ -5823,7 +5823,12 @@ internal fun OnyxHomeTabContent(
                         ) {
                             val renderListFolderItem: @Composable androidx.compose.foundation.lazy.LazyItemScope.(VideoFolder, Boolean, LibraryListSegment) -> Unit = { folder, isPinned, segment ->
                                 val isFolderSelected = folder.bucketId in selectedFolderBucketIds
+                                val swipeBaseCtx = LocalContext.current
+                                val swipeLocalizedCtx = remember(swipeBaseCtx) {
+                                    OnyxLocaleManager.getLocalizedContext(swipeBaseCtx)
+                                }
                                 val rightFolderAction = remember(
+                                    swipeLocalizedCtx,
                                     globalSettings.folderSwipeRightAction,
                                     folder,
                                     onPlayFolder,
@@ -5832,6 +5837,7 @@ internal fun OnyxHomeTabContent(
                                     onInspectFolder
                                 ) {
                                     buildFolderSwipeAction(
+                                        context = swipeLocalizedCtx,
                                         action = globalSettings.folderSwipeRightAction,
                                         folder = folder,
                                         onPlayFolder = onPlayFolder,
@@ -5841,6 +5847,7 @@ internal fun OnyxHomeTabContent(
                                     )
                                 }
                                 val leftFolderAction = remember(
+                                    swipeLocalizedCtx,
                                     globalSettings.folderSwipeLeftAction,
                                     folder,
                                     onPlayFolder,
@@ -5849,6 +5856,7 @@ internal fun OnyxHomeTabContent(
                                     onInspectFolder
                                 ) {
                                     buildFolderSwipeAction(
+                                        context = swipeLocalizedCtx,
                                         action = globalSettings.folderSwipeLeftAction,
                                         folder = folder,
                                         onPlayFolder = onPlayFolder,
@@ -7548,7 +7556,12 @@ private fun OnyxVideosCollectionContent(
                         onLockInVault(targetUri)
                     }
                 }
+                val swipeBaseCtx = LocalContext.current
+                val swipeLocalizedCtx = remember(swipeBaseCtx) {
+                    OnyxLocaleManager.getLocalizedContext(swipeBaseCtx)
+                }
                 val startSwipeAction = remember(
+                    swipeLocalizedCtx,
                     globalSettings.videoSwipeRightAction,
                     video,
                     canInstantVaultMove,
@@ -7559,6 +7572,7 @@ private fun OnyxVideosCollectionContent(
                     onInspectVideo
                 ) {
                     buildVideoListSwipeAction(
+                        context = swipeLocalizedCtx,
                         action = globalSettings.videoSwipeRightAction,
                         video = video,
                         canInstantVaultMove = canInstantVaultMove,
@@ -7570,6 +7584,7 @@ private fun OnyxVideosCollectionContent(
                     )
                 }
                 val endSwipeAction = remember(
+                    swipeLocalizedCtx,
                     globalSettings.videoSwipeLeftAction,
                     video,
                     canInstantVaultMove,
@@ -7580,6 +7595,7 @@ private fun OnyxVideosCollectionContent(
                     onInspectVideo
                 ) {
                     buildVideoListSwipeAction(
+                        context = swipeLocalizedCtx,
                         action = globalSettings.videoSwipeLeftAction,
                         video = video,
                         canInstantVaultMove = canInstantVaultMove,
@@ -7700,6 +7716,7 @@ private fun shareVideoWithSystemSheet(context: android.content.Context, video: V
 }
 
 private fun buildVideoListSwipeAction(
+    context: android.content.Context,
     action: ListSwipeAction,
     video: VideoItem,
     canInstantVaultMove: Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager(),
@@ -7711,32 +7728,32 @@ private fun buildVideoListSwipeAction(
 ): OnyxSwipeAction? {
     return when (action) {
         ListSwipeAction.MOVE_TO_VAULT -> OnyxSwipeAction(
-            label = action.shortLabel,
+            label = action.localizedShortLabel(context),
             icon = Icons.Default.Lock,
             tone = OnyxSwipeActionTone.ACCENT,
             dismissOnTrigger = canInstantVaultMove,
             onTrigger = { onLockInVault(video.uri.toString()) }
         )
         ListSwipeAction.DELETE -> OnyxSwipeAction(
-            label = action.shortLabel,
+            label = action.localizedShortLabel(context),
             icon = Icons.Default.DeleteOutline,
             tone = OnyxSwipeActionTone.DESTRUCTIVE,
             onTrigger = { onDeleteVideo(video) }
         )
         ListSwipeAction.SHARE -> OnyxSwipeAction(
-            label = action.shortLabel,
+            label = action.localizedShortLabel(context),
             icon = Icons.Default.Share,
             tone = OnyxSwipeActionTone.UTILITY,
             onTrigger = { onShareVideo(video) }
         )
         ListSwipeAction.RENAME -> OnyxSwipeAction(
-            label = action.shortLabel,
+            label = action.localizedShortLabel(context),
             icon = Icons.Default.Edit,
             tone = OnyxSwipeActionTone.UTILITY,
             onTrigger = { onRenameVideo(video) }
         )
         ListSwipeAction.INFO -> OnyxSwipeAction(
-            label = action.shortLabel,
+            label = action.localizedShortLabel(context),
             icon = Icons.Default.Info,
             tone = OnyxSwipeActionTone.UTILITY,
             onTrigger = { onInspectVideo(video) }
@@ -7746,6 +7763,7 @@ private fun buildVideoListSwipeAction(
 }
 
 private fun buildFolderSwipeAction(
+    context: android.content.Context,
     action: FolderSwipeAction,
     folder: VideoFolder,
     onPlayFolder: (VideoFolder) -> Unit,
@@ -7755,26 +7773,26 @@ private fun buildFolderSwipeAction(
 ): OnyxSwipeAction? {
     return when (action) {
         FolderSwipeAction.PLAY -> OnyxSwipeAction(
-            label = action.shortLabel,
+            label = action.localizedShortLabel(context),
             icon = Icons.Default.PlayArrow,
             tone = OnyxSwipeActionTone.ACCENT,
             onTrigger = { onPlayFolder(folder) }
         )
         FolderSwipeAction.HIDE -> OnyxSwipeAction(
-            label = action.shortLabel,
+            label = action.localizedShortLabel(context),
             icon = Icons.Default.VisibilityOff,
             tone = OnyxSwipeActionTone.UTILITY,
             dismissOnTrigger = true,
             onTrigger = { onHideFolder(folder) }
         )
         FolderSwipeAction.MARK_WATCHED -> OnyxSwipeAction(
-            label = action.shortLabel,
+            label = action.localizedShortLabel(context),
             icon = Icons.Default.DoneAll,
             tone = OnyxSwipeActionTone.UTILITY,
             onTrigger = { onMarkFolderWatched(folder) }
         )
         FolderSwipeAction.INFO -> OnyxSwipeAction(
-            label = action.shortLabel,
+            label = action.localizedShortLabel(context),
             icon = Icons.Default.Info,
             tone = OnyxSwipeActionTone.UTILITY,
             onTrigger = { onInspectFolder(folder) }
@@ -9673,7 +9691,7 @@ private fun OnyxSearchTabContent(
                         .testTag("search_pill_${pill.name.lowercase()}")
                 ) {
                     Text(
-                        text = pill.label,
+                        text = pill.localizedLabel(),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                         fontSize = 12.sp,
@@ -9824,7 +9842,12 @@ private fun OnyxSearchTabContent(
                         onLockInVault(targetUri)
                     }
                 }
+                val searchSwipeBaseCtx = LocalContext.current
+                val searchSwipeLocalizedCtx = remember(searchSwipeBaseCtx) {
+                    OnyxLocaleManager.getLocalizedContext(searchSwipeBaseCtx)
+                }
                 val startSwipeAction = remember(
+                    searchSwipeLocalizedCtx,
                     globalSettings.videoSwipeRightAction,
                     video,
                     canInstantSearchVaultMove,
@@ -9832,9 +9855,11 @@ private fun OnyxSearchTabContent(
                     onDeleteVideo,
                     onSearchShareVideo,
                     onRenameVideo,
-                    onInspectVideo
+                    onInspectVideo,
+                    searchSwipeLocalizedCtx
                 ) {
                     buildVideoListSwipeAction(
+                        context = searchSwipeLocalizedCtx,
                         action = globalSettings.videoSwipeRightAction,
                         video = video,
                         canInstantVaultMove = canInstantSearchVaultMove,
@@ -9846,6 +9871,7 @@ private fun OnyxSearchTabContent(
                     )
                 }
                 val endSwipeAction = remember(
+                    searchSwipeLocalizedCtx,
                     globalSettings.videoSwipeLeftAction,
                     video,
                     canInstantSearchVaultMove,
@@ -9856,6 +9882,7 @@ private fun OnyxSearchTabContent(
                     onInspectVideo
                 ) {
                     buildVideoListSwipeAction(
+                        context = searchSwipeLocalizedCtx,
                         action = globalSettings.videoSwipeLeftAction,
                         video = video,
                         canInstantVaultMove = canInstantSearchVaultMove,

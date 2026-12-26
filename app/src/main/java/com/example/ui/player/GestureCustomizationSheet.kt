@@ -171,7 +171,7 @@ fun GestureCustomizationContent(
                         .padding(horizontal = 10.dp, vertical = 7.dp)
                 ) {
                     Text(
-                        text = act.label,
+                        text = act.localizedLabel(),
                         fontFamily = SpaceGroteskFontFamily,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -208,7 +208,7 @@ fun GestureCustomizationContent(
                         .padding(vertical = 8.dp)
                 ) {
                     Text(
-                        text = act.label,
+                        text = act.localizedLabel(),
                         fontFamily = SpaceGroteskFontFamily,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -241,7 +241,7 @@ fun GestureCustomizationContent(
                         .padding(horizontal = 10.dp, vertical = 7.dp)
                 ) {
                     Text(
-                        text = act.label,
+                        text = act.localizedLabel(),
                         fontFamily = SpaceGroteskFontFamily,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -302,14 +302,14 @@ fun GestureCustomizationContent(
                     .padding(horizontal = 10.dp, vertical = 8.dp)
             ) {
                 Text(
-                    text = layout.label,
+                    text = layout.localizedLabel(),
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 12.sp,
                     color = pillText(active)
                 )
                 Text(
-                    text = layout.subtitle,
+                    text = layout.localizedSubtitle(),
                     fontFamily = InterFontFamily,
                     fontSize = 10.sp,
                     color = if (active) {
@@ -347,7 +347,7 @@ fun GestureCustomizationContent(
                         .padding(vertical = 8.dp)
                 ) {
                     OnyxAutoSizeText(
-                        text = scrub.label,
+                        text = scrub.localizedLabel(),
                         fontFamily = SpaceGroteskFontFamily,
                         maxFontSize = 10.sp,
                         minFontSize = 8.5.sp,
@@ -436,7 +436,7 @@ fun GestureCustomizationContent(
                         .padding(vertical = 8.dp)
                 ) {
                     Text(
-                        text = delayOpt.label,
+                        text = delayOpt.localizedLabel(),
                         fontFamily = JetBrainsMonoFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.sp,

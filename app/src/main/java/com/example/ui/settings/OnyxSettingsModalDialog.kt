@@ -40,6 +40,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import com.example.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -66,7 +68,7 @@ fun OnyxSettingsModalDialog(
     onDismiss: () -> Unit,
     dialogTestTag: String? = null,
     closeButtonTestTag: String? = null,
-    doneButtonText: String = "Done",
+    doneButtonText: String = stringResource(R.string.action_done),
     doneButtonTestTag: String? = null,
     doneButtonColor: Color? = null,
     headerTrailingContent: (@Composable RowScope.() -> Unit)? = null,
@@ -224,7 +226,7 @@ fun OnyxSettingsModalDialog(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Close",
+                                    contentDescription = stringResource(R.string.action_close),
                                     tint = onyxTheme.secondaryTextColor,
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -316,16 +318,19 @@ fun Modifier.onyxModalRowSurface(
  * Formats an absolute primary external storage path into a clean relative folder path
  * (e.g. "/storage/emulated/0/Pictures/Screenshots" -> "Pictures/Screenshots").
  */
-internal fun formatReadableStoragePath(rawPath: String): String {
+internal fun formatReadableStoragePath(
+    rawPath: String,
+    internalStorageLabel: String = "Internal Storage"
+): String {
     val trimmed = rawPath.trim().trimEnd('/', '\\')
     if (trimmed.isEmpty()) return ""
     val normalizedSlashes = trimmed.replace('\\', '/')
     val primaryPrefix = "/storage/emulated/0"
     if (normalizedSlashes.equals(primaryPrefix, ignoreCase = true)) {
-        return "Internal Storage"
+        return internalStorageLabel
     }
     if (normalizedSlashes.startsWith("$primaryPrefix/", ignoreCase = true)) {
-        return normalizedSlashes.substring(primaryPrefix.length + 1).ifBlank { "Internal Storage" }
+        return normalizedSlashes.substring(primaryPrefix.length + 1).ifBlank { internalStorageLabel }
     }
     return normalizedSlashes
 }

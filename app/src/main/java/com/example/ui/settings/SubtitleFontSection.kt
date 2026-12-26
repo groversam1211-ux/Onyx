@@ -43,6 +43,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import com.example.R
+import com.example.locale.OnyxLocaleManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -77,6 +80,7 @@ internal fun SubtitleFontSettingsSubScreen(
     onDeleteCustomFont: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val localizedContext = remember(context) { OnyxLocaleManager.getLocalizedContext(context) }
     val onyxTheme = LocalOnyxThemeState.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
@@ -118,8 +122,8 @@ internal fun SubtitleFontSettingsSubScreen(
                         )
                     }
                     Toast.makeText(
-                        context,
-                        "Saved & applied subtitle font: ${result.displayName}",
+                        localizedContext,
+                        localizedContext.getString(R.string.font_sub_saved_applied_toast, result.displayName),
                         Toast.LENGTH_SHORT
                     ).show()
                 }
@@ -144,9 +148,9 @@ internal fun SubtitleFontSettingsSubScreen(
                 )
             )
         }.onFailure {
-            val msg = "No file picker available on this device."
+            val msg = localizedContext.getString(R.string.font_no_file_picker_toast)
             importError = msg
-            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            Toast.makeText(localizedContext, msg, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -154,11 +158,11 @@ internal fun SubtitleFontSettingsSubScreen(
         savedFonts.any { it.fileName == subtitleCustomization.customFontFileName }
 
     val activeFontLabel = if (hasActiveCustomFile) {
-        subtitleCustomization.customFontDisplayName.ifBlank { AppFontPreset.CUSTOM.label }
+        subtitleCustomization.customFontDisplayName.ifBlank { AppFontPreset.CUSTOM.localizedLabel() }
     } else if (subtitleCustomization.fontPreset == AppFontPreset.CUSTOM) {
-        AppFontPreset.DEFAULT.label
+        AppFontPreset.DEFAULT.localizedLabel()
     } else {
-        subtitleCustomization.fontPreset.label
+        subtitleCustomization.fontPreset.localizedLabel()
     }
 
     OnyxAutoHideScrollStateSync(listState = listState, enabled = isSyncEnabled)
@@ -187,7 +191,7 @@ internal fun SubtitleFontSettingsSubScreen(
                 )
                 Spacer(modifier = Modifier.height(7.dp))
                 Text(
-                    text = "Applies to SRT & VTT subtitles • ASS/SSA keeps embedded styling",
+                    text = stringResource(R.string.sub_font_applies_hint),
                     fontFamily = InterFontFamily,
                     fontSize = 11.5.sp,
                     color = onyxTheme.secondaryTextColor,
@@ -215,7 +219,7 @@ internal fun SubtitleFontSettingsSubScreen(
                                 (subtitleCustomization.fontPreset == AppFontPreset.CUSTOM && !hasActiveCustomFile && preset == AppFontPreset.DEFAULT)
                             val previewFamily = remember(preset) { resolveBuiltInFontFamily(preset) }
                             OnyxFontPickerTile(
-                                label = preset.label,
+                                label = preset.localizedLabel(),
                                 fontFamily = previewFamily,
                                 isSelected = isSelected,
                                 includeFontPadding = preset == AppFontPreset.ONYX_DUNE,
@@ -251,7 +255,7 @@ internal fun SubtitleFontSettingsSubScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.ErrorOutline,
-                            contentDescription = "Import error",
+                            contentDescription = stringResource(R.string.font_import_error_cd),
                             tint = Color(0xFFE5484D),
                             modifier = Modifier.size(16.dp)
                         )
@@ -278,7 +282,7 @@ internal fun SubtitleFontSettingsSubScreen(
                         .padding(top = 4.dp)
                 ) {
                     Text(
-                        text = "CUSTOM",
+                        text = stringResource(R.string.label_custom).uppercase(),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.sp,
@@ -316,8 +320,8 @@ internal fun SubtitleFontSettingsSubScreen(
                                     onDelete = {
                                         onDeleteCustomFont(saved.fileName)
                                         Toast.makeText(
-                                            context,
-                                            "Deleted ${saved.displayName}",
+                                            localizedContext,
+                                            localizedContext.getString(R.string.font_deleted_toast, saved.displayName),
                                             Toast.LENGTH_SHORT
                                         ).show()
                                     },
@@ -464,7 +468,7 @@ internal fun OnyxMiniCinemaSubtitlePreview(
                 .padding(start = 14.dp, end = 14.dp, bottom = bottomOffsetDp)
         ) {
             OnyxStyledSubtitleCue(
-                text = "The spice must flow.\nWe need to move now.",
+                text = stringResource(R.string.sub_font_preview_dialogue),
                 customization = previewCustomization,
                 fontSizeOverrideSp = (subtitleCustomization.fontSizeSp * 0.58f).coerceIn(11f, 17.5f),
                 isMiniPreview = false,
