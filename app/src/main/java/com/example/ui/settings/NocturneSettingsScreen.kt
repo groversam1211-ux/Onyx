@@ -111,6 +111,7 @@ import androidx.compose.material.icons.rounded.FontDownload
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
@@ -128,6 +129,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
+import com.example.ui.components.OnyxAutoSizeText
 import com.example.ui.components.OnyxOverlayTransition
 import com.example.ui.components.OnyxStyledSubtitleCue
 import com.example.ui.components.OnyxSwitch
@@ -174,6 +176,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import com.example.R
+import com.example.locale.OnyxAppLanguage
+import com.example.locale.OnyxLocaleManager
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.compose.ui.text.TextStyle
@@ -320,6 +326,10 @@ fun NocturneSettingsScreen(
     var showVerifyVaultPinForBiometric by remember { mutableStateOf(false) }
     var verifyVaultPinInput by remember { mutableStateOf("") }
     var verifyVaultPinError by remember { mutableStateOf<String?>(null) }
+    var showAppLanguagePicker by remember { mutableStateOf(false) }
+    val currentAppLanguage = remember(settingsContext) {
+        OnyxLocaleManager.getSelectedLanguage(settingsContext)
+    }
 
     DisposableEffect(settingsLifecycleOwner, settingsContext) {
         val observer = LifecycleEventObserver { _, event ->
@@ -909,6 +919,8 @@ fun NocturneSettingsScreen(
                     isVaultPinConfigured = isVaultPinConfigured,
                     isVaultBiometricEnabled = isVaultBiometricEnabled,
                     vaultBiometricStatus = vaultBiometricStatus,
+                    currentAppLanguage = currentAppLanguage,
+                    onOpenAppLanguagePicker = { showAppLanguagePicker = true },
                     onUpdate = { viewModel.updateGlobalSettings(it) },
                     onOpenVault = onOpenVault,
                     onToggleVaultBiometric = { enabled ->
@@ -1197,6 +1209,125 @@ fun NocturneSettingsScreen(
                 color = TextSecondary
             )
             Spacer(modifier = Modifier.height(6.dp))
+        }
+    }
+
+    if (showAppLanguagePicker) {
+        val dialogOnyxTheme = LocalOnyxThemeState.current
+        OnyxSettingsModalDialog(
+            title = stringResource(R.string.app_language_picker_title),
+            subtitle = stringResource(R.string.app_language_picker_subtitle),
+            icon = Icons.Rounded.Translate,
+            iconTint = accentColor,
+            onDismiss = { showAppLanguagePicker = false },
+            dialogTestTag = "app_language_picker_dialog",
+            footerContent = {
+                TextButton(onClick = { showAppLanguagePicker = false }) {
+                    Text(
+                        text = stringResource(R.string.action_cancel),
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp,
+                        color = TextSecondary
+                    )
+                }
+            }
+        ) {
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .testTag("app_language_picker_list")
+            ) {
+                items(OnyxAppLanguage.entries, key = { it.name }) { lang ->
+                    val isSelected = lang == currentAppLanguage
+                    val primaryLabel = if (lang == OnyxAppLanguage.SYSTEM) {
+                        stringResource(R.string.app_language_system_default)
+                    } else {
+                        lang.nativeName
+                    }
+                    val secondaryLabel = if (lang == OnyxAppLanguage.SYSTEM) {
+                        stringResource(R.string.app_language_system_default_desc)
+                    } else {
+                        lang.englishName
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(
+                                if (isSelected) {
+                                    if (dialogOnyxTheme.isMaterialExpressive) {
+                                        dialogOnyxTheme.m3SecondaryContainer
+                                    } else {
+                                        accentColor.copy(alpha = 0.14f)
+                                    }
+                                } else {
+                                    NocturneCardElevated
+                                }
+                            )
+                            .then(
+                                if (isSelected && !dialogOnyxTheme.isMaterialExpressive) {
+                                    Modifier.border(
+                                        width = 1.dp,
+                                        color = accentColor.copy(alpha = 0.65f),
+                                        shape = RoundedCornerShape(14.dp)
+                                    )
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .clickable {
+                                showAppLanguagePicker = false
+                                OnyxLocaleManager.applyLanguage(settingsContext, lang)
+                            }
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                            .testTag("app_language_option_${lang.name.lowercase()}")
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                            Text(
+                                text = primaryLabel,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.5.sp,
+                                color = if (isSelected && dialogOnyxTheme.isMaterialExpressive) {
+                                    dialogOnyxTheme.m3OnSecondaryContainer
+                                } else {
+                                    TextPrimary
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = secondaryLabel,
+                                fontSize = 11.5.sp,
+                                color = if (isSelected && dialogOnyxTheme.isMaterialExpressive) {
+                                    dialogOnyxTheme.m3OnSecondaryContainer.copy(alpha = 0.78f)
+                                } else {
+                                    TextSecondary
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (isSelected) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = primaryLabel,
+                                tint = if (dialogOnyxTheme.isMaterialExpressive) {
+                                    dialogOnyxTheme.m3OnSecondaryContainer
+                                } else {
+                                    accentColor
+                                },
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -4513,9 +4644,10 @@ private fun PlayerSettingsSubScreen(
                                     .padding(horizontal = 8.dp, vertical = 8.dp)
                                     .testTag("setting_gesture_bar_size_${sizeOption.name.lowercase()}")
                             ) {
-                                Text(
+                                OnyxAutoSizeText(
                                     text = sizeOption.label,
-                                    fontSize = 12.sp,
+                                    maxFontSize = 12.sp,
+                                    minFontSize = 10.sp,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                     color = when {
                                         isM3eBarSize && selected -> barSizeOnyxTheme.m3OnSecondaryContainer
@@ -6224,6 +6356,8 @@ private fun GeneralSettingsSubScreen(
     isVaultPinConfigured: Boolean = false,
     isVaultBiometricEnabled: Boolean = false,
     vaultBiometricStatus: VaultBiometricStatus = VaultBiometricStatus.UNAVAILABLE,
+    currentAppLanguage: OnyxAppLanguage = OnyxAppLanguage.SYSTEM,
+    onOpenAppLanguagePicker: () -> Unit = {},
     onUpdate: ((NocturneGlobalSettings) -> NocturneGlobalSettings) -> Unit,
     onOpenVault: () -> Unit = {},
     onToggleVaultBiometric: (Boolean) -> Unit = {},
@@ -6238,11 +6372,12 @@ private fun GeneralSettingsSubScreen(
     OnyxAutoHideScrollStateSync(listState = listState, enabled = isSyncEnabled)
     LaunchedEffect(highlightedSettingId, highlightScrollToken) {
         val targetIndex = when (highlightedSettingId) {
-            "gen_startup_animation" -> 0
-            "gen_vault_fingerprint" -> 1
-            "gen_network_stream", "gen_external_picker" -> 2
-            "gen_telemetry_hud" -> 3
-            "gen_export_backup", "gen_import_backup", "gen_clear_history", "gen_factory_reset" -> 4
+            "gen_app_language" -> 0
+            "gen_startup_animation" -> 1
+            "gen_vault_fingerprint" -> 2
+            "gen_network_stream", "gen_external_picker" -> 3
+            "gen_telemetry_hud" -> 4
+            "gen_export_backup", "gen_import_backup", "gen_clear_history", "gen_factory_reset" -> 5
             else -> null
         }
         if (targetIndex != null) {
@@ -6260,6 +6395,65 @@ private fun GeneralSettingsSubScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp),
         modifier = Modifier.fillMaxSize()
     ) {
+        item {
+            SettingsSectionCard(
+                title = stringResource(R.string.settings_section_language),
+                isHighlighted = highlightedSettingId == "gen_app_language"
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(NocturneCardElevated)
+                        .settingsHighlightPulse(
+                            isHighlighted = highlightedSettingId == "gen_app_language",
+                            accentColor = accentColor,
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                        .clickable { onOpenAppLanguagePicker() }
+                        .padding(14.dp)
+                        .testTag("setting_app_language_row")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Translate,
+                            contentDescription = null,
+                            tint = accentColor
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = stringResource(R.string.settings_app_language_title),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = if (currentAppLanguage == OnyxAppLanguage.SYSTEM) {
+                                    stringResource(R.string.app_language_system_default)
+                                } else {
+                                    currentAppLanguage.nativeName
+                                },
+                                fontSize = 11.5.sp,
+                                color = TextSecondary
+                            )
+                        }
+                    }
+                    Icon(
+                        imageVector = Icons.Default.ChevronRight,
+                        contentDescription = null,
+                        tint = TextSecondary
+                    )
+                }
+            }
+        }
+
         item {
             SettingsSectionCard(title = "STARTUP & LAUNCH") {
                 SettingsCheckboxRow(

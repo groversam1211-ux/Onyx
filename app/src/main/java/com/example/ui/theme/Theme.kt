@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
@@ -66,6 +67,7 @@ import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import com.example.data.OnyxCustomFontManager
+import com.example.locale.resolveActiveScriptProfile
 import com.example.model.AccentThemeOption
 import com.example.model.AppBaseThemeMode
 import com.example.model.AppFontPreset
@@ -2233,28 +2235,30 @@ fun MyApplicationTheme(
     } else {
         globalSettings.appFontPreset
     }
-    val activeTypography = remember(effectiveFontPreset, activeCustomFamily) {
-        val primaryFamily = when (effectiveFontPreset) {
-            AppFontPreset.CUSTOM -> activeCustomFamily ?: RawRobotoFontFamily
-            else -> resolveBuiltInFontFamily(effectiveFontPreset)
-        }
-        val displayFamily = when (effectiveFontPreset) {
-            AppFontPreset.CUSTOM -> activeCustomFamily ?: RawRobotoFontFamily
-            else -> primaryFamily
-        }
-        val monoFamily = when (effectiveFontPreset) {
-            AppFontPreset.ONYX_DUNE -> RawOnyxDuneFontFamily
-            AppFontPreset.JETBRAINS_MONO -> RawJetBrainsMonoFontFamily
-            AppFontPreset.CUSTOM -> activeCustomFamily ?: RawRobotoFontFamily
-            AppFontPreset.DEVICE_FONT -> FontFamily.Default
-            else -> primaryFamily
-        }
-        updateActiveAppFont(effectiveFontPreset, activeCustomFamily)
+    val activeLocale = LocalConfiguration.current.locales.get(0)
+    val activeScriptProfile = remember(activeLocale?.language) {
+        resolveActiveScriptProfile(activeLocale)
+    }
+    val activeTypography = remember(effectiveFontPreset, activeCustomFamily, activeScriptProfile) {
+        val primaryFamily = resolveScriptSafePrimaryFont(
+            preset = effectiveFontPreset,
+            customFontFamily = activeCustomFamily,
+            scriptProfile = activeScriptProfile
+        )
+        val displayFamily = primaryFamily
+        val monoFamily = resolveScriptSafeMonoFont(
+            preset = effectiveFontPreset,
+            customFontFamily = activeCustomFamily,
+            primaryFamily = primaryFamily,
+            scriptProfile = activeScriptProfile
+        )
+        updateActiveAppFont(effectiveFontPreset, activeCustomFamily, activeScriptProfile)
         buildAppTypography(
             preset = effectiveFontPreset,
             primaryFamily = primaryFamily,
             monoFamily = monoFamily,
-            displayFamily = displayFamily
+            displayFamily = displayFamily,
+            scriptProfile = activeScriptProfile
         )
     }
     val view = LocalView.current

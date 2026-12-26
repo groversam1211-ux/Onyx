@@ -2983,7 +2983,7 @@ class NocturnePrefs(context: Context) {
         internal const val KEY_PERF_ENABLE_BACKDROP_BLUR = "onyx_perf_enable_backdrop_blur_v1"
         internal const val KEY_PERF_ENABLE_NAV_BAR_ANIMATIONS = "onyx_perf_enable_nav_bar_animations_v1"
         internal const val KEY_PERF_ENABLE_FOLDER_EFFECTS = "onyx_perf_enable_folder_effects_v1"
-        private const val PREFS_NAME = "nocturne_prefs"
+        internal const val PREFS_NAME = "nocturne_prefs"
         private const val KEY_SHOW_STARTUP_ANIMATION_FAST = "onyx_show_startup_animation_fast"
         private const val KEY_DECODER_MODE = "default_decoder_mode"
         private const val KEY_VIEW_MODE = "view_mode"
@@ -3033,6 +3033,7 @@ class NocturnePrefs(context: Context) {
         internal const val KEY_MANUAL_ZOOM_VIDEO_SCALES = "onyx_manual_zoom_video_scales_v1"
         internal const val KEY_SMART_CONTEXT_RESUME = "stage3_set_smart_context_resume"
         internal const val KEY_HIDDEN_PLAYER_TOOL_IDS = "stage3_set_hidden_player_tool_ids"
+        internal const val KEY_APP_LANGUAGE_TAG = "stage3_set_app_language_tag"
         internal const val KEY_FOLDER_LAST_PLAYED_MAP = "folder_last_played_map_json"
         internal const val KEY_PLAYLIST_LAST_PLAYED_MAP = "playlist_last_played_map_json"
         internal const val MAX_CONTEXT_LAST_PLAYED_ENTRIES = 200

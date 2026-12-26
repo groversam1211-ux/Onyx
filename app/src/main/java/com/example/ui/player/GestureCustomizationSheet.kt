@@ -37,6 +37,7 @@ import com.example.model.HudAutoHideDelay
 import com.example.model.IndicatorSideLayout
 import com.example.model.LongPressAction
 import com.example.model.SingleTapAction
+import com.example.ui.components.OnyxAutoSizeText
 import com.example.ui.components.OnyxSwitch
 import com.example.ui.settings.OnyxSettingsModalDialog
 import com.example.ui.theme.InterFontFamily
@@ -343,12 +344,15 @@ fun GestureCustomizationContent(
                         .clickable { onUpdateConfig { it.copy(horizontalScrubSensitivity = scrub) } }
                         .padding(vertical = 8.dp)
                 ) {
-                    Text(
+                    OnyxAutoSizeText(
                         text = scrub.label,
                         fontFamily = SpaceGroteskFontFamily,
-                        fontSize = 10.sp,
+                        maxFontSize = 10.sp,
+                        minFontSize = 8.5.sp,
                         fontWeight = FontWeight.Bold,
-                        color = pillText(active)
+                        color = pillText(active),
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }

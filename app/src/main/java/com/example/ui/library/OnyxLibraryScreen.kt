@@ -97,6 +97,7 @@ import com.example.model.VideoPlaylist
 import com.example.model.WatchStatus
 import com.example.model.formatDuration
 import com.example.model.withUniqueLazyKeys
+import com.example.ui.components.OnyxAutoSizeText
 import com.example.ui.components.OnyxMotion
 import com.example.ui.components.OnyxOverlayTransition
 import com.example.ui.components.OnyxSwipeAction
@@ -761,13 +762,15 @@ private fun OnyxLibraryActionPill(
             modifier = Modifier.size(17.dp)
         )
         Spacer(modifier = Modifier.width(6.dp))
-        Text(
+        OnyxAutoSizeText(
             text = label,
             fontFamily = SpaceGroteskFontFamily,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 13.sp,
+            maxFontSize = 13.sp,
+            minFontSize = 10.sp,
             color = contentColor,
-            maxLines = 1
+            maxLines = 1,
+            softWrap = false
         )
     }
 }

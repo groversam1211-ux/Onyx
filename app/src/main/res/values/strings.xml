@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Onyx</string>
+    <string name="app_name" translatable="false">Onyx</string>
     <string name="tab_home">Home</string>
     <string name="tab_history">History</string>
     <string name="tab_search">Search</string>
@@ -14,4 +14,20 @@
     <string name="your_viewing_experience">YOUR VIEWING EXPERIENCE</string>
     <string name="continue_watching">CONTINUE WATCHING</string>
     <string name="minutes_watched">MINUTES WATCHED</string>
+
+    <!-- App Language Settings (Stage 1 Localization) -->
+    <!-- max 18 chars: uppercase section header in Settings -->
+    <string name="settings_section_language">LANGUAGE</string>
+    <!-- max 24 chars: settings row title -->
+    <string name="settings_app_language_title">App Language</string>
+    <!-- max 28 chars: picker dialog title -->
+    <string name="app_language_picker_title">Choose App Language</string>
+    <!-- max 64 chars: picker dialog subtitle -->
+    <string name="app_language_picker_subtitle">Overrides the device language just for Onyx</string>
+    <!-- max 22 chars: option label to follow OS language -->
+    <string name="app_language_system_default">System Default</string>
+    <!-- max 36 chars: secondary caption for System Default option -->
+    <string name="app_language_system_default_desc">Follow device language</string>
+    <!-- max 16 chars: dialog cancel button -->
+    <string name="action_cancel">Cancel</string>
 </resources>

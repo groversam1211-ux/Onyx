@@ -535,11 +535,12 @@ fun OnyxBottomNavigationPill(
                                     modifier = Modifier.size(iconSize)
                                 )
                                 Spacer(modifier = Modifier.height(spacerDp))
-                                Text(
+                                OnyxAutoSizeText(
                                     text = tab.label,
                                     fontFamily = SpaceGroteskFontFamily,
                                     fontWeight = if (isM3Expressive && visuallySelected) FontWeight.SemiBold else FontWeight.Medium,
-                                    fontSize = labelSp,
+                                    maxFontSize = labelSp,
+                                    minFontSize = 8.sp,
                                     color = contentColor,
                                     maxLines = 1,
                                     softWrap = false,

@@ -70,6 +70,7 @@ import com.example.model.WatchStatus
 import com.example.model.formatDuration
 import com.example.model.withUniqueLazyKeys
 import com.example.ui.components.OnyxAutoHideScrollStateSync
+import com.example.ui.components.OnyxAutoSizeText
 import com.example.ui.library.OnyxThumbnailProgressBar
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalNocturneAccent
@@ -310,12 +311,15 @@ fun VideoPlaylistsScreen(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(
+                    OnyxAutoSizeText(
                         text = "Play All",
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp,
-                        color = onAccentColor
+                        maxFontSize = 13.sp,
+                        minFontSize = 10.sp,
+                        color = onAccentColor,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
 
@@ -344,12 +348,15 @@ fun VideoPlaylistsScreen(
                         modifier = Modifier.size(17.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(
+                    OnyxAutoSizeText(
                         text = "Shuffle Play",
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp,
-                        color = NocturneCyan
+                        maxFontSize = 13.sp,
+                        minFontSize = 10.sp,
+                        color = NocturneCyan,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
 

@@ -72,6 +72,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import com.example.ui.components.OnyxAutoSizeText
 import com.example.ui.components.OnyxSwitch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -517,16 +518,17 @@ fun MorePowerGridRightDrawer(
                                         }
 
                                         Spacer(modifier = Modifier.height(if (isPortraitBottomSheet || !isM3eGrid) 5.dp else 3.dp))
-                                        Text(
+                                        OnyxAutoSizeText(
                                             text = tool.label,
-                                            fontSize = if (isM3eGrid && isPortraitBottomSheet) 11.5.sp else 11.sp,
+                                            maxFontSize = if (isM3eGrid && isPortraitBottomSheet) 11.5.sp else 11.sp,
+                                            minFontSize = 9.sp,
                                             lineHeight = if (isM3eGrid && isPortraitBottomSheet) 14.sp else 13.sp,
                                             fontWeight = FontWeight.Medium,
                                             color = m3Grid?.onSurface ?: Color.White,
                                             textAlign = TextAlign.Center,
-                                            maxLines = if (isPortraitBottomSheet || isM3eGrid) 2 else 1,
-                                            softWrap = isPortraitBottomSheet || isM3eGrid,
-                                            overflow = if (isM3eGrid) TextOverflow.Visible else TextOverflow.Ellipsis
+                                            maxLines = 2,
+                                            softWrap = true,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
@@ -559,7 +561,10 @@ fun MorePowerGridRightDrawer(
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Medium,
                         fontSize = 14.sp,
-                        color = Color.White
+                        color = Color.White,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 12.dp)
                     )
                     OnyxSwitch(
                         checked = isBackgroundPlay,
@@ -580,7 +585,10 @@ fun MorePowerGridRightDrawer(
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Medium,
                         fontSize = 14.sp,
-                        color = Color.White
+                        color = Color.White,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 12.dp)
                     )
                     OnyxSwitch(
                         checked = displaySettings.showQuickShortcutsRibbon,
@@ -601,7 +609,10 @@ fun MorePowerGridRightDrawer(
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Medium,
                         fontSize = 14.sp,
-                        color = Color.White
+                        color = Color.White,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 12.dp)
                     )
                     OnyxSwitch(
                         checked = displaySettings.videoDisplayEnabled,
@@ -622,7 +633,10 @@ fun MorePowerGridRightDrawer(
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Medium,
                         fontSize = 14.sp,
-                        color = Color.White
+                        color = Color.White,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 12.dp)
                     )
                     OnyxSwitch(
                         checked = statsForNerdsEnabled,
@@ -784,16 +798,17 @@ fun MorePowerGridRightDrawer(
                                                     }
                                                 }
                                                 Spacer(modifier = Modifier.height(if (isPortraitBottomSheet || !isM3eGrid) 5.dp else 3.dp))
-                                                Text(
+                                                OnyxAutoSizeText(
                                                     text = tool.label,
-                                                    fontSize = if (isM3eGrid && isPortraitBottomSheet) 11.5.sp else 11.sp,
+                                                    maxFontSize = if (isM3eGrid && isPortraitBottomSheet) 11.5.sp else 11.sp,
+                                                    minFontSize = 9.sp,
                                                     lineHeight = if (isM3eGrid && isPortraitBottomSheet) 14.sp else 13.sp,
                                                     fontWeight = FontWeight.Medium,
                                                     color = m3Grid?.onSurface ?: Color.White,
                                                     textAlign = TextAlign.Center,
-                                                    maxLines = if (isPortraitBottomSheet || isM3eGrid) 2 else 1,
-                                                    softWrap = isPortraitBottomSheet || isM3eGrid,
-                                                    overflow = if (isM3eGrid) TextOverflow.Visible else TextOverflow.Ellipsis
+                                                    maxLines = 2,
+                                                    softWrap = true,
+                                                    overflow = TextOverflow.Ellipsis
                                                 )
                                             }
                                         }

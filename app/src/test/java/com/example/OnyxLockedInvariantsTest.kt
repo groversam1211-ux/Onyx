@@ -570,4 +570,100 @@ class OnyxLockedInvariantsTest {
         com.example.data.NocturneBackupManager.applyBackup(prefs, legacyParsed, includeHistory = false)
         assertTrue(prefs.globalSettings.hiddenPlayerToolIds.isEmpty())
     }
+
+    @Test
+    fun `stage1 localization languages, script profiles, typography, and multilingual search invariants`() {
+        val langs = com.example.locale.OnyxAppLanguage.entries
+        assertEquals(16, langs.size) // SYSTEM + 15 LTR languages
+        assertEquals("values-in", com.example.locale.OnyxAppLanguage.INDONESIAN.androidResourceDir)
+        assertEquals("values-pt-rBR", com.example.locale.OnyxAppLanguage.PORTUGUESE_BR.androidResourceDir)
+        assertEquals("values-zh-rCN", com.example.locale.OnyxAppLanguage.CHINESE_SIMPLIFIED.androidResourceDir)
+        assertEquals(
+            com.example.locale.OnyxAppLanguage.INDONESIAN,
+            com.example.locale.OnyxAppLanguage.fromTag("in")
+        )
+        assertEquals(
+            com.example.locale.OnyxAppLanguage.SYSTEM,
+            com.example.locale.OnyxAppLanguage.fromTag("")
+        )
+
+        assertEquals(
+            com.example.locale.ScriptProfile.DEVANAGARI,
+            com.example.locale.resolveActiveScriptProfile(java.util.Locale.forLanguageTag("hi"))
+        )
+        assertEquals(
+            com.example.locale.ScriptProfile.EXTENDED_DIACRITIC_LATIN,
+            com.example.locale.resolveActiveScriptProfile(java.util.Locale.forLanguageTag("vi"))
+        )
+        assertEquals(
+            com.example.locale.ScriptProfile.CYRILLIC,
+            com.example.locale.resolveActiveScriptProfile(java.util.Locale.forLanguageTag("ru"))
+        )
+        assertEquals(
+            com.example.locale.ScriptProfile.CJK_HANGUL,
+            com.example.locale.resolveActiveScriptProfile(java.util.Locale.forLanguageTag("zh-CN"))
+        )
+        assertEquals(
+            com.example.locale.ScriptProfile.CJK_HANGUL,
+            com.example.locale.resolveActiveScriptProfile(java.util.Locale.forLanguageTag("ja"))
+        )
+        assertEquals(
+            com.example.locale.ScriptProfile.CJK_HANGUL,
+            com.example.locale.resolveActiveScriptProfile(java.util.Locale.forLanguageTag("ko"))
+        )
+        assertEquals(
+            com.example.locale.ScriptProfile.LATIN,
+            com.example.locale.resolveActiveScriptProfile(java.util.Locale.forLanguageTag("en"))
+        )
+
+        // Latin retains custom font & negative display letterSpacing unchanged
+        val latinTypo = com.example.ui.theme.buildAppTypography(
+            preset = com.example.model.AppFontPreset.SPACE_GROTESK,
+            primaryFamily = com.example.ui.theme.RawSpaceGroteskFontFamily,
+            monoFamily = com.example.ui.theme.RawSpaceGroteskFontFamily,
+            scriptProfile = com.example.locale.ScriptProfile.LATIN
+        )
+        assertEquals(null, latinTypo.bodyLarge.platformStyle)
+        assertEquals(-0.25f, latinTypo.displayLarge.letterSpacing.value, 0.001f)
+        assertEquals(
+            com.example.ui.theme.RawSpaceGroteskFontFamily,
+            com.example.ui.theme.resolveScriptSafePrimaryFont(
+                preset = com.example.model.AppFontPreset.SPACE_GROTESK,
+                customFontFamily = null,
+                scriptProfile = com.example.locale.ScriptProfile.LATIN
+            )
+        )
+
+        // Devanagari & Vietnamese zero letterSpacing and enable includeFontPadding with fallback font
+        val hiFont = com.example.ui.theme.resolveScriptSafePrimaryFont(
+            preset = com.example.model.AppFontPreset.ONYX_DUNE,
+            customFontFamily = null,
+            scriptProfile = com.example.locale.ScriptProfile.DEVANAGARI
+        )
+        assertEquals(androidx.compose.ui.text.font.FontFamily.Default, hiFont)
+        val hiTypo = com.example.ui.theme.buildAppTypography(
+            preset = com.example.model.AppFontPreset.DEFAULT,
+            primaryFamily = hiFont,
+            monoFamily = hiFont,
+            scriptProfile = com.example.locale.ScriptProfile.DEVANAGARI
+        )
+        assertEquals(0f, hiTypo.labelSmall.letterSpacing.value, 0.001f)
+        assertEquals(0f, hiTypo.displayLarge.letterSpacing.value, 0.001f)
+        assertEquals(true, hiTypo.bodyMedium.platformStyle?.paragraphStyle?.includeFontPadding)
+
+        val viTypo = com.example.ui.theme.buildAppTypography(
+            preset = com.example.model.AppFontPreset.DEFAULT,
+            primaryFamily = androidx.compose.ui.text.font.FontFamily.Default,
+            monoFamily = androidx.compose.ui.text.font.FontFamily.Default,
+            scriptProfile = com.example.locale.ScriptProfile.EXTENDED_DIACRITIC_LATIN
+        )
+        assertEquals(0f, viTypo.labelLarge.letterSpacing.value, 0.001f)
+        assertEquals(true, viTypo.titleMedium.platformStyle?.paragraphStyle?.includeFontPadding)
+
+        // Multilingual Settings Search resolves gen_app_language
+        assertTrue(com.example.ui.settings.searchSettingsRegistry("language").any { it.id == "gen_app_language" })
+        assertTrue(com.example.ui.settings.searchSettingsRegistry("hindi").any { it.id == "gen_app_language" })
+        assertTrue(com.example.ui.settings.searchSettingsRegistry("deutsch").any { it.id == "gen_app_language" })
+        assertTrue(com.example.ui.settings.searchSettingsRegistry("日本語").any { it.id == "gen_app_language" })
+    }
 }

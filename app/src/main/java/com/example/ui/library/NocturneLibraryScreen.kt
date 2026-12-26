@@ -127,6 +127,7 @@ import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DoneAll
+import com.example.ui.components.OnyxAutoSizeText
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.History
@@ -10367,11 +10368,12 @@ private fun SelectionPinActionPill(
             tint = contentColor,
             modifier = Modifier.size(15.dp)
         )
-        Text(
+        OnyxAutoSizeText(
             text = label,
             fontFamily = SpaceGroteskFontFamily,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 11.sp,
+            maxFontSize = 11.sp,
+            minFontSize = 8.5.sp,
             color = contentColor,
             maxLines = 1,
             softWrap = false
@@ -10412,11 +10414,12 @@ private fun SelectionShareActionPill(
             tint = contentColor,
             modifier = Modifier.size(14.dp)
         )
-        Text(
+        OnyxAutoSizeText(
             text = "Share",
             fontFamily = SpaceGroteskFontFamily,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 11.sp,
+            maxFontSize = 11.sp,
+            minFontSize = 8.5.sp,
             color = contentColor,
             maxLines = 1,
             softWrap = false
@@ -10463,11 +10466,12 @@ private fun SelectionWatchedActionPill(
             tint = contentColor,
             modifier = Modifier.size(14.dp)
         )
-        Text(
+        OnyxAutoSizeText(
             text = label,
             fontFamily = SpaceGroteskFontFamily,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 11.sp,
+            maxFontSize = 11.sp,
+            minFontSize = 8.5.sp,
             color = contentColor,
             maxLines = 1,
             softWrap = false
@@ -10564,9 +10568,10 @@ private fun BatchActionButton(
             modifier = Modifier.size(16.dp)
         )
         Spacer(modifier = Modifier.height(3.dp))
-        Text(
+        OnyxAutoSizeText(
             text = label,
-            fontSize = 10.sp,
+            maxFontSize = 10.sp,
+            minFontSize = 8.5.sp,
             fontWeight = FontWeight.SemiBold,
             color = contentColor,
             maxLines = 1,

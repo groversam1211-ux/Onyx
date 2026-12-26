@@ -40,6 +40,7 @@ import com.example.model.HudAutoHideDelay
 import com.example.model.IndicatorSideLayout
 import com.example.model.LongPressAction
 import com.example.model.SingleTapAction
+import com.example.ui.components.OnyxAutoSizeText
 import com.example.ui.components.OnyxSwitch
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.SpaceGroteskFontFamily
@@ -392,11 +393,12 @@ private fun GesturesOptionPill(
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp)
     ) {
-        Text(
+        OnyxAutoSizeText(
             text = text,
             fontFamily = if (monospace) JetBrainsMonoFontFamily else SpaceGroteskFontFamily,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            fontSize = 11.sp,
+            maxFontSize = 11.sp,
+            minFontSize = 9.5.sp,
             color = textColor,
             maxLines = 1,
             softWrap = false,

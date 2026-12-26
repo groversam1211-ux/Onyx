@@ -439,6 +439,10 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(com.example.locale.OnyxLocaleManager.wrapContext(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         OnyxCrashLogger.install(applicationContext)
         window.setBackgroundDrawableResource(android.R.color.black)

@@ -125,6 +125,9 @@ android {
     compose = true
     buildConfig = true
   }
+  androidResources {
+    generateLocaleConfig = true
+  }
   testOptions { unitTests { isIncludeAndroidResources = true } }
   dependenciesInfo {
     includeInApk = false
