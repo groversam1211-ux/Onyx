@@ -1888,6 +1888,10 @@ class NocturnePrefs(context: Context) {
                 }.toSet().ifEmpty { NocturneGlobalSettings.DEFAULT_ASPECT_RATIOS }
             }
 
+            val hiddenPlayerToolIds = com.example.model.PlayerToolTile.sanitizeHiddenIds(
+                prefs.getStringSet(KEY_HIDDEN_PLAYER_TOOL_IDS, emptySet())
+            )
+
             return NocturneGlobalSettings(
                 appUiTheme = com.example.model.AppUiTheme.entries.find { it.name == appUiThemeRaw }
                     ?: com.example.model.AppUiTheme.PURE_ONYX,
@@ -2048,6 +2052,7 @@ class NocturnePrefs(context: Context) {
                 preferredSubtitleLanguage = prefs.getString("onyx_preferred_subtitle_lang", "")?.trim() ?: "",
                 autoLoadMatchingSrt = prefs.getBoolean("stage3_set_autoload_srt", true),
                 liveDecoderDebugOverlay = prefs.getBoolean("stage3_set_debug_overlay", false),
+                hiddenPlayerToolIds = hiddenPlayerToolIds,
                 showStartupAnimation = prefs.getBoolean(
                     "onyx_show_startup_animation",
                     prefs.getBoolean(KEY_SHOW_STARTUP_ANIMATION_FAST, true)
@@ -2173,6 +2178,10 @@ class NocturnePrefs(context: Context) {
                 .putString("onyx_preferred_subtitle_lang", value.preferredSubtitleLanguage.trim().lowercase(Locale.US))
                 .putBoolean("stage3_set_autoload_srt", value.autoLoadMatchingSrt)
                 .putBoolean("stage3_set_debug_overlay", value.liveDecoderDebugOverlay)
+                .putStringSet(
+                    KEY_HIDDEN_PLAYER_TOOL_IDS,
+                    com.example.model.PlayerToolTile.sanitizeHiddenIds(value.hiddenPlayerToolIds)
+                )
                 .putBoolean("onyx_show_startup_animation", value.showStartupAnimation)
                 .putBoolean(KEY_SHOW_STARTUP_ANIMATION_FAST, value.showStartupAnimation)
                 .apply()
@@ -3023,6 +3032,7 @@ class NocturnePrefs(context: Context) {
         internal const val KEY_MANUAL_ZOOM_GLOBAL_SCALE = "manual_zoom_scale_global"
         internal const val KEY_MANUAL_ZOOM_VIDEO_SCALES = "onyx_manual_zoom_video_scales_v1"
         internal const val KEY_SMART_CONTEXT_RESUME = "stage3_set_smart_context_resume"
+        internal const val KEY_HIDDEN_PLAYER_TOOL_IDS = "stage3_set_hidden_player_tool_ids"
         internal const val KEY_FOLDER_LAST_PLAYED_MAP = "folder_last_played_map_json"
         internal const val KEY_PLAYLIST_LAST_PLAYED_MAP = "playlist_last_played_map_json"
         internal const val MAX_CONTEXT_LAST_PLAYED_ENTRIES = 200

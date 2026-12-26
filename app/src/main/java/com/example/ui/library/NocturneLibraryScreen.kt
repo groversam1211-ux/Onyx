@@ -213,6 +213,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -7996,7 +7997,7 @@ internal fun OnyxBorderlessVideoRow(
                             start = 4.dp,
                             end = 4.dp,
                             top = 4.dp,
-                            bottom = if (hasProgressBar) 7.dp else 4.dp
+                            bottom = if (hasProgressBar) 8.dp else 4.dp
                         )
                         .clip(OnyxListBadgeShape4Dp)
                         .background(Color(0xCC000000))
@@ -8022,7 +8023,7 @@ internal fun OnyxBorderlessVideoRow(
                             start = 4.dp,
                             end = 4.dp,
                             top = 4.dp,
-                            bottom = if (hasProgressBar) 7.dp else 4.dp
+                            bottom = if (hasProgressBar) 8.dp else 4.dp
                         )
                         .clip(OnyxListBadgeShape4Dp)
                         .background(Color(0xCC000000))
@@ -8392,7 +8393,7 @@ private fun OnyxCinemaGridCard(
                             start = 6.dp,
                             end = 6.dp,
                             top = 6.dp,
-                            bottom = if (hasGridProgressBar) 9.dp else 6.dp
+                            bottom = if (hasGridProgressBar) 10.dp else 6.dp
                         )
                         .clip(OnyxListBadgeShape4Dp)
                         .background(Color(0xCC000000))
@@ -8415,7 +8416,7 @@ private fun OnyxCinemaGridCard(
                             start = 6.dp,
                             end = 6.dp,
                             top = 6.dp,
-                            bottom = if (hasGridProgressBar) 9.dp else 6.dp
+                            bottom = if (hasGridProgressBar) 10.dp else 6.dp
                         )
                         .clip(OnyxListBadgeShape4Dp)
                         .background(Color(0xCC000000))
@@ -9301,7 +9302,7 @@ private fun OnyxHistoryVideoRow(
                             start = 4.dp,
                             end = 4.dp,
                             top = 4.dp,
-                            bottom = if (hasHistoryProgressBar) 7.dp else 4.dp
+                            bottom = if (hasHistoryProgressBar) 8.dp else 4.dp
                         )
                         .clip(OnyxListBadgeShape4Dp)
                         .background(Color(0xCC000000))
@@ -9324,7 +9325,7 @@ private fun OnyxHistoryVideoRow(
                             start = 4.dp,
                             end = 4.dp,
                             top = 4.dp,
-                            bottom = if (hasHistoryProgressBar) 7.dp else 4.dp
+                            bottom = if (hasHistoryProgressBar) 8.dp else 4.dp
                         )
                         .clip(OnyxListBadgeShape4Dp)
                         .background(Color(0xCC000000))
@@ -10477,8 +10478,16 @@ private fun SelectionWatchedActionPill(
 internal fun resolveThumbnailDisplayProgress(video: VideoItem): Float = when {
     video.watchStatus == WatchStatus.WATCHED -> 1f
     video.watchStatus == WatchStatus.IN_PROGRESS && video.progressFraction > 0.01f ->
-        video.progressFraction.coerceIn(0.02f, 0.99f)
+        video.progressFraction.coerceIn(0.08f, 0.99f)
     else -> 0f
+}
+
+internal fun resolveThumbnailProgressFillColor(baseAccent: Color): Color {
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(baseAccent.toArgb(), hsv)
+    hsv[1] = if (hsv[1] > 0.08f) maxOf(hsv[1], 0.72f) else hsv[1]
+    hsv[2] = maxOf(hsv[2], 0.90f)
+    return Color(android.graphics.Color.HSVToColor(hsv))
 }
 
 @Composable
@@ -10488,19 +10497,9 @@ internal fun BoxScope.OnyxThumbnailProgressBar(video: VideoItem) {
     val onyxTheme = LocalOnyxThemeState.current
     val isM3E = onyxTheme.isMaterialExpressive
     val rawAccent = if (isM3E) onyxTheme.m3Primary else onyxTheme.accentColor
-    val fillColor = if (onyxTheme.isLightTheme && rawAccent.luminance() < 0.42f) {
-        var lifted = rawAccent
-        var step = 0
-        while (lifted.luminance() < 0.42f && step < 12) {
-            lifted = lerp(lifted, Color.White, 0.22f)
-            step++
-        }
-        lifted
-    } else {
-        rawAccent
-    }
+    val fillColor = resolveThumbnailProgressFillColor(rawAccent)
     val fillShape = if (displayProgress < 0.99f) {
-        RoundedCornerShape(topEnd = 1.5.dp, bottomEnd = 1.5.dp)
+        RoundedCornerShape(topEnd = 2.dp, bottomEnd = 2.dp)
     } else {
         androidx.compose.ui.graphics.RectangleShape
     }
@@ -10508,30 +10507,17 @@ internal fun BoxScope.OnyxThumbnailProgressBar(video: VideoItem) {
         modifier = Modifier
             .align(Alignment.BottomStart)
             .fillMaxWidth()
-            .height(8.dp)
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        Color.Black.copy(alpha = 0.55f)
-                    )
-                )
-            )
-    )
-    Box(
-        modifier = Modifier
-            .align(Alignment.BottomStart)
-            .fillMaxWidth()
-            .height(3.dp)
-            .then(
-                if (displayProgress < 1f) {
-                    Modifier.background(Color.White.copy(alpha = 0.34f))
-                } else {
-                    Modifier
-                }
-            )
+            .height(4.dp)
+            .background(Color.Black.copy(alpha = 0.72f))
             .testTag("video_thumbnail_progress_bar")
     ) {
+        if (displayProgress < 1f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.White.copy(alpha = 0.38f))
+            )
+        }
         Box(
             modifier = Modifier
                 .fillMaxHeight()

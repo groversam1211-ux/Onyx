@@ -478,4 +478,96 @@ class OnyxLockedInvariantsTest {
         assertTrue(searchItem!!.isToggle)
         assertEquals(com.example.model.SettingsCategory.LIST, searchItem.category)
     }
+
+    @Test
+    fun `resolveThumbnailProgressFillColor lifts dark muted teal and displayProgress enforces 8 percent floor`() {
+        val mutedTeal = androidx.compose.ui.graphics.Color(0xFF1F6A63)
+        val lifted = com.example.ui.library.resolveThumbnailProgressFillColor(mutedTeal)
+        val hsv = FloatArray(3)
+        val argb = android.graphics.Color.argb(
+            (lifted.alpha * 255f).toInt(),
+            (lifted.red * 255f).toInt(),
+            (lifted.green * 255f).toInt(),
+            (lifted.blue * 255f).toInt()
+        )
+        android.graphics.Color.colorToHSV(argb, hsv)
+        assertTrue("Expected vivid saturation >= 0.70f, got ${hsv[1]}", hsv[1] >= 0.70f)
+        assertTrue("Expected lifted value >= 0.88f, got ${hsv[2]}", hsv[2] >= 0.88f)
+
+        val unplayed = testVideoItem(10, "content://v/unplayed", 1_000_000L)
+        assertEquals(0f, com.example.ui.library.resolveThumbnailDisplayProgress(unplayed))
+
+        val earlyInProgress = testVideoItem(11, "content://v/early", 1_000_000L, lastPositionMs = 20_000L)
+        assertEquals(com.example.model.WatchStatus.IN_PROGRESS, earlyInProgress.watchStatus)
+        assertEquals(0.08f, com.example.ui.library.resolveThumbnailDisplayProgress(earlyInProgress))
+
+        val midpoint = testVideoItem(12, "content://v/mid", 1_000_000L, lastPositionMs = 450_000L)
+        assertEquals(0.45f, com.example.ui.library.resolveThumbnailDisplayProgress(midpoint), 0.001f)
+
+        val watched = testVideoItem(13, "content://v/done", 1_000_000L, explicitWatched = true)
+        assertEquals(1f, com.example.ui.library.resolveThumbnailDisplayProgress(watched))
+    }
+
+    @Test
+    fun `hiddenPlayerToolIds defaults empty, hides restores resets, and round-trips through backup`() {
+        assertTrue(NocturneGlobalSettings().hiddenPlayerToolIds.isEmpty())
+
+        val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>()
+        val prefs = com.example.data.NocturnePrefs(app)
+        prefs.getSharedPreferencesForBackup().edit().clear().commit()
+
+        val vm = com.example.ui.NocturneViewModel(app)
+        assertTrue(vm.globalSettings.value.hiddenPlayerToolIds.isEmpty())
+
+        vm.hidePlayerToolTile(com.example.model.PlayerToolTile.SHARE.id)
+        vm.hidePlayerToolTile(com.example.model.PlayerToolTile.NETWORK_STREAM.id)
+        vm.hidePlayerToolTile("non_existent_tool_id")
+        assertEquals(
+            setOf(
+                com.example.model.PlayerToolTile.SHARE.id,
+                com.example.model.PlayerToolTile.NETWORK_STREAM.id
+            ),
+            vm.globalSettings.value.hiddenPlayerToolIds
+        )
+        assertEquals(
+            setOf(
+                com.example.model.PlayerToolTile.SHARE.id,
+                com.example.model.PlayerToolTile.NETWORK_STREAM.id
+            ),
+            prefs.globalSettings.hiddenPlayerToolIds
+        )
+
+        vm.restorePlayerToolTile(com.example.model.PlayerToolTile.SHARE.id)
+        assertEquals(
+            setOf(com.example.model.PlayerToolTile.NETWORK_STREAM.id),
+            vm.globalSettings.value.hiddenPlayerToolIds
+        )
+
+        // Export & restore round-trip
+        val exported = com.example.data.NocturneBackupManager.exportBackup(prefs)
+        assertTrue(exported.json.contains(com.example.data.NocturnePrefs.KEY_HIDDEN_PLAYER_TOOL_IDS))
+        val parsed = com.example.data.NocturneBackupManager.parseAndValidateBackup(exported.json).getOrThrow()
+
+        prefs.getSharedPreferencesForBackup().edit().clear().commit()
+        com.example.data.NocturneBackupManager.applyBackup(prefs, parsed, includeHistory = false)
+        assertEquals(
+            setOf(com.example.model.PlayerToolTile.NETWORK_STREAM.id),
+            prefs.globalSettings.hiddenPlayerToolIds
+        )
+
+        // Reset clears all hidden tools
+        vm.resetHiddenPlayerToolTiles()
+        assertTrue(vm.globalSettings.value.hiddenPlayerToolIds.isEmpty())
+
+        // Legacy backup missing hidden tools key resets to emptySet()
+        prefs.globalSettings = prefs.globalSettings.copy(
+            hiddenPlayerToolIds = setOf(com.example.model.PlayerToolTile.EQUALIZER.id)
+        )
+        val legacyJson = """
+            {"app":"Onyx","schemaVersion":1,"exportedAtMs":1700000000000,"settings":{},"historyAndState":{}}
+        """.trimIndent()
+        val legacyParsed = com.example.data.NocturneBackupManager.parseAndValidateBackup(legacyJson).getOrThrow()
+        com.example.data.NocturneBackupManager.applyBackup(prefs, legacyParsed, includeHistory = false)
+        assertTrue(prefs.globalSettings.hiddenPlayerToolIds.isEmpty())
+    }
 }

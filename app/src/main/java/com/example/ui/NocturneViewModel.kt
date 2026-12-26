@@ -6887,6 +6887,29 @@ class NocturneViewModel @JvmOverloads constructor(
         }
     }
 
+    fun hidePlayerToolTile(toolId: String) {
+        if (toolId !in com.example.model.PlayerToolTile.ALL_IDS) return
+        updateGlobalSettings { current ->
+            if (toolId in current.hiddenPlayerToolIds) current
+            else current.copy(hiddenPlayerToolIds = current.hiddenPlayerToolIds + toolId)
+        }
+    }
+
+    fun restorePlayerToolTile(toolId: String) {
+        if (toolId !in com.example.model.PlayerToolTile.ALL_IDS) return
+        updateGlobalSettings { current ->
+            if (toolId !in current.hiddenPlayerToolIds) current
+            else current.copy(hiddenPlayerToolIds = current.hiddenPlayerToolIds - toolId)
+        }
+    }
+
+    fun resetHiddenPlayerToolTiles() {
+        updateGlobalSettings { current ->
+            if (current.hiddenPlayerToolIds.isEmpty()) current
+            else current.copy(hiddenPlayerToolIds = emptySet())
+        }
+    }
+
     fun updateGlobalSettings(transform: (NocturneGlobalSettings) -> NocturneGlobalSettings) {
         val prev = _globalSettings.value
         var updated = transform(prev)

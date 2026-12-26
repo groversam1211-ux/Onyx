@@ -5337,6 +5337,10 @@ fun NocturnePlayerScreen(
                         isAudioBoostActive = virtualVolume > 1.001f || isBoostEnabled,
                         isDisplayFilterActive = displaySettings.hasActiveColorGrading() ||
                             displaySettings.hasActiveGeometry(),
+                        hiddenToolIds = globalSettings.hiddenPlayerToolIds,
+                        onHideTool = { viewModel.hidePlayerToolTile(it) },
+                        onRestoreTool = { viewModel.restorePlayerToolTile(it) },
+                        onResetHiddenTools = { viewModel.resetHiddenPlayerToolTiles() },
                         onSelectDecoder = { playerEngine.switchDecoder(it) },
                         onCycleAspectRatio = {
                             val nextMode = playerEngine.cycleAspectRatio(isLandscape)

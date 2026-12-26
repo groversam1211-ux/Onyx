@@ -1,8 +1,10 @@
 package com.example.ui.player
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -55,6 +57,10 @@ import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -65,6 +71,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import com.example.ui.components.OnyxSwitch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -74,9 +81,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -118,7 +129,7 @@ private data class PowerGridItem(
     val onClick: () -> Unit
 )
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun MorePowerGridRightDrawer(
     activeDecoder: DecoderMode = DecoderMode.HW_PLUS,
@@ -135,6 +146,10 @@ fun MorePowerGridRightDrawer(
     isAbRepeatActive: Boolean = false,
     isAudioBoostActive: Boolean = false,
     isDisplayFilterActive: Boolean = false,
+    hiddenToolIds: Set<String> = emptySet(),
+    onHideTool: (String) -> Unit = {},
+    onRestoreTool: (String) -> Unit = {},
+    onResetHiddenTools: () -> Unit = {},
     onSelectDecoder: (DecoderMode) -> Unit = {},
     onCycleAspectRatio: () -> Unit,
     onOpenPlaybackSpeed: () -> Unit = {},
@@ -161,6 +176,8 @@ fun MorePowerGridRightDrawer(
     onToggleStatsForNerds: (Boolean) -> Unit = {},
     onClose: () -> Unit
 ) {
+    val haptic = LocalHapticFeedback.current
+    var isEditingTools by remember { mutableStateOf(false) }
     val gridTools = remember(
         aspectRatioMode,
         playbackSpeed,
@@ -294,11 +311,56 @@ fun MorePowerGridRightDrawer(
         }
     }
 
+    val visibleTools = remember(gridTools, hiddenToolIds) {
+        gridTools.filter { it.id !in hiddenToolIds }
+    }
+    val hiddenTools = remember(gridTools, hiddenToolIds) {
+        gridTools.filter { it.id in hiddenToolIds }
+    }
+
+    val drawerTheme = LocalOnyxThemeState.current
+    val isM3eDrawer = drawerTheme.isMaterialExpressive ||
+        drawerTheme.playerControlsTheme == com.example.model.PlayerControlsTheme.MATERIAL_EXPRESSIVE
+    val m3DrawerTokens = remember(drawerTheme.cinemaSafeAccent, drawerTheme.m3Primary, isM3eDrawer) {
+        if (isM3eDrawer) resolveM3eCinemaTokens(drawerTheme.cinemaSafeAccent, drawerTheme.m3Primary) else null
+    }
+    val accentBg = m3DrawerTokens?.primary ?: drawerTheme.cinemaSafeAccent
+    val accentFg = if (accentBg.luminance() > 0.5f) Color.Black else Color.White
+
     PlayerFloatingSideTile(
         title = "Tools",
         icon = Icons.Default.Tune,
-        onClose = onClose,
+        onClose = {
+            isEditingTools = false
+            onClose()
+        },
         useLazyContainer = true,
+        titleTrailingContent = {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (isEditingTools) accentBg
+                        else (m3DrawerTokens?.closeButtonBg ?: Color.White.copy(alpha = 0.14f))
+                    )
+                    .clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        isEditingTools = !isEditingTools
+                    }
+                    .testTag("tools_edit_toggle_button")
+            ) {
+                Icon(
+                    imageVector = if (isEditingTools) Icons.Rounded.Check else Icons.Rounded.Edit,
+                    contentDescription = if (isEditingTools) "Done Editing Tools" else "Edit Tools",
+                    tint = if (isEditingTools) accentFg
+                    else (m3DrawerTokens?.onSurfaceVariant ?: Color.White.copy(alpha = 0.88f)),
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        },
         modifier = Modifier.testTag("more_power_grid_drawer")
     ) {
         LazyColumn(
@@ -310,17 +372,30 @@ fun MorePowerGridRightDrawer(
         ) {
             item(key = "tools_top_grid") {
                 val isPortraitBottomSheet = LocalIsPortraitPlayerBottomSheet.current
-                val m3GridTheme = LocalOnyxThemeState.current
-                val isM3eGrid = m3GridTheme.isMaterialExpressive ||
-                    m3GridTheme.playerControlsTheme == com.example.model.PlayerControlsTheme.MATERIAL_EXPRESSIVE
-                val m3Grid = remember(m3GridTheme.cinemaSafeAccent, m3GridTheme.m3Primary, isM3eGrid) {
-                    if (isM3eGrid) resolveM3eCinemaTokens(m3GridTheme.cinemaSafeAccent, m3GridTheme.m3Primary) else null
-                }
-                if (isPortraitBottomSheet || isM3eGrid) {
-                    // Full-width 4-column equal-weight shortcut grid (prevents ellipsis and bottom clipping)
-                    val rows = remember(gridTools) { gridTools.chunked(4) }
+                val m3Grid = m3DrawerTokens
+                val isM3eGrid = isM3eDrawer
+                if (visibleTools.isEmpty()) {
+                    Text(
+                        text = "All tools hidden — tap below to restore",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontSize = 12.sp,
+                        color = m3Grid?.onSurfaceVariant ?: Color.White.copy(alpha = 0.65f),
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 18.dp, horizontal = 8.dp)
+                            .testTag("tools_all_hidden_caption")
+                    )
+                } else {
+                    val rows = remember(visibleTools) { visibleTools.chunked(4) }
                     Column(
-                        verticalArrangement = Arrangement.spacedBy(if (isPortraitBottomSheet) 10.dp else 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(
+                            when {
+                                isPortraitBottomSheet -> 10.dp
+                                isM3eGrid -> 6.dp
+                                else -> 12.dp
+                            }
+                        ),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         rows.forEach { rowTools ->
@@ -335,9 +410,24 @@ fun MorePowerGridRightDrawer(
                                         modifier = Modifier
                                             .weight(1f)
                                             .clip(RoundedCornerShape(14.dp))
-                                            .clickable { tool.onClick() }
+                                            .combinedClickable(
+                                                onClick = {
+                                                    if (isEditingTools) {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        onHideTool(tool.id)
+                                                    } else {
+                                                        tool.onClick()
+                                                    }
+                                                },
+                                                onLongClick = {
+                                                    if (!isEditingTools) {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                        isEditingTools = true
+                                                    }
+                                                }
+                                            )
                                             .padding(
-                                                vertical = if (isPortraitBottomSheet) 4.dp else 2.dp,
+                                                vertical = if (isPortraitBottomSheet || !isM3eGrid) 4.dp else 2.dp,
                                                 horizontal = 2.dp
                                             )
                                             .testTag("power_grid_${tool.id}")
@@ -364,7 +454,7 @@ fun MorePowerGridRightDrawer(
                                             ) {
                                                 Icon(
                                                     imageVector = tool.icon,
-                                                    contentDescription = tool.label,
+                                                    contentDescription = if (isEditingTools) "Hide ${tool.label}" else tool.label,
                                                     tint = when {
                                                         m3Grid != null && tool.isActive -> m3Grid.onPrimaryContainer
                                                         m3Grid != null -> m3Grid.onSurface
@@ -374,7 +464,29 @@ fun MorePowerGridRightDrawer(
                                                 )
                                             }
 
-                                            if (tool.badgeText != null) {
+                                            if (isEditingTools) {
+                                                Box(
+                                                    contentAlignment = Alignment.Center,
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .size(18.dp)
+                                                        .clip(CircleShape)
+                                                        .background(Color(0xFF2B2D33))
+                                                        .border(
+                                                            1.2.dp,
+                                                            m3Grid?.surfaceContainerLow ?: Color.Black.copy(alpha = 0.85f),
+                                                            CircleShape
+                                                        )
+                                                        .testTag("hide_badge_${tool.id}")
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Remove,
+                                                        contentDescription = "Hide",
+                                                        tint = Color.White,
+                                                        modifier = Modifier.size(12.dp)
+                                                    )
+                                                }
+                                            } else if (tool.badgeText != null) {
                                                 val badgeShape = if (isM3eGrid) RoundedCornerShape(50) else RoundedCornerShape(6.dp)
                                                 Box(
                                                     modifier = Modifier
@@ -404,7 +516,7 @@ fun MorePowerGridRightDrawer(
                                             }
                                         }
 
-                                        Spacer(modifier = Modifier.height(if (isPortraitBottomSheet) 5.dp else 3.dp))
+                                        Spacer(modifier = Modifier.height(if (isPortraitBottomSheet || !isM3eGrid) 5.dp else 3.dp))
                                         Text(
                                             text = tool.label,
                                             fontSize = if (isM3eGrid && isPortraitBottomSheet) 11.5.sp else 11.sp,
@@ -412,8 +524,8 @@ fun MorePowerGridRightDrawer(
                                             fontWeight = FontWeight.Medium,
                                             color = m3Grid?.onSurface ?: Color.White,
                                             textAlign = TextAlign.Center,
-                                            maxLines = 2,
-                                            softWrap = true,
+                                            maxLines = if (isPortraitBottomSheet || isM3eGrid) 2 else 1,
+                                            softWrap = isPortraitBottomSheet || isM3eGrid,
                                             overflow = if (isM3eGrid) TextOverflow.Visible else TextOverflow.Ellipsis
                                         )
                                     }
@@ -421,75 +533,6 @@ fun MorePowerGridRightDrawer(
                                 repeat(4 - rowTools.size) {
                                     Spacer(modifier = Modifier.weight(1f))
                                 }
-                            }
-                        }
-                    }
-                } else {
-                    // 1. 4-COLUMN GRID OF CIRCULAR OUTLINE BUTTONS (non-M3E landscape unchanged)
-                    FlowRow(
-                        maxItemsInEachRow = 4,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        gridTools.forEach { tool ->
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier
-                                    .width(68.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .clickable { tool.onClick() }
-                                    .padding(vertical = 4.dp)
-                                    .testTag("power_grid_${tool.id}")
-                            ) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier.size(48.dp)
-                                ) {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .size(46.dp)
-                                            .clip(CircleShape)
-                                            .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
-                                    ) {
-                                        Icon(
-                                            imageVector = tool.icon,
-                                            contentDescription = tool.label,
-                                            tint = Color.White,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-
-                                    if (tool.badgeText != null) {
-                                        Box(
-                                            modifier = Modifier
-                                                .align(Alignment.TopEnd)
-                                                .clip(RoundedCornerShape(6.dp))
-                                                .background(Color.White)
-                                                .padding(horizontal = 4.dp, vertical = 1.dp)
-                                        ) {
-                                            Text(
-                                                text = tool.badgeText,
-                                                fontFamily = JetBrainsMonoFontFamily,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 7.sp,
-                                                color = Color.Black
-                                            )
-                                        }
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.height(5.dp))
-                                Text(
-                                    text = tool.label,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = Color.White,
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
                             }
                         }
                     }
@@ -602,6 +645,207 @@ fun MorePowerGridRightDrawer(
                     testTag = actionItem.id,
                     onClick = actionItem.onClick
                 )
+            }
+
+            // 4. BOTTOM HIDDEN TOOLS TRAY (Full 4-column restore grid when editing; subtle footer pill when viewing)
+            if (isEditingTools) {
+                item(key = "tools_hidden_tray") {
+                    val isPortraitBottomSheet = LocalIsPortraitPlayerBottomSheet.current
+                    val m3Grid = m3DrawerTokens
+                    val isM3eGrid = isM3eDrawer
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp)
+                            .testTag("tools_hidden_tray_section")
+                    ) {
+                        HorizontalDivider(
+                            color = m3Grid?.hudHairline ?: Color.White.copy(alpha = 0.14f),
+                            thickness = 0.6.dp
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 10.dp)
+                        ) {
+                            Text(
+                                text = "HIDDEN TOOLS",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 10.5.sp,
+                                letterSpacing = 1.sp,
+                                color = m3Grid?.onSurfaceVariant ?: Color.White.copy(alpha = 0.65f)
+                            )
+                            if (hiddenTools.isNotEmpty()) {
+                                Text(
+                                    text = "Reset",
+                                    fontFamily = SpaceGroteskFontFamily,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 12.sp,
+                                    color = accentBg,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onResetHiddenTools()
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                        .testTag("tools_reset_hidden_button")
+                                )
+                            }
+                        }
+                        if (hiddenTools.isEmpty()) {
+                            Text(
+                                text = "Tap any icon above to hide it here",
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontSize = 12.sp,
+                                color = m3Grid?.onSurfaceVariant ?: Color.White.copy(alpha = 0.55f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 8.dp)
+                                    .testTag("tools_hidden_empty_caption")
+                            )
+                        } else {
+                            val hiddenRows = remember(hiddenTools) { hiddenTools.chunked(4) }
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(if (isPortraitBottomSheet) 10.dp else 8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                hiddenRows.forEach { rowTools ->
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        verticalAlignment = Alignment.Top,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        rowTools.forEach { tool ->
+                                            Column(
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .alpha(0.72f)
+                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .clickable {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        onRestoreTool(tool.id)
+                                                    }
+                                                    .padding(
+                                                        vertical = if (isPortraitBottomSheet || !isM3eGrid) 4.dp else 2.dp,
+                                                        horizontal = 2.dp
+                                                    )
+                                                    .testTag("hidden_power_grid_${tool.id}")
+                                            ) {
+                                                Box(
+                                                    contentAlignment = Alignment.Center,
+                                                    modifier = Modifier.size(if (isPortraitBottomSheet) 50.dp else 48.dp)
+                                                ) {
+                                                    Box(
+                                                        contentAlignment = Alignment.Center,
+                                                        modifier = Modifier
+                                                            .size(46.dp)
+                                                            .clip(if (isM3eGrid) RoundedCornerShape(18.dp) else CircleShape)
+                                                            .then(
+                                                                if (m3Grid != null) {
+                                                                    Modifier.background(m3Grid.surfaceContainerHigh)
+                                                                } else {
+                                                                    Modifier.border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                                                                }
+                                                            )
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = tool.icon,
+                                                            contentDescription = "Restore ${tool.label}",
+                                                            tint = m3Grid?.onSurface ?: Color.White,
+                                                            modifier = Modifier.size(20.dp)
+                                                        )
+                                                    }
+                                                    Box(
+                                                        contentAlignment = Alignment.Center,
+                                                        modifier = Modifier
+                                                            .align(Alignment.TopEnd)
+                                                            .size(18.dp)
+                                                            .clip(CircleShape)
+                                                            .background(accentBg)
+                                                            .border(
+                                                                1.2.dp,
+                                                                m3Grid?.surfaceContainerLow ?: Color.Black.copy(alpha = 0.85f),
+                                                                CircleShape
+                                                            )
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Add,
+                                                            contentDescription = "Restore",
+                                                            tint = accentFg,
+                                                            modifier = Modifier.size(12.dp)
+                                                        )
+                                                    }
+                                                }
+                                                Spacer(modifier = Modifier.height(if (isPortraitBottomSheet || !isM3eGrid) 5.dp else 3.dp))
+                                                Text(
+                                                    text = tool.label,
+                                                    fontSize = if (isM3eGrid && isPortraitBottomSheet) 11.5.sp else 11.sp,
+                                                    lineHeight = if (isM3eGrid && isPortraitBottomSheet) 14.sp else 13.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = m3Grid?.onSurface ?: Color.White,
+                                                    textAlign = TextAlign.Center,
+                                                    maxLines = if (isPortraitBottomSheet || isM3eGrid) 2 else 1,
+                                                    softWrap = isPortraitBottomSheet || isM3eGrid,
+                                                    overflow = if (isM3eGrid) TextOverflow.Visible else TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                        repeat(4 - rowTools.size) {
+                                            Spacer(modifier = Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if (hiddenTools.isNotEmpty()) {
+                item(key = "tools_hidden_footer_pill") {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 12.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(CircleShape)
+                                .background(m3DrawerTokens?.surfaceContainerHigh ?: Color.White.copy(alpha = 0.10f))
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    isEditingTools = true
+                                }
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                                .testTag("tools_hidden_footer_edit")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = null,
+                                tint = m3DrawerTokens?.onSurfaceVariant ?: Color.White.copy(alpha = 0.72f),
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = "${hiddenTools.size} hidden • Edit",
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 11.5.sp,
+                                color = m3DrawerTokens?.onSurfaceVariant ?: Color.White.copy(alpha = 0.78f),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
             }
         }
     }

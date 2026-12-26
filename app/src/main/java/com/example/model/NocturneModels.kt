@@ -1086,6 +1086,34 @@ enum class PerformanceEffectsPreset(
     }
 }
 
+enum class PlayerToolTile(val id: String) {
+    ASPECT_RATIO("aspect_ratio"),
+    SPEED("playback_speed"),
+    DISPLAY("display_settings"),
+    PLAYLISTS("playlists"),
+    NETWORK_STREAM("network_stream"),
+    FILE_INFO("information"),
+    SHARE("share"),
+    EQUALIZER("equalizer"),
+    SLEEP_TIMER("sleep_timer"),
+    LOOP_AB("ab_repeat"),
+    AUDIO_BOOST("audio_boost"),
+    CUSTOMIZE_HUD("customize_ribbon");
+
+    companion object {
+        val ALL_IDS: Set<String> = entries.map { it.id }.toSet()
+
+        fun sanitizeHiddenIds(rawIds: Iterable<String>?): Set<String> {
+            if (rawIds == null) return emptySet()
+            return rawIds
+                .asSequence()
+                .map { it.trim() }
+                .filter { it in ALL_IDS }
+                .toCollection(LinkedHashSet())
+        }
+    }
+}
+
 @Immutable
 data class NocturneGlobalSettings(
     // UI & Themes settings
@@ -1156,6 +1184,7 @@ data class NocturneGlobalSettings(
     val resumeMode: ResumeMode = ResumeMode.RESUME_AUTOMATICALLY,
     val enabledAspectRatios: Set<String> = DEFAULT_ASPECT_RATIOS,
     val rememberState: RememberStateConfig = RememberStateConfig(),
+    val hiddenPlayerToolIds: Set<String> = emptySet(),
 
     // B2. Settings -> Background & PiP
     val backgroundPipBehavior: BackgroundPipBehavior = BackgroundPipBehavior.AUTO_PIP,

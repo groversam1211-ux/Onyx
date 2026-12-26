@@ -348,6 +348,9 @@ object NocturneBackupManager {
         if (NocturnePrefs.KEY_SMART_CONTEXT_RESUME !in backup.settingsEntries) {
             editor.remove(NocturnePrefs.KEY_SMART_CONTEXT_RESUME)
         }
+        if (NocturnePrefs.KEY_HIDDEN_PLAYER_TOOL_IDS !in backup.settingsEntries) {
+            editor.remove(NocturnePrefs.KEY_HIDDEN_PLAYER_TOOL_IDS)
+        }
         backup.settingsEntries.forEach { (key, typedVal) ->
             if (!isDenylistedBackupKey(key)) {
                 writeTypedValue(editor, key, typedVal)

@@ -135,6 +135,7 @@ fun PlayerFloatingSideTile(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
     useLazyContainer: Boolean = false,
+    titleTrailingContent: (@Composable () -> Unit)? = null,
     headerTrailingContent: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
@@ -160,18 +161,27 @@ fun PlayerFloatingSideTile(
                         .fillMaxWidth()
                         .padding(bottom = 12.dp)
                 ) {
-                    Text(
-                        text = title,
-                        fontFamily = SpaceGroteskFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 19.sp,
-                        color = m3Tokens?.onSurface ?: Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .weight(1f)
                             .padding(end = 8.dp)
-                    )
+                    ) {
+                        Text(
+                            text = title,
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 19.sp,
+                            color = m3Tokens?.onSurface ?: Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (titleTrailingContent != null) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            titleTrailingContent()
+                        }
+                    }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -277,16 +287,27 @@ fun PlayerFloatingSideTile(
                     .fillMaxWidth()
                     .padding(bottom = 14.dp)
             ) {
-                Text(
-                    text = title,
-                    fontFamily = SpaceGroteskFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 20.sp,
-                    color = m3Tokens?.onSurface ?: Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp)
+                ) {
+                    Text(
+                        text = title,
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 20.sp,
+                        color = m3Tokens?.onSurface ?: Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (titleTrailingContent != null) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        titleTrailingContent()
+                    }
+                }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
