@@ -1312,6 +1312,12 @@ internal fun FrostedPocketFolderCard(
         derivedStateOf { latestIsSelected.value || selectionProgressState.value > 0.005f }
     }
     val interactionSource = remember { MutableInteractionSource() }
+    val isFrostedPressed by interactionSource.collectIsPressedAsState()
+    val isStrahlSheenEnabled = onyxTheme.glassStyle == HudGlassStyle.STRAHL_GLASS && onyxTheme.enableFolderEffects
+    val strahlSheenProgress = rememberStrahlPressSheenProgress(
+        isPressed = isFrostedPressed,
+        enabled = isStrahlSheenEnabled
+    )
     val accentColor = if (onyxTheme.isMaterialExpressive) onyxTheme.m3Primary else onyxTheme.accentColor
     val m3eEnabled = onyxTheme.isMaterialExpressive && onyxTheme.enableFolderEffects
     val m3eSeedColor = rememberCachedThumbnailSeedColor(
@@ -1472,6 +1478,12 @@ internal fun FrostedPocketFolderCard(
                     }
                     onDrawWithContent {
                         drawContent()
+                        if (isStrahlSheenEnabled && strahlSheenProgress.value > 0.001f && strahlSheenProgress.value < 0.999f) {
+                            drawStrahlDiagonalSheen(
+                                progress = strahlSheenProgress.value,
+                                isLight = onyxTheme.isLightTheme
+                            )
+                        }
                         val p = selectionProgressState.value
                         if (p > 0.001f) {
                             drawPath(borderPath, color = accentColor.copy(alpha = p), style = stroke)
@@ -2347,6 +2359,11 @@ internal fun TabbedPocketFolderCard(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val folderEffectsEnabled = onyxTheme.enableFolderEffects
+    val isStrahlSheenEnabled = onyxTheme.glassStyle == HudGlassStyle.STRAHL_GLASS && folderEffectsEnabled
+    val strahlSheenProgress = rememberStrahlPressSheenProgress(
+        isPressed = isPressed,
+        enabled = isStrahlSheenEnabled
+    )
     val pressScale by animateFloatAsState(
         targetValue = if (folderEffectsEnabled && isPressed) 0.975f else 1f,
         animationSpec = if (folderEffectsEnabled) spring(stiffness = 620f, dampingRatio = 0.72f) else snap(),
@@ -2491,6 +2508,15 @@ internal fun TabbedPocketFolderCard(
                 modifier = Modifier
                     .fillMaxSize()
                     .clip(frontFlapShape)
+                    .drawWithContent {
+                        drawContent()
+                        if (isStrahlSheenEnabled && strahlSheenProgress.value > 0.001f && strahlSheenProgress.value < 0.999f) {
+                            drawStrahlDiagonalSheen(
+                                progress = strahlSheenProgress.value,
+                                isLight = onyxTheme.isLightTheme
+                            )
+                        }
+                    }
             ) {
                 if (onyxTheme.isPureGlassActive) {
                     val isPureGlassTheme = onyxTheme.appUiTheme == AppUiTheme.PURE_GLASS
@@ -3504,3 +3530,49 @@ private fun SleevePocketFolderCardContent(
         }
     }
 }
+
+@Composable
+private fun rememberStrahlPressSheenProgress(
+    isPressed: Boolean,
+    enabled: Boolean
+): Animatable<Float, *> {
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(isPressed, enabled) {
+        if (enabled && isPressed) {
+            progress.snapTo(0f)
+            progress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = 280,
+                    easing = androidx.compose.animation.core.FastOutSlowInEasing
+                )
+            )
+            progress.snapTo(0f)
+        } else if (!enabled && progress.value != 0f) {
+            progress.snapTo(0f)
+        }
+    }
+    return progress
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawStrahlDiagonalSheen(
+    progress: Float,
+    isLight: Boolean
+) {
+    val w = size.width
+    val h = size.height
+    val bandW = w * 0.42f
+    val startX = -bandW + (w + bandW * 2f) * progress
+    val slant = h * 0.45f
+    val peakColor = if (isLight) Color(0x52FFF5DF) else Color(0x36F4E3B8)
+    drawRect(
+        brush = Brush.linearGradient(
+            0.0f to Color.Transparent,
+            0.5f to peakColor,
+            1.0f to Color.Transparent,
+            start = Offset(startX - slant * 0.5f, 0f),
+            end = Offset(startX + bandW + slant * 0.5f, h)
+        )
+    )
+}
+

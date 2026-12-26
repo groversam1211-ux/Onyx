@@ -1,24 +1,38 @@
 package com.example.ui.theme
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseInOutSine
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -32,14 +46,23 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.random.Random
 
 /**
  * Extended palette tokens for the Aureole theme suite.
@@ -136,9 +159,10 @@ fun resolveEndeHudTokens(): EndeHudTokens = DefaultEndeHudTokens
 fun AureoleScarfMark(
     isLight: Boolean,
     enableMotion: Boolean = false,
+    extraTasselSwayDeg: Float = 0f,
     modifier: Modifier = Modifier
 ) {
-    val swayDegrees = if (enableMotion) {
+    val swayDegrees = (if (enableMotion) {
         val transition = rememberInfiniteTransition(label = "aureoleScarfSway")
         val angle by transition.animateFloat(
             initialValue = -2.5f,
@@ -152,7 +176,7 @@ fun AureoleScarfMark(
         angle
     } else {
         0f
-    }
+    }) + extraTasselSwayDeg
 
     val palette = resolveAureoleExtraColors(isLight)
     val baseFill = palette.scarfBlue
@@ -281,8 +305,9 @@ fun AureoleScarfMark(
 }
 
 /**
- * Wordmark lockup pairing the ONYX lettering with the scarf hugging the lower-left curve of 'O'.
- * Ready for Phase 2 Home header wiring.
+ * Wordmark lockup rendering `"ONYX"` as a single continuous [Text] with native kerning
+ * (ZERO artificial gap between 'O' and 'NYX'), anchoring an enlarged (~24% bigger)
+ * unclipped [AureoleScarfMark] directly around the visual bounds of 'O'.
  */
 @Composable
 fun AureoleScarfedWordmark(
@@ -290,36 +315,79 @@ fun AureoleScarfedWordmark(
     textColor: Color,
     enableMotion: Boolean = false,
     fontSize: TextUnit = 22.sp,
+    showScarf: Boolean = true,
+    scarfRotationDeg: Float = 0f,
+    scarfOffsetYDp: Dp = 0.dp,
+    extraTasselSwayDeg: Float = 0f,
+    onScarfAnchorRootCenter: ((Offset) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier
-    ) {
-        Box(contentAlignment = Alignment.BottomStart) {
-            Text(
-                text = "O",
-                color = textColor,
-                fontSize = fontSize,
-                fontWeight = FontWeight.Black,
-                letterSpacing = 1.sp
-            )
-            AureoleScarfMark(
-                isLight = isLight,
-                enableMotion = enableMotion,
-                modifier = Modifier
-                    .width(24.dp)
-                    .height(17.dp)
-                    .offset(x = (-4).dp, y = 4.dp)
-            )
+    val density = LocalDensity.current
+    var oBounds by remember { mutableStateOf<Rect?>(null) }
+    var wordmarkCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+
+    val scarfW = 30.dp
+    val scarfH = 21.dp
+    val scarfWPx = with(density) { scarfW.toPx() }
+    val scarfHPx = with(density) { scarfH.toPx() }
+
+    val defaultAnchorX = with(density) { (-3.5).dp.toPx() }
+    val defaultAnchorY = with(density) { 11.dp.toPx() }
+
+    val anchorTopLeftX = oBounds?.let { it.center.x - scarfWPx * 0.48f } ?: defaultAnchorX
+    val anchorTopLeftY = oBounds?.let { it.bottom - scarfHPx * 0.66f } ?: defaultAnchorY
+
+    LaunchedEffect(wordmarkCoords, oBounds) {
+        val coords = wordmarkCoords
+        if (coords != null && coords.isAttached && onScarfAnchorRootCenter != null) {
+            val localCenter = Offset(anchorTopLeftX + scarfWPx * 0.5f, anchorTopLeftY + scarfHPx * 0.5f)
+            onScarfAnchorRootCenter(coords.localToRoot(localCenter))
         }
+    }
+
+    Box(
+        contentAlignment = Alignment.CenterStart,
+        modifier = modifier.onGloballyPositioned { coords ->
+            wordmarkCoords = coords
+            if (coords.isAttached && onScarfAnchorRootCenter != null) {
+                val localCenter = Offset(anchorTopLeftX + scarfWPx * 0.5f, anchorTopLeftY + scarfHPx * 0.5f)
+                onScarfAnchorRootCenter(coords.localToRoot(localCenter))
+            }
+        }
+    ) {
         Text(
-            text = "NYX",
+            text = "ONYX",
             color = textColor,
             fontSize = fontSize,
             fontWeight = FontWeight.Black,
-            letterSpacing = 2.sp
+            letterSpacing = 2.sp,
+            onTextLayout = { layoutResult ->
+                if (layoutResult.layoutInput.text.isNotEmpty()) {
+                    oBounds = layoutResult.getBoundingBox(0)
+                }
+            }
         )
+        if (showScarf) {
+            AureoleScarfMark(
+                isLight = isLight,
+                enableMotion = enableMotion,
+                extraTasselSwayDeg = extraTasselSwayDeg,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .offset {
+                        IntOffset(
+                            x = anchorTopLeftX.roundToInt(),
+                            y = (anchorTopLeftY + scarfOffsetYDp.toPx()).roundToInt()
+                        )
+                    }
+                    .graphicsLayer {
+                        clip = false
+                        rotationZ = scarfRotationDeg
+                    }
+                    .width(scarfW)
+                    .height(scarfH)
+            )
+        }
     }
 }
 
@@ -336,7 +404,8 @@ fun DrawScope.drawEraSliderThumbAndTrack(
     trackHeightPx: Float = 4.dp.toPx(),
     thumbCenterY: Float = size.height / 2f,
     startX: Float = 0f,
-    endX: Float = size.width
+    endX: Float = size.width,
+    enableCometStardust: Boolean = true
 ) {
     val totalW = (endX - startX).coerceAtLeast(1f)
     val clampedProgress = progress.coerceIn(0f, 1f)
@@ -440,6 +509,28 @@ fun DrawScope.drawEraSliderThumbAndTrack(
         radius = orbR * 0.25f,
         center = Offset(thumbX - orbR * 0.30f, thumbCenterY - orbR * 0.30f)
     )
+
+    // 5. Drag-only comet stardust trailing smoothly behind the crescent-ruby orb (zero idle cost)
+    if (isDragging && enableCometStardust) {
+        val frost = Color(0xFF8EC5E2)
+        val phase = thumbX * 0.17f
+        val dustCount = 5
+        for (i in 1..dustCount) {
+            val t = i.toFloat() / dustCount.toFloat()
+            val dx = -(orbR * 1.45f + i * 7.2.dp.toPx())
+            val dy = sin(phase + i * 1.65f) * (3.6.dp.toPx() * (0.45f + t * 0.55f))
+            val dustX = thumbX + dx
+            if (dustX < startX) continue
+            val dustColor = if (i % 2 == 1) goldColor else frost
+            val alpha = (1f - t * 0.82f) * 0.72f
+            val r = (2.1f - t * 1.0f).dp.toPx()
+            drawCircle(
+                color = dustColor.copy(alpha = alpha),
+                radius = r,
+                center = Offset(dustX, thumbCenterY + dy)
+            )
+        }
+    }
 }
 
 /**
@@ -1190,3 +1281,266 @@ fun AureoleMimicChestDoodle(
         drawFourPointStar(Offset(w * 0.22f, h * 0.23f), outerRadius = 3.2.dp.toPx(), innerRadius = 0.9.dp.toPx(), color = palette.scarfBlue)
     }
 }
+
+/**
+ * Themed Aureole Parchment / Starlight toast note replacing harsh matte-black system Toasts.
+ * Light Mode: frosted cream linen (#FAF7F0 @ 94%), crisp antique-gold hairline (#DFD4BE), slate ink.
+ * Dark Mode: frosted moonlit stone (#1D212D @ 92%), gold rim (#DDB668 @ 42%), candlelit cream ink.
+ */
+@Composable
+fun AureoleParchmentToast(
+    message: String,
+    isLight: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val shape = RoundedCornerShape(16.dp)
+    val bgColor = if (isLight) Color(0xF0FAF7F0) else Color(0xEB1D212D)
+    val borderColor = if (isLight) Color(0xFFDFD4BE) else Color(0x6BDDB668)
+    val textColor = if (isLight) Color(0xFF2A2D36) else Color(0xFFEFECE4)
+    val starColor = if (isLight) Color(0xFFC49A45) else Color(0xFFDDB668)
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier
+            .widthIn(max = 320.dp)
+            .shadow(
+                elevation = if (isLight) 6.dp else 8.dp,
+                shape = shape,
+                ambientColor = if (isLight) Color(0x285B4A2E) else Color(0x55000000),
+                spotColor = if (isLight) Color(0x225B4A2E) else Color(0x66000000)
+            )
+            .background(bgColor, shape)
+            .border(1.dp, borderColor, shape)
+            .padding(horizontal = 15.dp, vertical = 10.dp)
+    ) {
+        Text(
+            text = "✦",
+            color = starColor,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Text(
+            text = message,
+            color = textColor,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            lineHeight = 17.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+/**
+ * Restrained in-place Blue-Moon pull-to-refresh bloom indicator.
+ * Renders a compact horizontal trio of 5-petal pale-blue flowers with antique-gold dot centers.
+ * Strictly NO falling leaves, NO falling petals, and NO particle scatter.
+ */
+@Composable
+fun AureolePullRefreshBloom(
+    pullFraction: Float,
+    isRefreshing: Boolean,
+    isLight: Boolean,
+    enableMotion: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val palette = resolveAureoleExtraColors(isLight)
+    val pulseFactor = if (isRefreshing && enableMotion) {
+        val transition = rememberInfiniteTransition(label = "aureolePullBloom")
+        val p by transition.animateFloat(
+            initialValue = 0.90f,
+            targetValue = 1.10f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1400, easing = EaseInOutSine),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "aureolePullBloomPulse"
+        )
+        p
+    } else {
+        1f
+    }
+
+    val clamped = if (isRefreshing) 1f else pullFraction.coerceIn(0f, 1f)
+    val alphaBase = ((clamped - 0.08f) / 0.42f).coerceIn(0f, 1f)
+
+    Canvas(
+        modifier = modifier
+            .width(64.dp)
+            .height(28.dp)
+            .graphicsLayer {
+                alpha = alphaBase
+                val baseScale = if (isRefreshing) pulseFactor else (0.58f + 0.42f * clamped)
+                scaleX = baseScale
+                scaleY = baseScale
+            }
+    ) {
+        val cx = size.width / 2f
+        val cy = size.height / 2f
+        val petalBlue = if (isLight) Color(0xFF83B4CE) else Color(0xFF9ACCE6)
+        val dotGold = palette.staffGold
+
+        // Left & right smaller flanking blooms emerge slightly after center bloom
+        val sideProgress = ((clamped - 0.25f) / 0.75f).coerceIn(0f, 1f)
+        if (sideProgress > 0.05f) {
+            val sideR = 5.4.dp.toPx() * (0.45f + 0.55f * sideProgress)
+            drawBlueMoonBloom(
+                center = Offset(cx - 17.dp.toPx(), cy + 2.dp.toPx()),
+                radius = sideR,
+                rotationDeg = -18f,
+                petalColor = petalBlue.copy(alpha = 0.80f * sideProgress),
+                centerColor = dotGold.copy(alpha = 0.92f * sideProgress)
+            )
+            drawBlueMoonBloom(
+                center = Offset(cx + 17.dp.toPx(), cy + 2.dp.toPx()),
+                radius = sideR,
+                rotationDeg = 20f,
+                petalColor = petalBlue.copy(alpha = 0.80f * sideProgress),
+                centerColor = dotGold.copy(alpha = 0.92f * sideProgress)
+            )
+        }
+
+        // Larger central Blue-Moon bloom
+        val centerR = 7.6.dp.toPx() * (0.45f + 0.55f * clamped)
+        val luminanceBoost = if (isRefreshing && enableMotion) {
+            0.85f + ((pulseFactor - 0.90f) / 0.20f) * 0.15f
+        } else 0.92f
+        drawBlueMoonBloom(
+            center = Offset(cx, cy - 1.dp.toPx()),
+            radius = centerR,
+            rotationDeg = (1f - clamped) * -28f,
+            petalColor = petalBlue.copy(alpha = luminanceBoost),
+            centerColor = dotGold
+        )
+    }
+}
+
+/**
+ * Tiny crisp wooden/brass Mimic chest peeking open in the top-right corner of the
+ * Aureole theme preview card after its 3-tap secret trigger.
+ */
+@Composable
+fun AureoleMimicCornerPeek(
+    isLight: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val palette = resolveAureoleExtraColors(isLight)
+    Canvas(modifier = modifier.size(28.dp)) {
+        val w = size.width
+        val h = size.height
+        val cw = w * 0.78f
+        val left = (w - cw) / 2f
+        val bodyTop = h * 0.48f
+        val bodyH = h * 0.40f
+        val wood = if (isLight) Color(0xFF8C5343) else Color(0xFF7B483A)
+        val brass = palette.staffGold
+        val ink = palette.inkOutline
+        val slit = Color(0xFF1A100F)
+
+        // Base chest box
+        drawRoundRect(
+            color = wood,
+            topLeft = Offset(left, bodyTop),
+            size = Size(cw, bodyH),
+            cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+        )
+        drawLine(brass, Offset(left + cw * 0.24f, bodyTop), Offset(left + cw * 0.24f, bodyTop + bodyH), 1.8.dp.toPx(), StrokeCap.Butt)
+        drawLine(brass, Offset(left + cw * 0.76f, bodyTop), Offset(left + cw * 0.76f, bodyTop + bodyH), 1.8.dp.toPx(), StrokeCap.Butt)
+        drawRoundRect(
+            color = ink,
+            topLeft = Offset(left, bodyTop),
+            size = Size(cw, bodyH),
+            cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
+            style = Stroke(width = 1.dp.toPx())
+        )
+
+        // Dark ajar interior gap
+        drawRect(color = slit, topLeft = Offset(left + 1.dp.toPx(), bodyTop - 3.dp.toPx()), size = Size(cw - 2.dp.toPx(), 3.2.dp.toPx()))
+
+        // Snapped-open curved lid
+        rotate(degrees = -18f, pivot = Offset(left, bodyTop - 2.5.dp.toPx())) {
+            val lidBottom = bodyTop - 2.8.dp.toPx()
+            val lid = Path().apply {
+                moveTo(left, lidBottom)
+                cubicTo(left, lidBottom - h * 0.28f, left + cw, lidBottom - h * 0.28f, left + cw, lidBottom)
+                close()
+            }
+            drawPath(lid, color = wood)
+            drawLine(brass, Offset(left + cw * 0.24f, lidBottom - h * 0.17f), Offset(left + cw * 0.24f, lidBottom), 1.6.dp.toPx(), StrokeCap.Butt)
+            drawLine(brass, Offset(left + cw * 0.76f, lidBottom - h * 0.17f), Offset(left + cw * 0.76f, lidBottom), 1.6.dp.toPx(), StrokeCap.Butt)
+            drawPath(lid, color = ink, style = Stroke(width = 1.dp.toPx(), join = StrokeJoin.Round))
+        }
+    }
+}
+
+/**
+ * Rare ultra-faint dark-mode Era shooting star streaking diagonally across upper header
+ * whitespace once every 45–60s for ~0.8s. Zero cost when disabled or in Light Mode.
+ */
+@Composable
+fun AureoleShootingStarOverlay(
+    isDark: Boolean,
+    enableMotion: Boolean,
+    modifier: Modifier = Modifier
+) {
+    if (!isDark || !enableMotion) return
+
+    val progress = remember { Animatable(0f) }
+    var visible by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            val waitMs = Random.nextLong(from = 45_000L, until = 60_000L)
+            delay(waitMs)
+            visible = true
+            progress.snapTo(0f)
+            progress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 820, easing = LinearEasing)
+            )
+            visible = false
+        }
+    }
+
+    if (!visible) return
+
+    Canvas(modifier = modifier) {
+        val p = progress.value
+        val fade = sin(p * PI).toFloat().coerceIn(0f, 1f) * 0.28f
+        if (fade <= 0.005f) return@Canvas
+
+        val startX = size.width * 0.14f
+        val startY = size.height * 0.10f
+        val travelX = size.width * 0.68f
+        val travelY = size.height * 0.78f
+
+        val headX = startX + travelX * p
+        val headY = startY + travelY * p
+        val tailLen = 0.22f
+        val tailP = (p - tailLen).coerceAtLeast(0f)
+        val tailX = startX + travelX * tailP
+        val tailY = startY + travelY * tailP
+
+        val gold = Color(0xFFDDB668)
+        drawLine(
+            brush = Brush.linearGradient(
+                0f to Color.Transparent,
+                0.78f to gold.copy(alpha = fade * 0.65f),
+                1f to Color(0xFFFFF4D6).copy(alpha = fade),
+                start = Offset(tailX, tailY),
+                end = Offset(headX, headY)
+            ),
+            start = Offset(tailX, tailY),
+            end = Offset(headX, headY),
+            strokeWidth = 1.6.dp.toPx(),
+            cap = StrokeCap.Round
+        )
+        drawCircle(
+            color = Color(0xFFFFF4D6).copy(alpha = fade),
+            radius = 1.4.dp.toPx(),
+            center = Offset(headX, headY)
+        )
+    }
+}
+

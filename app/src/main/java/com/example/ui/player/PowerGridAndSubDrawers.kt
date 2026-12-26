@@ -1,5 +1,6 @@
 package com.example.ui.player
 
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -367,8 +368,34 @@ fun MorePowerGridRightDrawer(
     val m3DrawerTokens = remember(drawerTheme.cinemaSafeAccent, drawerTheme.m3Primary, isM3eDrawer) {
         if (isM3eDrawer) resolveM3eCinemaTokens(drawerTheme.cinemaSafeAccent, drawerTheme.m3Primary) else null
     }
-    val accentBg = m3DrawerTokens?.primary ?: drawerTheme.cinemaSafeAccent
-    val accentFg = if (accentBg.luminance() > 0.5f) Color.Black else Color.White
+    val isEndeDrawer = !isM3eDrawer && drawerTheme.playerControlsTheme == com.example.model.PlayerControlsTheme.ENDE
+    val endeTokens = if (isEndeDrawer) com.example.ui.theme.DefaultEndeHudTokens else null
+    val accentBg = m3DrawerTokens?.primary ?: endeTokens?.activeToggleFill ?: drawerTheme.cinemaSafeAccent
+    val accentFg = if (endeTokens != null && m3DrawerTokens == null) {
+        endeTokens.activeToggleContent
+    } else if (accentBg.luminance() > 0.5f) {
+        Color.Black
+    } else {
+        Color.White
+    }
+    val sleepTimerEmberAlpha = if (isEndeDrawer && isSleepTimerActive && drawerTheme.enableFolderEffects) {
+        val emberTransition = androidx.compose.animation.core.rememberInfiniteTransition(label = "endeSleepEmber")
+        val a by emberTransition.animateFloat(
+            initialValue = 0.38f,
+            targetValue = 0.92f,
+            animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                animation = androidx.compose.animation.core.tween(
+                    durationMillis = 1500,
+                    easing = androidx.compose.animation.core.EaseInOutSine
+                ),
+                repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
+            ),
+            label = "endeSleepEmberAlpha"
+        )
+        a
+    } else {
+        0.92f
+    }
 
     PlayerFloatingSideTile(
         title = stringResource(R.string.tools_drawer_title),
@@ -386,8 +413,17 @@ fun MorePowerGridRightDrawer(
                     .size(32.dp)
                     .clip(CircleShape)
                     .background(
-                        if (isEditingTools) accentBg
-                        else (m3DrawerTokens?.closeButtonBg ?: Color.White.copy(alpha = 0.14f))
+                        when {
+                            isEditingTools -> accentBg
+                            m3DrawerTokens != null -> m3DrawerTokens.closeButtonBg
+                            endeTokens != null -> endeTokens.capsuleFill
+                            else -> Color.White.copy(alpha = 0.14f)
+                        }
+                    )
+                    .then(
+                        if (!isEditingTools && endeTokens != null) {
+                            Modifier.border(endeTokens.capsuleBorderWidth, endeTokens.capsuleBorder, CircleShape)
+                        } else Modifier
                     )
                     .clickable {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -398,8 +434,12 @@ fun MorePowerGridRightDrawer(
                 Icon(
                     imageVector = if (isEditingTools) Icons.Rounded.Check else Icons.Rounded.Edit,
                     contentDescription = stringResource(if (isEditingTools) R.string.cd_done_editing_tools else R.string.cd_edit_tools),
-                    tint = if (isEditingTools) accentFg
-                    else (m3DrawerTokens?.onSurfaceVariant ?: Color.White.copy(alpha = 0.88f)),
+                    tint = when {
+                        isEditingTools -> accentFg
+                        m3DrawerTokens != null -> m3DrawerTokens.onSurfaceVariant
+                        endeTokens != null -> endeTokens.iconTint
+                        else -> Color.White.copy(alpha = 0.88f)
+                    },
                     modifier = Modifier.size(16.dp)
                 )
             }
@@ -479,19 +519,32 @@ fun MorePowerGridRightDrawer(
                                             contentAlignment = Alignment.Center,
                                             modifier = Modifier.size(if (isPortraitBottomSheet) 50.dp else 48.dp)
                                         ) {
+                                            val isEndeSleepPulse = endeTokens != null && tool.id == "sleep_timer" && tool.isActive
                                             Box(
                                                 contentAlignment = Alignment.Center,
                                                 modifier = Modifier
                                                     .size(46.dp)
                                                     .clip(if (isM3eGrid) RoundedCornerShape(18.dp) else CircleShape)
                                                     .then(
-                                                        if (m3Grid != null) {
-                                                            Modifier.background(
+                                                        when {
+                                                            m3Grid != null -> Modifier.background(
                                                                 if (tool.isActive) m3Grid.primaryContainer
                                                                 else m3Grid.surfaceContainerHigh
                                                             )
-                                                        } else {
-                                                            Modifier.border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                                                            isEndeSleepPulse && endeTokens != null -> Modifier
+                                                                .background(endeTokens.staffGold.copy(alpha = 0.22f + 0.14f * sleepTimerEmberAlpha))
+                                                                .border(
+                                                                    width = 1.6.dp,
+                                                                    color = endeTokens.staffGold.copy(alpha = sleepTimerEmberAlpha),
+                                                                    shape = CircleShape
+                                                                )
+                                                            endeTokens != null && tool.isActive -> Modifier
+                                                                .background(endeTokens.activeToggleFill)
+                                                                .border(1.dp, endeTokens.activeToggleFill, CircleShape)
+                                                            endeTokens != null -> Modifier
+                                                                .background(endeTokens.capsuleFill)
+                                                                .border(endeTokens.capsuleBorderWidth, endeTokens.capsuleBorder, CircleShape)
+                                                            else -> Modifier.border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
                                                         }
                                                     )
                                             ) {
@@ -505,6 +558,9 @@ fun MorePowerGridRightDrawer(
                                                     tint = when {
                                                         m3Grid != null && tool.isActive -> m3Grid.onPrimaryContainer
                                                         m3Grid != null -> m3Grid.onSurface
+                                                        isEndeSleepPulse && endeTokens != null -> endeTokens.iconTint
+                                                        endeTokens != null && tool.isActive -> endeTokens.activeToggleContent
+                                                        endeTokens != null -> endeTokens.iconTint
                                                         else -> Color.White
                                                     },
                                                     modifier = Modifier.size(20.dp)
@@ -521,7 +577,7 @@ fun MorePowerGridRightDrawer(
                                                         .background(Color(0xFF2B2D33))
                                                         .border(
                                                             1.2.dp,
-                                                            m3Grid?.surfaceContainerLow ?: Color.Black.copy(alpha = 0.85f),
+                                                            m3Grid?.surfaceContainerLow ?: endeTokens?.capsuleBorder ?: Color.Black.copy(alpha = 0.85f),
                                                             CircleShape
                                                         )
                                                         .testTag("hide_badge_${tool.id}")
@@ -534,20 +590,33 @@ fun MorePowerGridRightDrawer(
                                                     )
                                                 }
                                             } else if (tool.badgeText != null) {
-                                                val badgeShape = if (isM3eGrid) RoundedCornerShape(50) else RoundedCornerShape(6.dp)
+                                                val badgeShape = if (isM3eGrid || endeTokens != null) RoundedCornerShape(50) else RoundedCornerShape(6.dp)
+                                                val badgeBg = when {
+                                                    m3Grid != null -> m3Grid.primary
+                                                    endeTokens != null && tool.isActive -> endeTokens.activeToggleFill
+                                                    endeTokens != null -> endeTokens.staffGold
+                                                    else -> Color.White
+                                                }
+                                                val badgeFg = when {
+                                                    m3Grid != null -> m3Grid.onPrimary
+                                                    endeTokens != null -> endeTokens.activeToggleContent
+                                                    else -> Color.Black
+                                                }
                                                 Box(
                                                     modifier = Modifier
                                                         .align(Alignment.TopEnd)
                                                         .then(
                                                             if (m3Grid != null) {
                                                                 Modifier.border(2.dp, m3Grid.surfaceContainerLow, badgeShape)
+                                                            } else if (endeTokens != null) {
+                                                                Modifier.border(1.dp, Color(0xFF101922).copy(alpha = 0.65f), badgeShape)
                                                             } else Modifier
                                                         )
                                                         .clip(badgeShape)
-                                                        .background(m3Grid?.primary ?: Color.White)
+                                                        .background(badgeBg)
                                                         .padding(
-                                                            horizontal = if (isM3eGrid) 5.dp else 4.dp,
-                                                            vertical = if (isM3eGrid) 1.5.dp else 1.dp
+                                                            horizontal = if (isM3eGrid || endeTokens != null) 5.dp else 4.dp,
+                                                            vertical = if (isM3eGrid || endeTokens != null) 1.5.dp else 1.dp
                                                         )
                                                 ) {
                                                     Text(
@@ -555,7 +624,7 @@ fun MorePowerGridRightDrawer(
                                                         fontFamily = JetBrainsMonoFontFamily,
                                                         fontWeight = FontWeight.Bold,
                                                         fontSize = if (isM3eGrid) 7.5.sp else 7.sp,
-                                                        color = m3Grid?.onPrimary ?: Color.Black,
+                                                        color = badgeFg,
                                                         maxLines = 1,
                                                         softWrap = false
                                                     )
@@ -570,7 +639,7 @@ fun MorePowerGridRightDrawer(
                                             minFontSize = 9.sp,
                                             lineHeight = if (isM3eGrid && isPortraitBottomSheet) 14.sp else 13.sp,
                                             fontWeight = FontWeight.Medium,
-                                            color = m3Grid?.onSurface ?: Color.White,
+                                            color = m3Grid?.onSurface ?: endeTokens?.iconTint ?: Color.White,
                                             textAlign = TextAlign.Center,
                                             maxLines = 2,
                                             softWrap = true,
@@ -808,17 +877,19 @@ fun MorePowerGridRightDrawer(
                                                             .size(46.dp)
                                                             .clip(if (isM3eGrid) RoundedCornerShape(18.dp) else CircleShape)
                                                             .then(
-                                                                if (m3Grid != null) {
-                                                                    Modifier.background(m3Grid.surfaceContainerHigh)
-                                                                } else {
-                                                                    Modifier.border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                                                                when {
+                                                                    m3Grid != null -> Modifier.background(m3Grid.surfaceContainerHigh)
+                                                                    endeTokens != null -> Modifier
+                                                                        .background(endeTokens.capsuleFill)
+                                                                        .border(endeTokens.capsuleBorderWidth, endeTokens.capsuleBorder, CircleShape)
+                                                                    else -> Modifier.border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
                                                                 }
                                                             )
                                                     ) {
                                                         Icon(
                                                             imageVector = tool.icon,
                                                             contentDescription = stringResource(R.string.cd_restore_tool, tool.label),
-                                                            tint = m3Grid?.onSurface ?: Color.White,
+                                                            tint = m3Grid?.onSurface ?: endeTokens?.iconTint ?: Color.White,
                                                             modifier = Modifier.size(20.dp)
                                                         )
                                                     }
@@ -831,7 +902,7 @@ fun MorePowerGridRightDrawer(
                                                             .background(accentBg)
                                                             .border(
                                                                 1.2.dp,
-                                                                m3Grid?.surfaceContainerLow ?: Color.Black.copy(alpha = 0.85f),
+                                                                m3Grid?.surfaceContainerLow ?: endeTokens?.capsuleFill ?: Color.Black.copy(alpha = 0.85f),
                                                                 CircleShape
                                                             )
                                                     ) {
@@ -850,7 +921,7 @@ fun MorePowerGridRightDrawer(
                                                     minFontSize = 9.sp,
                                                     lineHeight = if (isM3eGrid && isPortraitBottomSheet) 14.sp else 13.sp,
                                                     fontWeight = FontWeight.Medium,
-                                                    color = m3Grid?.onSurface ?: Color.White,
+                                                    color = m3Grid?.onSurface ?: endeTokens?.iconTint ?: Color.White,
                                                     textAlign = TextAlign.Center,
                                                     maxLines = 2,
                                                     softWrap = true,

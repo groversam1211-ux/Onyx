@@ -276,7 +276,10 @@ import com.example.ui.theme.OnyxThemeState
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.components.rememberOnyxReducedMotion
 import com.example.ui.theme.AureoleHeaderPetals
+import com.example.ui.theme.AureoleMimicCornerPeek
+import com.example.ui.theme.AureoleShootingStarOverlay
 import com.example.ui.theme.StrahlButterflyGlint
 import com.example.ui.theme.drawEraSliderThumbAndTrack
 import com.example.ui.theme.resolveAppThemePalette
@@ -702,8 +705,14 @@ fun NocturneSettingsScreen(
 
     val renderCategoryHeader: @Composable (SettingsCategory) -> Unit = { category ->
         if (isEmbeddedTab && category == SettingsCategory.ROOT) {
+            val settingsReducedMotion = rememberOnyxReducedMotion()
             Box(modifier = Modifier.fillMaxWidth()) {
                 if (onyxTheme.isAureoleTheme) {
+                    AureoleShootingStarOverlay(
+                        isDark = !onyxTheme.isLightTheme,
+                        enableMotion = !settingsReducedMotion && onyxTheme.enableFolderEffects,
+                        modifier = Modifier.matchParentSize()
+                    )
                     AureoleHeaderPetals(
                         isLight = onyxTheme.isLightTheme,
                         modifier = Modifier
@@ -747,6 +756,9 @@ fun NocturneSettingsScreen(
                         },
                         onOpenPerformanceEffects = {
                             viewModel.openSettingsCategory(SettingsCategory.PERFORMANCE_EFFECTS)
+                        },
+                        onShowToast = { message ->
+                            viewModel.playerEngine.showGlassToast(message)
                         }
                     )
                 }
@@ -1873,7 +1885,8 @@ internal fun UiAndThemesSettingsSubScreen(
     onOpenNavigationBar: () -> Unit,
     onOpenVisualStyling: () -> Unit,
     onOpenAppFont: () -> Unit,
-    onOpenPerformanceEffects: () -> Unit
+    onOpenPerformanceEffects: () -> Unit,
+    onShowToast: ((String) -> Unit)? = null
 ) {
     val onyxTheme = LocalOnyxThemeState.current
     val listState = rememberLazyListState()
@@ -2028,6 +2041,7 @@ internal fun UiAndThemesSettingsSubScreen(
                             baseThemeMode = onyxTheme.baseThemeMode,
                             selected = selected,
                             dynamicCinemaAmbientColor = onyxTheme.dynamicCinemaAmbientColor,
+                            onShowToast = onShowToast,
                             onClick = {
                                 // Never override baseThemeMode — keep active AMOLED / Dark / Light mode intact
                                 onUpdate { it.copy(appUiTheme = theme) }
@@ -2631,6 +2645,7 @@ private fun AppUiThemePreviewCard(
     baseThemeMode: AppBaseThemeMode,
     selected: Boolean,
     dynamicCinemaAmbientColor: Color,
+    onShowToast: ((String) -> Unit)? = null,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -2724,8 +2739,16 @@ private fun AppUiThemePreviewCard(
     var secretTapCount by remember { mutableIntStateOf(0) }
     var secretLastTapMs by remember { mutableLongStateOf(0L) }
     var secretLineIndex by remember { mutableIntStateOf(0) }
+    var showMimicCornerPeek by remember { mutableStateOf(false) }
 
-    Column(
+    LaunchedEffect(showMimicCornerPeek) {
+        if (showMimicCornerPeek) {
+            delay(1800L)
+            showMimicCornerPeek = false
+        }
+    }
+
+    Box(
         modifier = modifier
             .graphicsLayer {
                 translationX = if (isAureoleCard) secretWiggleOffset.value else 0f
@@ -2747,7 +2770,7 @@ private fun AppUiThemePreviewCard(
                         secretTapCount = 1
                     }
                     secretLastTapMs = now
-                    if (secretTapCount >= 5) {
+                    if (secretTapCount >= 3) {
                         secretTapCount = 0
                         val msgRes = if (secretLineIndex % 2 == 0) {
                             R.string.theme_aureole_secret_1
@@ -2755,7 +2778,9 @@ private fun AppUiThemePreviewCard(
                             R.string.theme_aureole_secret_2
                         }
                         secretLineIndex += 1
-                        Toast.makeText(previewContext, previewContext.getString(msgRes), Toast.LENGTH_SHORT).show()
+                        val msg = previewContext.getString(msgRes)
+                        onShowToast?.invoke(msg)
+                        showMimicCornerPeek = true
                         if (onyxTheme.enableFolderEffects) {
                             secretScope.launch {
                                 listOf(-10f, 10f, -7f, 7f, -3f, 3f, 0f).forEach { target ->
@@ -2771,6 +2796,7 @@ private fun AppUiThemePreviewCard(
             }
             .padding(10.dp)
     ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
         // Miniature live mode-aware UI preview box showing exact canvas gradient, 2 miniature list rows, and floating dock
         Box(
             modifier = Modifier
@@ -3047,6 +3073,20 @@ private fun AppUiThemePreviewCard(
                     tint = selectedBorderColor,
                     modifier = Modifier.size(14.dp)
                 )
+            }
+        }
+        }
+
+        if (isAureoleCard) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = showMimicCornerPeek,
+                enter = fadeIn(tween(180)),
+                exit = fadeOut(tween(260)),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 2.dp, end = 2.dp)
+            ) {
+                AureoleMimicCornerPeek(isLight = isPreviewLight)
             }
         }
     }

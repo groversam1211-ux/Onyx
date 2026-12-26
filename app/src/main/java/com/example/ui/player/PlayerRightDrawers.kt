@@ -148,6 +148,8 @@ fun PlayerFloatingSideTile(
     val m3Tokens = remember(onyxTheme.cinemaSafeAccent, onyxTheme.m3Primary, isM3eDrawer) {
         if (isM3eDrawer) resolveM3eCinemaTokens(onyxTheme.cinemaSafeAccent, onyxTheme.m3Primary) else null
     }
+    val isEndeDrawer = !isM3eDrawer && onyxTheme.playerControlsTheme == com.example.model.PlayerControlsTheme.ENDE
+    val endeTokens = if (isEndeDrawer) com.example.ui.theme.DefaultEndeHudTokens else null
     if (LocalIsPortraitPlayerBottomSheet.current) {
         Column(
             modifier = modifier
@@ -175,7 +177,7 @@ fun PlayerFloatingSideTile(
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 19.sp,
-                            color = m3Tokens?.onSurface ?: Color.White,
+                            color = m3Tokens?.onSurface ?: endeTokens?.iconTint ?: Color.White,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
@@ -206,6 +208,25 @@ fun PlayerFloatingSideTile(
                                     contentDescription = stringResource(R.string.cd_close_overlay),
                                     tint = m3Tokens.onSurfaceVariant,
                                     modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        } else if (endeTokens != null) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .background(endeTokens.capsuleFill)
+                                    .border(endeTokens.capsuleBorderWidth, endeTokens.capsuleBorder, CircleShape)
+                                    .clickable(onClick = onClose)
+                                    .testTag("close_right_drawer_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = stringResource(R.string.cd_close_overlay),
+                                    tint = endeTokens.iconTint,
+                                    modifier = Modifier.size(17.dp)
                                 )
                             }
                         } else {
@@ -301,7 +322,7 @@ fun PlayerFloatingSideTile(
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 20.sp,
-                        color = m3Tokens?.onSurface ?: Color.White,
+                        color = m3Tokens?.onSurface ?: endeTokens?.iconTint ?: Color.White,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
@@ -320,12 +341,16 @@ fun PlayerFloatingSideTile(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
-                            .size(if (isM3eDrawer) 34.dp else 28.dp)
+                            .size(if (isM3eDrawer) 34.dp else if (endeTokens != null) 32.dp else 28.dp)
                             .clip(CircleShape)
                             .then(
-                                if (m3Tokens != null) {
-                                    Modifier.background(m3Tokens.closeButtonBg)
-                                } else Modifier
+                                when {
+                                    m3Tokens != null -> Modifier.background(m3Tokens.closeButtonBg)
+                                    endeTokens != null -> Modifier
+                                        .background(endeTokens.capsuleFill)
+                                        .border(endeTokens.capsuleBorderWidth, endeTokens.capsuleBorder, CircleShape)
+                                    else -> Modifier
+                                }
                             )
                             .clickable(onClick = onClose)
                             .testTag("close_right_drawer_button")
@@ -333,8 +358,8 @@ fun PlayerFloatingSideTile(
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = stringResource(R.string.cd_close_overlay),
-                            tint = m3Tokens?.onSurfaceVariant ?: Color.White.copy(alpha = 0.75f),
-                            modifier = Modifier.size(18.dp)
+                            tint = m3Tokens?.onSurfaceVariant ?: endeTokens?.iconTint ?: Color.White.copy(alpha = 0.75f),
+                            modifier = Modifier.size(if (endeTokens != null) 17.dp else 18.dp)
                         )
                     }
                 }

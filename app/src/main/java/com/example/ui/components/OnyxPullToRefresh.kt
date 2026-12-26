@@ -50,6 +50,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.model.AppBaseThemeMode
+import com.example.ui.theme.AureolePullRefreshBloom
 import com.example.ui.theme.LocalOnyxThemeState
 import kotlin.math.PI
 import kotlin.math.cos
@@ -313,6 +314,31 @@ fun OnyxCinemaApertureRefreshIndicator(
         Color.Transparent
     } else {
         Color.White.copy(alpha = if (isWireframe) 0.22f else 0.16f)
+    }
+
+    if (onyxTheme.isAureoleTheme) {
+        val rawFraction = state.distanceFraction.coerceAtLeast(0f)
+        val clamped = if (isRefreshing) 1f else rawFraction.coerceIn(0f, 1f)
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = modifier
+                .size(width = 72.dp, height = 40.dp)
+                .graphicsLayer {
+                    val parkedOffsetPx = (-48.dp).toPx()
+                    val restOffsetPx = topInsetOffset.toPx() + 12.dp.toPx()
+                    val overscrollPx = ((rawFraction - 1f).coerceIn(0f, 0.8f) * 20.dp.toPx())
+                    translationY = parkedOffsetPx + (restOffsetPx - parkedOffsetPx) * clamped + overscrollPx
+                    alpha = if (!isRefreshing && rawFraction <= 0.005f) 0f else 1f
+                }
+        ) {
+            AureolePullRefreshBloom(
+                pullFraction = clamped,
+                isRefreshing = isRefreshing,
+                isLight = isLight,
+                enableMotion = !reducedMotion && onyxTheme.enableFolderEffects
+            )
+        }
+        return
     }
 
     Box(

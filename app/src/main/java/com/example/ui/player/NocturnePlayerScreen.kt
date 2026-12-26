@@ -7525,6 +7525,8 @@ private fun OnyxCapsuleTimelineScrubber(
     modifier: Modifier = Modifier
 ) {
     val safeDur = durationMs.coerceAtLeast(1L)
+    val eraEnableStardust = !com.example.ui.components.rememberOnyxReducedMotion() &&
+        LocalOnyxThemeState.current.enableFolderEffects
     var isDragging by remember { mutableStateOf(false) }
     var scrubPositionFloat by remember { mutableFloatStateOf(0f) }
     var lastPreviewSeekRealtimeMs by remember { mutableLongStateOf(0L) }
@@ -8450,7 +8452,8 @@ private fun OnyxCapsuleTimelineScrubber(
                         trackHeightPx = 5.dp.toPx(),
                         thumbCenterY = centerY,
                         startX = 0f,
-                        endX = totalW
+                        endX = totalW,
+                        enableCometStardust = eraEnableStardust
                     )
                 }
             }

@@ -60,6 +60,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -143,6 +145,7 @@ fun OnyxBottomNavigationPill(
     buttonSpacingDp: Int = 8,
     isInteractable: Boolean = true,
     blurEnabled: Boolean = true,
+    onHomeTabRoofRootOffset: ((Offset) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val onyxTheme = LocalOnyxThemeState.current
@@ -555,7 +558,18 @@ fun OnyxBottomNavigationPill(
                                         arrivalDelayMs = tabArrivalDelay,
                                         animationsEnabled = animationsEnabled,
                                         contentDescription = tabLabel,
-                                        modifier = Modifier.size(iconSize)
+                                        modifier = Modifier
+                                            .size(iconSize)
+                                            .then(
+                                                if (tab == BottomTab.HOME && onHomeTabRoofRootOffset != null) {
+                                                    Modifier.onGloballyPositioned { coords ->
+                                                        if (coords.isAttached) {
+                                                            val b = coords.boundsInRoot()
+                                                            onHomeTabRoofRootOffset(Offset(b.center.x, b.top))
+                                                        }
+                                                    }
+                                                } else Modifier
+                                            )
                                     )
                                     Spacer(modifier = Modifier.height(spacerDp))
                                     OnyxAutoSizeText(
@@ -585,7 +599,18 @@ fun OnyxBottomNavigationPill(
                                     arrivalDelayMs = tabArrivalDelay,
                                     animationsEnabled = animationsEnabled,
                                     contentDescription = tabLabel,
-                                    modifier = Modifier.size(iconSize)
+                                    modifier = Modifier
+                                        .size(iconSize)
+                                        .then(
+                                            if (tab == BottomTab.HOME && onHomeTabRoofRootOffset != null) {
+                                                Modifier.onGloballyPositioned { coords ->
+                                                    if (coords.isAttached) {
+                                                        val b = coords.boundsInRoot()
+                                                        onHomeTabRoofRootOffset(Offset(b.center.x, b.top))
+                                                    }
+                                                }
+                                            } else Modifier
+                                        )
                                 )
                             }
                         if (onyxTheme.isAureoleTheme && visuallySelected) {

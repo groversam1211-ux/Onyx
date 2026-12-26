@@ -3089,6 +3089,10 @@ We need to move now.</string>
     <string name="theme_aureole_scarf_toast_6">learned a spell to flip pancakes. still can\'t wake up on time.</string>
     <!-- Dry, patient whisper about centuries passing slowly -->
     <string name="theme_aureole_scarf_toast_7">a bridge takes 200 years. your video can wait two seconds.</string>
+    <!-- Rare late-night whisper (00:00–04:59), dry and cozy -->
+    <string name="theme_aureole_whisper_late_night">still awake? fine, one more episode.</string>
+    <!-- Rare early-morning whisper (05:00–08:59), sleepy and cozy -->
+    <string name="theme_aureole_whisper_morning">morning already… five more minutes.</string>
 
     <!-- Cozy, deadpan empty-state messages -->
     <string name="theme_aureole_empty_history">nothing watched yet… take your time.</string>
@@ -3099,7 +3103,7 @@ We need to move now.</string>
     <!-- Playful dry joke about an empty treasure chest / vault -->
     <string name="theme_aureole_empty_vault">99% sure there\'s treasure in here… nope, empty.</string>
 
-    <!-- Secret 5-tap lines on the Aureole theme card -->
+    <!-- Secret 3-tap lines on the Aureole theme card -->
     <string name="theme_aureole_secret_1">99% chance this is just a normal video player…</string>
     <!-- Deadpan line from getting stuck inside an empty chest -->
     <string name="theme_aureole_secret_2">it\'s dark in here! wait — wrong chest.</string>

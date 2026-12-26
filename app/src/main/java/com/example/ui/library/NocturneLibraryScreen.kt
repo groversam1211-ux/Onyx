@@ -167,6 +167,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -224,6 +225,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -295,7 +297,10 @@ import com.example.ui.NocturneViewModel
 import com.example.ui.components.LocalOnyxAutoHideScrollController
 import com.example.ui.theme.AureoleKeepsakeNotebookDoodle
 import com.example.ui.theme.AureoleLostSearchDoodle
+import com.example.ui.theme.AureoleParchmentToast
+import com.example.ui.theme.AureoleScarfMark
 import com.example.ui.theme.AureoleScarfedWordmark
+import com.example.ui.theme.AureoleShootingStarOverlay
 import com.example.ui.theme.AureoleSleepyHistoryDoodle
 import com.example.ui.theme.AureoleTrunkFabOverlay
 import com.example.ui.theme.resolveAureoleExtraColors
@@ -453,6 +458,38 @@ private fun OnyxSubtitleTagRegistrySync(
     }
 }
 
+private enum class AureoleScarfState {
+    ON_LOGO,
+    FALLING,
+    ON_HOME_TAB
+}
+
+@Stable
+private class AureoleScarfController {
+    var state by mutableStateOf(AureoleScarfState.ON_LOGO)
+    var tapCount by mutableIntStateOf(0)
+    var originRootCenter by mutableStateOf<Offset?>(null)
+    var homeTabRoofRootOffset by mutableStateOf<Offset?>(null)
+    var whisperIndex by mutableIntStateOf(0)
+    val onLogoRotationAnim = Animatable(0f)
+    val onLogoOffsetYDpAnim = Animatable(0f)
+    val onLogoTasselFlutterAnim = Animatable(0f)
+    val fallProgressAnim = Animatable(0f)
+    val settleBounceDpAnim = Animatable(0f)
+
+    suspend fun resetSilently() {
+        tapCount = 0
+        state = AureoleScarfState.ON_LOGO
+        onLogoRotationAnim.snapTo(0f)
+        onLogoOffsetYDpAnim.snapTo(0f)
+        onLogoTasselFlutterAnim.snapTo(0f)
+        fallProgressAnim.snapTo(0f)
+        settleBounceDpAnim.snapTo(0f)
+    }
+}
+
+private val LocalAureoleScarfController = compositionLocalOf<AureoleScarfController?> { null }
+
 @Composable
 private fun OnyxIsolatedBottomDockPillHost(
     tabs: List<BottomTab>,
@@ -463,6 +500,7 @@ private fun OnyxIsolatedBottomDockPillHost(
     buttonSpacingDp: Int,
     isInteractableState: State<Boolean>,
     blurEnabledState: State<Boolean>,
+    onHomeTabRoofRootOffset: ((Offset) -> Unit)? = null,
     onSelectTab: (BottomTab) -> Unit
 ) {
     OnyxBottomNavigationPill(
@@ -474,6 +512,7 @@ private fun OnyxIsolatedBottomDockPillHost(
         buttonSpacingDp = buttonSpacingDp,
         isInteractable = isInteractableState.value,
         blurEnabled = blurEnabledState.value,
+        onHomeTabRoofRootOffset = onHomeTabRoofRootOffset,
         onSelectTab = onSelectTab
     )
 }
@@ -676,6 +715,60 @@ fun NocturneLibraryScreen(
         selectedFolderBucketIds.isNotEmpty()
     val onyxTheme = LocalOnyxThemeState.current
     val accentColor = onyxTheme.accentColor
+    val aureoleScarfController = remember { AureoleScarfController() }
+    val aureoleReducedMotion = rememberOnyxReducedMotion()
+    var libraryRootOriginInRoot by remember { mutableStateOf(Offset.Zero) }
+
+    LaunchedEffect(activeTab, selectedFolder, onyxTheme.isAureoleTheme) {
+        if (activeTab != BottomTab.HOME || selectedFolder != null || !onyxTheme.isAureoleTheme) {
+            if (aureoleScarfController.state != AureoleScarfState.ON_LOGO || aureoleScarfController.tapCount != 0) {
+                aureoleScarfController.resetSilently()
+            }
+        }
+    }
+
+    LaunchedEffect(aureoleScarfController.state, onyxTheme.isAureoleTheme) {
+        if (aureoleScarfController.state == AureoleScarfState.FALLING && onyxTheme.isAureoleTheme) {
+            val enableMotion = !aureoleReducedMotion && onyxTheme.enableFolderEffects
+            aureoleScarfController.fallProgressAnim.snapTo(0f)
+            aureoleScarfController.settleBounceDpAnim.snapTo(0f)
+            aureoleScarfController.fallProgressAnim.animateTo(
+                targetValue = 1f,
+                animationSpec = if (enableMotion) {
+                    tween(durationMillis = 1150, easing = androidx.compose.animation.core.EaseInOutCubic)
+                } else {
+                    tween(durationMillis = 300, easing = FastOutSlowInEasing)
+                }
+            )
+            aureoleScarfController.state = AureoleScarfState.ON_HOME_TAB
+            if (enableMotion) {
+                launch {
+                    aureoleScarfController.settleBounceDpAnim.snapTo(-4.5f)
+                    aureoleScarfController.settleBounceDpAnim.animateTo(
+                        targetValue = 0f,
+                        animationSpec = spring(dampingRatio = 0.42f, stiffness = Spring.StiffnessMediumLow)
+                    )
+                }
+            }
+            val whisperList = buildList {
+                add(R.string.theme_aureole_scarf_toast_1)
+                add(R.string.theme_aureole_scarf_toast_2)
+                add(R.string.theme_aureole_scarf_toast_3)
+                add(R.string.theme_aureole_scarf_toast_4)
+                add(R.string.theme_aureole_scarf_toast_5)
+                add(R.string.theme_aureole_scarf_toast_6)
+                add(R.string.theme_aureole_scarf_toast_7)
+                val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+                when (hour) {
+                    in 0..4 -> add(R.string.theme_aureole_whisper_late_night)
+                    in 5..8 -> add(R.string.theme_aureole_whisper_morning)
+                }
+            }
+            val msgRes = whisperList[aureoleScarfController.whisperIndex % whisperList.size]
+            aureoleScarfController.whisperIndex += 1
+            viewModel.playerEngine.showGlassToast(localizedContext.getString(msgRes))
+        }
+    }
 
     LaunchedEffect(activeSubScreen, activeTab, selectedFolder, activeSettingsCategory) {
         topOverflowMenuState.close()
@@ -1022,13 +1115,17 @@ fun NocturneLibraryScreen(
     CompositionLocalProvider(
         LocalOnyxHazeState provides if (onyxTheme.enableBackdropBlur && hasFloatingGlassBottomBar && !onyxTheme.isMaterialTonalSurfaceActive) hazeState else null,
         LocalOnyxDockBottomClearance provides dockBottomClearance,
-        LocalOnyxAutoHideScrollController provides autoHideController
+        LocalOnyxAutoHideScrollController provides autoHideController,
+        LocalAureoleScarfController provides aureoleScarfController
     ) {
     val sheetPushbackScrimMaxAlpha = if (onyxTheme.isLightTheme) 0.22f else 0.48f
 
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .onGloballyPositioned { coords ->
+                libraryRootOriginInRoot = coords.positionInRoot()
+            }
             .background(onyxTheme.canvasBackgroundBrush)
             .onyxPureGlassCanvasBackdrop(onyxTheme)
             .testTag("nocturne_library_root")
@@ -2258,6 +2355,9 @@ fun NocturneLibraryScreen(
                     buttonSpacingDp = effectiveNavBarButtonSpacingDp,
                     isInteractableState = isDockInteractableState,
                     blurEnabledState = isDockBlurEnabledState,
+                    onHomeTabRoofRootOffset = { roofOffset ->
+                        aureoleScarfController.homeTabRoofRootOffset = roofOffset
+                    },
                     onSelectTab = { tab ->
                         viewModel.onBottomTabClicked(tab)
                     }
@@ -2615,13 +2715,101 @@ fun NocturneLibraryScreen(
             }
         }
 
-        // 4. ISOLATED MONOCHROME SMOKED-GLASS TOAST (never recomposes root or active LazyColumn)
-        OnyxGlassToastHost(
-            toastMessageFlow = viewModel.playerEngine.toastMessage,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .padding(top = 72.dp)
-        )
+        // 4. ISOLATED TOAST HOST — Aureole parchment note clears dock & Resume FAB cleanly
+        if (onyxTheme.isAureoleTheme) {
+            val toastBottomClearance = when {
+                isHiddenNavMode -> 86.dp
+                hasFloatingGlassBottomBar || isAutoHideNavMode -> fixedDockClearanceDp + 68.dp
+                else -> 78.dp
+            }
+            OnyxGlassToastHost(
+                toastMessageFlow = viewModel.playerEngine.toastMessage,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .zIndex(8f)
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(start = 16.dp, end = 16.dp, bottom = toastBottomClearance)
+            )
+        } else {
+            OnyxGlassToastHost(
+                toastMessageFlow = viewModel.playerEngine.toastMessage,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 72.dp)
+            )
+        }
+
+        // 4B. NON-BLOCKING AUREOLE FALLING / LANDED SCARF OVERLAY (strictly touch-transparent)
+        val scarfOrigin = aureoleScarfController.originRootCenter
+        val scarfHomeRoof = aureoleScarfController.homeTabRoofRootOffset
+        if (
+            onyxTheme.isAureoleTheme &&
+            !isPlayerFullScreenOpen &&
+            !isHiddenNavMode &&
+            activeTab == BottomTab.HOME &&
+            selectedFolder == null &&
+            aureoleScarfController.state != AureoleScarfState.ON_LOGO &&
+            scarfOrigin != null &&
+            scarfHomeRoof != null
+        ) {
+            val overlayDensity = LocalDensity.current
+            val enableMotion = !aureoleReducedMotion && onyxTheme.enableFolderEffects
+            val startLocal = scarfOrigin - libraryRootOriginInRoot
+            val endLocal = Offset(
+                x = scarfHomeRoof.x - libraryRootOriginInRoot.x,
+                y = scarfHomeRoof.y - libraryRootOriginInRoot.y - with(overlayDensity) { 2.dp.toPx() }
+            )
+            val baseW = 30.dp
+            val baseH = 21.dp
+            val baseWPx = with(overlayDensity) { baseW.toPx() }
+            val baseHPx = with(overlayDensity) { baseH.toPx() }
+            val isFalling = aureoleScarfController.state == AureoleScarfState.FALLING
+            val p = if (isFalling) aureoleScarfController.fallProgressAnim.value.coerceIn(0f, 1f) else 1f
+            val pendulumAmpPx = with(overlayDensity) { 18.dp.toPx() }
+            val damp = (1f - p)
+            val driftX = if (isFalling && enableMotion) {
+                pendulumAmpPx * kotlin.math.sin(p * 3.5 * kotlin.math.PI).toFloat() * damp
+            } else {
+                0f
+            }
+            val swayRot = if (isFalling && enableMotion) {
+                15f * kotlin.math.cos(p * 3.5 * kotlin.math.PI).toFloat() * damp
+            } else {
+                0f
+            }
+            val fringeDrag = if (isFalling && enableMotion) {
+                -14f * kotlin.math.sin(p * kotlin.math.PI).toFloat()
+            } else {
+                0f
+            }
+            val settlePx = with(overlayDensity) { aureoleScarfController.settleBounceDpAnim.value.dp.toPx() }
+            val centerX = androidx.compose.ui.util.lerp(startLocal.x, endLocal.x, p) + driftX
+            val centerY = androidx.compose.ui.util.lerp(startLocal.y, endLocal.y, p) + settlePx
+            val scarfScale = androidx.compose.ui.util.lerp(1f, 0.72f, p)
+
+            AureoleScarfMark(
+                isLight = onyxTheme.isLightTheme,
+                enableMotion = enableMotion,
+                extraTasselSwayDeg = fringeDrag,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .zIndex(12f)
+                    .offset {
+                        IntOffset(
+                            x = (centerX - baseWPx / 2f).let { kotlin.math.round(it).toInt() },
+                            y = (centerY - baseHPx / 2f).let { kotlin.math.round(it).toInt() }
+                        )
+                    }
+                    .graphicsLayer {
+                        clip = false
+                        scaleX = scarfScale
+                        scaleY = scarfScale
+                        rotationZ = swayRot
+                    }
+                    .width(baseW)
+                    .height(baseH)
+            )
+        }
         }
 
         // Full-bleed edge-to-edge dim scrim across status bar, outer edges, and recessed content (below Sort & View sheet)
@@ -3537,14 +3725,27 @@ private fun OnyxCleanHeaderBar(
     onPromotedShortcutClick: () -> Unit = {}
 ) {
     val onyxTheme = LocalOnyxThemeState.current
+    val isAureoleHomeLogoHeader = onyxTheme.isAureoleTheme && !showBackArrow && title.equals("Onyx", ignoreCase = true)
+    val headerReducedMotion = rememberOnyxReducedMotion()
 
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("onyx_header_bar")
+    ) {
+        if (isAureoleHomeLogoHeader) {
+            AureoleShootingStarOverlay(
+                isDark = !onyxTheme.isLightTheme,
+                enableMotion = !headerReducedMotion && onyxTheme.enableFolderEffects,
+                modifier = Modifier.matchParentSize()
+            )
+        }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 14.dp)
-            .testTag("onyx_header_bar")
     ) {
         // Top-Left Title: "Onyx" in 28.sp Bold white typography (or Back button + Folder Name)
         Row(
@@ -3588,55 +3789,80 @@ private fun OnyxCleanHeaderBar(
 
             if (!showBackArrow && title.equals("Onyx", ignoreCase = true)) {
                 if (onyxTheme.isAureoleTheme) {
-                    val scarfContext = LocalContext.current
+                    val scarfController = LocalAureoleScarfController.current
+                    val scarfScope = rememberCoroutineScope()
                     val reducedMotion = rememberOnyxReducedMotion()
-                    var scarfTapCount by remember { mutableIntStateOf(0) }
-                    var scarfBouncePulse by remember { mutableIntStateOf(0) }
-                    val scarfScale by animateFloatAsState(
-                        targetValue = if (scarfBouncePulse % 2 == 1) 1.07f else 1f,
-                        animationSpec = if (reducedMotion) snap() else spring(
-                            dampingRatio = 0.45f,
-                            stiffness = Spring.StiffnessMediumLow
-                        ),
-                        label = "aureoleScarfBounce"
-                    )
-                    LaunchedEffect(scarfBouncePulse) {
-                        if (scarfBouncePulse % 2 == 1) {
-                            delay(140L)
-                            scarfBouncePulse += 1
-                        }
-                    }
-                    val scarfToastIds = remember {
-                        intArrayOf(
-                            R.string.theme_aureole_scarf_toast_1,
-                            R.string.theme_aureole_scarf_toast_2,
-                            R.string.theme_aureole_scarf_toast_3,
-                            R.string.theme_aureole_scarf_toast_4,
-                            R.string.theme_aureole_scarf_toast_5,
-                            R.string.theme_aureole_scarf_toast_6,
-                            R.string.theme_aureole_scarf_toast_7
-                        )
-                    }
+                    val enableMotion = !reducedMotion && onyxTheme.enableFolderEffects
+                    val showLogoScarf = scarfController == null || scarfController.state == AureoleScarfState.ON_LOGO
+                    val scarfRotation = scarfController?.onLogoRotationAnim?.value ?: 0f
+                    val scarfOffsetYDp = (scarfController?.onLogoOffsetYDpAnim?.value ?: 0f).dp
+                    val extraFlutter = scarfController?.onLogoTasselFlutterAnim?.value ?: 0f
+
                     AureoleScarfedWordmark(
                         isLight = onyxTheme.isLightTheme,
                         textColor = TextPrimary,
-                        enableMotion = !reducedMotion && onyxTheme.enableFolderEffects,
+                        enableMotion = enableMotion,
                         fontSize = 22.sp,
+                        showScarf = showLogoScarf,
+                        scarfRotationDeg = scarfRotation,
+                        scarfOffsetYDp = scarfOffsetYDp,
+                        extraTasselSwayDeg = extraFlutter,
+                        onScarfAnchorRootCenter = { anchorCenter ->
+                            scarfController?.originRootCenter = anchorCenter
+                        },
                         modifier = Modifier
-                            .graphicsLayer {
-                                scaleX = scarfScale
-                                scaleY = scarfScale
-                            }
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null
                             ) {
-                                val msg = scarfContext.getString(scarfToastIds[scarfTapCount % scarfToastIds.size])
-                                scarfTapCount += 1
-                                if (!reducedMotion) {
-                                    scarfBouncePulse += 1
+                                val controller = scarfController ?: return@clickable
+                                if (controller.state != AureoleScarfState.ON_LOGO) return@clickable
+                                controller.tapCount += 1
+                                when (controller.tapCount) {
+                                    1 -> {
+                                        scarfScope.launch {
+                                            controller.onLogoRotationAnim.animateTo(
+                                                targetValue = 5f,
+                                                animationSpec = if (enableMotion) {
+                                                    spring(dampingRatio = 0.58f, stiffness = Spring.StiffnessMediumLow)
+                                                } else snap()
+                                            )
+                                        }
+                                    }
+                                    2 -> {
+                                        scarfScope.launch {
+                                            launch {
+                                                controller.onLogoOffsetYDpAnim.animateTo(
+                                                    targetValue = 3f,
+                                                    animationSpec = if (enableMotion) {
+                                                        spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow)
+                                                    } else snap()
+                                                )
+                                            }
+                                            launch {
+                                                controller.onLogoRotationAnim.animateTo(
+                                                    targetValue = 11f,
+                                                    animationSpec = if (enableMotion) {
+                                                        spring(dampingRatio = 0.52f, stiffness = Spring.StiffnessMediumLow)
+                                                    } else snap()
+                                                )
+                                            }
+                                            if (enableMotion) {
+                                                launch {
+                                                    listOf(8f, -6f, 3f, 0f).forEach { target ->
+                                                        controller.onLogoTasselFlutterAnim.animateTo(
+                                                            targetValue = target,
+                                                            animationSpec = tween(durationMillis = 85, easing = FastOutSlowInEasing)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    else -> {
+                                        controller.state = AureoleScarfState.FALLING
+                                    }
                                 }
-                                android.widget.Toast.makeText(scarfContext, msg, android.widget.Toast.LENGTH_SHORT).show()
                             }
                             .testTag("onyx_header_title")
                     )
@@ -3890,6 +4116,7 @@ private fun OnyxCleanHeaderBar(
                 }
             }
         }
+    }
     }
 }
 
@@ -10813,26 +11040,33 @@ private fun OnyxGlassToastHost(
     val toastMessage by toastMessageFlow.collectAsState()
     AnimatedVisibility(
         visible = toastMessage != null,
-        enter = fadeIn() + slideInVertically { -it / 2 },
+        enter = fadeIn() + slideInVertically { if (onyxTheme.isAureoleTheme) it / 2 else -it / 2 },
         exit = fadeOut(),
         modifier = modifier
     ) {
-        Box(
-            modifier = Modifier
-                .onyxGlassSurface(
-                    shape = RoundedCornerShape(18.dp),
-                    theme = onyxTheme,
-                    useLiveBackdropBlur = false
-                )
-                .padding(horizontal = 20.dp, vertical = 11.dp)
-        ) {
-            Text(
-                text = toastMessage ?: "",
-                fontFamily = SpaceGroteskFontFamily,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 13.sp,
-                color = TextPrimary
+        if (onyxTheme.isAureoleTheme) {
+            AureoleParchmentToast(
+                message = toastMessage ?: "",
+                isLight = onyxTheme.isLightTheme
             )
+        } else {
+            Box(
+                modifier = Modifier
+                    .onyxGlassSurface(
+                        shape = RoundedCornerShape(18.dp),
+                        theme = onyxTheme,
+                        useLiveBackdropBlur = false
+                    )
+                    .padding(horizontal = 20.dp, vertical = 11.dp)
+            ) {
+                Text(
+                    text = toastMessage ?: "",
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp,
+                    color = TextPrimary
+                )
+            }
         }
     }
 }

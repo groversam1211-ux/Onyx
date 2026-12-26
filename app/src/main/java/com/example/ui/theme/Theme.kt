@@ -2378,9 +2378,16 @@ fun MyApplicationTheme(
     // icons MUST ALWAYS be crisp white across ALL app theme modes (Light, Dark, AMOLED).
     val useDarkStatusBarIcons = !isPlayerOpen && onyxThemeState.isLightTheme
     if (!view.isInEditMode) {
-        LaunchedEffect(view, isPlayerOpen, useDarkStatusBarIcons) {
+        LaunchedEffect(
+            view,
+            isPlayerOpen,
+            useDarkStatusBarIcons,
+            onyxThemeState.appUiTheme,
+            onyxThemeState.baseThemeMode
+        ) {
             val activity = view.context as? ComponentActivity
             val window = (view.context as? Activity)?.window ?: return@LaunchedEffect
+            val decorView = window.decorView
             WindowCompat.setDecorFitsSystemWindows(window, false)
             if (!isPlayerOpen && activity != null) {
                 val barStyle = if (useDarkStatusBarIcons) {
@@ -2404,9 +2411,13 @@ fun MyApplicationTheme(
                 window.isStatusBarContrastEnforced = false
                 window.isNavigationBarContrastEnforced = false
             }
-            val insetsController = WindowCompat.getInsetsController(window, view)
-            insetsController.isAppearanceLightStatusBars = useDarkStatusBarIcons
-            insetsController.isAppearanceLightNavigationBars = useDarkStatusBarIcons
+            val applyAppearance = {
+                val controller = WindowCompat.getInsetsController(window, decorView)
+                controller.isAppearanceLightStatusBars = useDarkStatusBarIcons
+                controller.isAppearanceLightNavigationBars = useDarkStatusBarIcons
+            }
+            applyAppearance()
+            decorView.post(applyAppearance)
         }
     }
 
