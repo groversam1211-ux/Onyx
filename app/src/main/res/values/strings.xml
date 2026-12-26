@@ -640,4 +640,488 @@
         <item quantity="one">Removed %d video from Favorites</item>
         <item quantity="other">Removed %d videos from Favorites</item>
     </plurals>
+
+    <!-- Player HUD & Overlays -->
+    <!-- max 10 chars: compact HUD pill -->
+    <string name="aspect_fit">Fit</string>
+    <!-- max 14 chars: compact HUD pill -->
+    <string name="aspect_zoom_crop">Zoom / Crop</string>
+    <!-- max 16 chars: compact HUD pill -->
+    <string name="aspect_fill_stretch">Fill / Stretch</string>
+    <!-- max 16 chars: compact HUD pill -->
+    <string name="aspect_original_100">100% Original</string>
+    <!-- max 18 chars: fallback audio track label -->
+    <string name="player_audio_track_index">Audio Track %1$d</string>
+    <!-- max 16 chars: fallback subtitle track label -->
+    <string name="player_subtitle_track_index">Subtitle %1$d</string>
+    <!-- max 42 chars: locked screen toast -->
+    <string name="player_screen_locked_hint">Screen Locked — tap padlock to unlock</string>
+    <!-- max 18 chars: locked screen toast -->
+    <string name="player_screen_locked">Screen Locked</string>
+    <!-- max 22 chars: unlocked controls toast -->
+    <string name="player_controls_unlocked">Controls Unlocked</string>
+    <!-- max 36 chars: screenshot saved toast -->
+    <string name="player_screenshot_saved">Screenshot saved to Pictures/Onyx</string>
+    <!-- max 24 chars: screenshot toast fallback -->
+    <string name="player_screenshot_captured">Screenshot captured</string>
+    <!-- max 24 chars: orientation lock toast -->
+    <string name="player_orientation_portrait">Orientation: Portrait</string>
+    <!-- max 26 chars: orientation lock toast -->
+    <string name="player_orientation_landscape">Orientation: Landscape</string>
+    <!-- max 60 chars: overlay permission prompt -->
+    <string name="player_overlay_permission_popup">Enable \'Display over other apps\' for Resizable Popup</string>
+    <!-- max 22 chars: audio-only mode accessibility label -->
+    <string name="cd_audio_only_mode">Audio Only Mode</string>
+    <!-- max 32 chars: audio-only battery saver banner -->
+    <string name="player_audio_only_oled">Audio-Only OLED Battery Saver</string>
+    <!-- max 18 chars: overflow controls icon description -->
+    <string name="cd_more_controls">More Controls</string>
+    <!-- max 24 chars: expand quick tools description -->
+    <string name="cd_expand_quick_tools">Expand Quick Tools</string>
+    <!-- max 30 chars: long-press speed toast -->
+    <string name="player_long_press_speed_ff">Long-Press Speed FF: %1$s</string>
+    <!-- max 22 chars: aspect ratio button description -->
+    <string name="cd_aspect_ratio_mode">Aspect ratio mode</string>
+    <!-- max 14 chars: speed indicator label -->
+    <string name="player_speed_label_format">%1$s Speed</string>
+    <!-- max 16 chars: fast forward icon description -->
+    <string name="cd_fast_forward">Fast Forward</string>
+    <!-- max 10 chars: pause icon description -->
+    <string name="cd_pause">Pause</string>
+    <!-- max 18 chars: previous video button description -->
+    <string name="cd_previous_video">Previous Video</string>
+    <!-- max 14 chars: next video button description -->
+    <string name="cd_next_video">Next Video</string>
+    <!-- max 8 chars: compact ribbon chip -->
+    <string name="ribbon_speed">Speed</string>
+    <!-- max 8 chars: compact ribbon chip -->
+    <string name="ribbon_shot">Shot</string>
+    <!-- max 8 chars: compact ribbon chip -->
+    <string name="ribbon_bg_play">BG Play</string>
+    <!-- max 8 chars: compact ribbon chip -->
+    <string name="ribbon_rotate">Rotate</string>
+    <!-- max 8 chars: compact ribbon chip -->
+    <string name="ribbon_loop">Loop</string>
+    <!-- max 8 chars: compact ribbon chip -->
+    <string name="ribbon_night">Night</string>
+    <!-- max 10 chars: compact ribbon chip -->
+    <string name="ribbon_customize">Customize</string>
+    <!-- max 8 chars: compact ribbon chip -->
+    <string name="ribbon_shuffle">Shuffle</string>
+    <!-- max 8 chars: compact ribbon chip -->
+    <string name="ribbon_mute">Mute</string>
+    <!-- max 8 chars: compact ribbon chip -->
+    <string name="ribbon_timer">Timer</string>
+    <!-- max 10 chars: compact ribbon chip -->
+    <string name="ribbon_equalizer">Equalizer</string>
+    <!-- max 8 chars: compact ribbon chip -->
+    <string name="ribbon_audio">Audio</string>
+    <!-- max 10 chars: compact ribbon chip -->
+    <string name="ribbon_subtitle">Subtitle</string>
+    <!-- max 8 chars: compact ribbon chip -->
+    <string name="ribbon_lock">Lock</string>
+    <!-- max 8 chars: compact ribbon chip -->
+    <string name="ribbon_zoom">Zoom</string>
+    <!-- max 10 chars: compact ribbon chip -->
+    <string name="ribbon_playlist">Playlist</string>
+    <!-- max 18 chars: empty HUD slot description -->
+    <string name="cd_empty_hud_slot">Empty HUD Slot</string>
+    <!-- max 44 chars: HUD customize helper caption -->
+    <string name="hud_customize_hint">Tap to toggle, or hold &amp; drag to reorder</string>
+    <!-- max 24 chars: previous icons page description -->
+    <string name="cd_previous_icons_page">Previous icons page</string>
+    <!-- max 20 chars: next icons page description -->
+    <string name="cd_next_icons_page">Next icons page</string>
+    <!-- max 10 chars: apply button -->
+    <string name="action_apply">Apply</string>
+    <!-- max 18 chars: active HUD slot description -->
+    <string name="cd_active_on_hud">Active on HUD</string>
+    <!-- max 22 chars: drag handle description -->
+    <string name="cd_hold_to_drag">Hold 0.5s to Drag</string>
+    <!-- max 12 chars: customize grid label -->
+    <string name="hud_tile_hw_accel">HW+ Accel</string>
+    <!-- max 12 chars: customize grid label -->
+    <string name="hud_tile_subtitles">Subtitles</string>
+    <!-- max 12 chars: customize grid label -->
+    <string name="hud_tile_pip_window">PiP Window</string>
+    <!-- max 12 chars: customize grid label -->
+    <string name="hud_tile_rotation">Rotation</string>
+    <!-- max 28 chars: A-B repeat accessibility state -->
+    <string name="cd_ab_repeat_point_a_set">A-B Repeat: Point A set</string>
+    <!-- max 22 chars: A-B repeat accessibility state -->
+    <string name="cd_ab_repeat_active">A-B Repeat: Active</string>
+    <!-- max 14 chars: A-B repeat accessibility state -->
+    <string name="cd_ab_repeat">A-B Repeat</string>
+    <!-- max 28 chars: resume prompt title -->
+    <string name="player_resume_from_prompt">Resume from %1$s?</string>
+    <!-- max 10 chars: resume prompt button -->
+    <string name="action_resume">Resume</string>
+    <!-- max 14 chars: resume prompt button -->
+    <string name="action_start_over">Start Over</string>
+    <!-- max 12 chars: A-B loop pill prefix -->
+    <string name="player_ab_loop_prefix">A-B Loop:</string>
+    <!-- max 10 chars: A-B loop unset A button -->
+    <string name="player_ab_set_a">Set A</string>
+    <!-- max 10 chars: A-B loop unset B button -->
+    <string name="player_ab_set_b">Set B</string>
+
+    <!-- Player Tools Drawer & Edit Mode -->
+    <!-- max 10 chars: tools drawer header -->
+    <string name="tools_drawer_title">Tools</string>
+    <!-- max 12 chars: 4-col player tool tile -->
+    <string name="tool_aspect_ratio">Aspect Ratio</string>
+    <!-- max 12 chars: 4-col player tool tile -->
+    <string name="tool_display">Display</string>
+    <!-- max 12 chars: 4-col player tool tile -->
+    <string name="tool_file_info">File Info</string>
+    <!-- max 12 chars: 4-col player tool tile -->
+    <string name="tool_sleep_timer">Sleep Timer</string>
+    <!-- max 12 chars: 4-col player tool tile -->
+    <string name="tool_loop_ab">Loop / A-B</string>
+    <!-- max 12 chars: 4-col player tool tile -->
+    <string name="tool_audio_boost">Audio Boost</string>
+    <!-- max 14 chars: 4-col player tool tile -->
+    <string name="tool_customize_hud">Customize HUD</string>
+    <!-- max 14 chars: 4-col player tool tile -->
+    <string name="tool_chapters_count">Chapters (%1$d)</string>
+    <!-- max 16 chars: 4-col player tool tile -->
+    <string name="tool_bookmarks_count">Bookmarks (%1$d)</string>
+    <!-- max 12 chars: 4-col player tool tile -->
+    <string name="tool_bookmarks">Bookmarks</string>
+    <!-- max 22 chars: 4-col player tool tile -->
+    <string name="tool_controls_gestures">Controls &amp; Gestures</string>
+    <!-- max 20 chars: edit tools done description -->
+    <string name="cd_done_editing_tools">Done Editing Tools</string>
+    <!-- max 14 chars: edit tools description -->
+    <string name="cd_edit_tools">Edit Tools</string>
+    <!-- max 40 chars: all tools hidden empty caption -->
+    <string name="tools_all_hidden_hint">All tools hidden — tap below to restore</string>
+    <!-- max 22 chars: hide tool accessibility label -->
+    <string name="cd_hide_tool">Hide %1$s</string>
+    <!-- max 24 chars: restore tool accessibility label -->
+    <string name="cd_restore_tool">Restore %1$s</string>
+    <!-- max 24 chars: tools drawer switch label -->
+    <string name="tools_switch_bg_audio">Background Audio Play</string>
+    <!-- max 24 chars: tools drawer switch label -->
+    <string name="tools_switch_quick_ribbon">Quick Shortcuts Ribbon</string>
+    <!-- max 18 chars: tools drawer switch label -->
+    <string name="tools_switch_video_display">Video Display</string>
+    <!-- max 18 chars: tools drawer switch label -->
+    <string name="tools_switch_stats_nerds">Stats for Nerds</string>
+    <!-- max 16 chars: uppercase hidden tools header -->
+    <string name="tools_hidden_header">HIDDEN TOOLS</string>
+    <!-- max 10 chars: reset button -->
+    <string name="action_reset">Reset</string>
+    <!-- max 40 chars: hidden tools tray empty caption -->
+    <string name="tools_tap_to_hide_hint">Tap any icon above to hide it here</string>
+    <plurals name="tools_hidden_edit_count">
+        <item quantity="one">%d hidden • Edit</item>
+        <item quantity="other">%d hidden • Edit</item>
+    </plurals>
+    <!-- max 26 chars: display filter drawer title -->
+    <string name="display_drawer_title">Display &amp; Color Filter</string>
+    <!-- max 22 chars: uppercase display section header -->
+    <string name="display_section_color_calibration">COLOR CALIBRATION</string>
+    <!-- max 16 chars: reset colors button -->
+    <string name="action_reset_colors">Reset Colors</string>
+    <!-- max 16 chars: display slider label -->
+    <string name="display_brightness">Brightness</string>
+    <!-- max 16 chars: display slider label -->
+    <string name="display_contrast">Contrast</string>
+    <!-- max 16 chars: display slider label -->
+    <string name="display_saturation">Saturation</string>
+    <!-- max 24 chars: display slider label -->
+    <string name="display_warmth_tint">Warmth / Night Tint</string>
+    <!-- max 20 chars: uppercase geometry section header -->
+    <string name="display_section_video_geometry">VIDEO GEOMETRY</string>
+    <!-- max 22 chars: mirror toggle label -->
+    <string name="display_mirror_horizontal">Mirror Horizontally</string>
+    <!-- max 22 chars: rotate canvas label -->
+    <string name="display_rotate_canvas">Rotate Video Canvas</string>
+    <!-- max 28 chars: uppercase HUD visibility section header -->
+    <string name="display_section_hud_visibility">HUD TELEMETRY VISIBILITY</string>
+    <!-- max 32 chars: HUD toggle label -->
+    <string name="display_show_battery_clock">Show Battery % &amp; Local Clock</string>
+    <!-- max 36 chars: HUD toggle label -->
+    <string name="display_show_remaining_time">Show Remaining Time on Timeline</string>
+    <!-- max 24 chars: queue drawer title with count -->
+    <string name="queue_drawer_title_count">%1$s (%2$d)</string>
+    <!-- max 28 chars: empty queue caption -->
+    <string name="queue_empty_folder">No videos in this folder</string>
+    <!-- max 20 chars: remove from queue description -->
+    <string name="cd_remove_from_queue">Remove from Queue</string>
+    <!-- max 24 chars: bookmarks drawer title -->
+    <string name="bookmarks_drawer_title">Timestamp Bookmarks</string>
+    <!-- max 40 chars: bookmark note placeholder -->
+    <string name="bookmarks_note_placeholder">Optional scene note (e.g. Key Scene)</string>
+    <!-- max 28 chars: add bookmark button -->
+    <string name="bookmarks_add_at">Add Bookmark at %1$s</string>
+    <!-- max 24 chars: uppercase saved bookmarks header -->
+    <string name="bookmarks_saved_header">SAVED BOOKMARKS (%1$d)</string>
+    <!-- max 80 chars: empty bookmarks caption -->
+    <string name="bookmarks_empty_body">No bookmarks saved for this video yet. Tap above to mark the current scene.</string>
+    <!-- max 18 chars: delete bookmark description -->
+    <string name="cd_delete_bookmark">Delete Bookmark</string>
+    <!-- max 28 chars: media inspector drawer title -->
+    <string name="inspector_title">Media &amp; Codec Inspector</string>
+    <!-- max 20 chars: inspector card header -->
+    <string name="inspector_section_file_storage">FILE &amp; STORAGE</string>
+    <!-- max 16 chars: inspector field label -->
+    <string name="inspector_label_filename">Filename</string>
+    <!-- max 24 chars: inspector bytes format -->
+    <string name="inspector_size_bytes_format">%1$s (%2$d bytes)</string>
+    <!-- max 16 chars: inspector field label -->
+    <string name="inspector_label_full_path">Full Path</string>
+    <!-- max 18 chars: inspector card header -->
+    <string name="inspector_section_video_stream">VIDEO STREAM</string>
+    <!-- max 18 chars: inspector field label -->
+    <string name="inspector_label_active_engine">Active Engine</string>
+    <!-- max 18 chars: inspector field label -->
+    <string name="inspector_label_video_decoder">Video Decoder</string>
+    <!-- max 16 chars: inspector field label -->
+    <string name="inspector_label_container">Container</string>
+    <!-- max 18 chars: inspector card header -->
+    <string name="inspector_section_audio_stream">AUDIO STREAM</string>
+    <!-- max 12 chars: inspector field label -->
+    <string name="inspector_label_track">Track</string>
+    <!-- max 28 chars: fallback embedded audio label -->
+    <string name="inspector_primary_embedded_stereo">Primary Embedded Stereo</string>
+    <!-- max 18 chars: inspector field label -->
+    <string name="inspector_label_audio_decoder">Audio Decoder</string>
+    <!-- max 20 chars: inspector field label -->
+    <string name="inspector_label_codec_channels">Codec / Channels</string>
+    <!-- max 22 chars: EQ drawer title -->
+    <string name="eq_drawer_title">5-Band Graphic EQ</string>
+    <!-- max 20 chars: EQ enable toggle -->
+    <string name="eq_enable_label">Enable Equalizer</string>
+    <!-- max 14 chars: reset EQ description -->
+    <string name="cd_reset_eq">Reset EQ</string>
+    <!-- max 14 chars: bass boost label -->
+    <string name="eq_bass_boost">Bass Boost</string>
+    <!-- max 30 chars: loudness boost label -->
+    <string name="eq_loudness_boost" formatted="false">Loudness Boost (100%–200%)</string>
+
+    <!-- Player Right Drawers (Audio, Subtitles, Display, Equalizer, Queue) -->
+    <!-- max 18 chars: close drawer overlay description -->
+    <string name="cd_close_overlay">Close Overlay</string>
+    <!-- max 28 chars: mute/disable audio row -->
+    <string name="audio_disable_mute_track">Disable Audio / Mute Track</string>
+    <!-- max 24 chars: SW audio decoder toggle -->
+    <string name="audio_use_sw_decoder">Use SW Audio Decoder</string>
+    <!-- max 48 chars: SW audio decoder caption -->
+    <string name="audio_sw_decoder_desc">Prioritize CPU decoding for surround tracks</string>
+    <!-- max 28 chars: external audio row title -->
+    <string name="audio_open_external_track">Open External Audio Track</string>
+    <!-- max 40 chars: external audio row subtitle -->
+    <string name="audio_import_formats_hint">Import local .mp3, .aac, .flac, .m4a</string>
+    <!-- max 22 chars: clear external audio description -->
+    <string name="cd_clear_external_audio">Clear External Audio</string>
+    <!-- max 14 chars: open audio button description -->
+    <string name="cd_open_audio">Open Audio</string>
+    <!-- max 16 chars: stereo mode section label -->
+    <string name="audio_stereo_mode">Stereo Mode</string>
+    <!-- max 16 chars: volume boost label -->
+    <string name="audio_volume_boost">Volume Boost</string>
+    <!-- max 22 chars: dialogue night DRC label -->
+    <string name="audio_dialogue_night_drc">Dialogue Night DRC</string>
+    <!-- max 12 chars: external badge/source label -->
+    <string name="subtitle_external_label">External</string>
+    <!-- max 96 chars: embedded ASS styling notice -->
+    <string name="subtitle_ass_native_notice">Embedded ASS styling active — disable Native ASS/SSA Styling in Subtitle Settings to override.</string>
+    <!-- max 8 chars: drawer tab or chip -->
+    <string name="label_off">Off</string>
+    <!-- max 10 chars: open local subtitle button -->
+    <string name="action_open">Open</string>
+    <!-- max 36 chars: local subtitle import hint -->
+    <string name="subtitle_import_formats_hint">Import local .srt / .ass / .vtt</string>
+    <!-- max 16 chars: open subtitle description -->
+    <string name="cd_open_subtitle">Open Subtitle</string>
+    <!-- max 18 chars: search online subtitles title -->
+    <string name="subtitle_search_online">Search Online</string>
+    <!-- max 38 chars: search online subtitles caption -->
+    <string name="subtitle_search_online_desc">Find &amp; download via OpenSubtitles</string>
+    <!-- max 24 chars: search online icon description -->
+    <string name="cd_search_online_subtitles">Search Online Subtitles</string>
+    <!-- max 18 chars: subtitle sync section header -->
+    <string name="subtitle_synchronization">Synchronization</string>
+    <!-- max 10 chars: subtitle speed slower description -->
+    <string name="cd_slower">Slower</string>
+    <!-- max 10 chars: subtitle speed faster description -->
+    <string name="cd_faster">Faster</string>
+    <!-- max 18 chars: subtitle customization header -->
+    <string name="subtitle_customization">Customization</string>
+    <!-- max 10 chars: subtitle font label -->
+    <string name="subtitle_font_label">Font</string>
+    <!-- max 22 chars: import custom font description -->
+    <string name="cd_import_custom_font">Import custom font</string>
+    <!-- max 10 chars: import button -->
+    <string name="action_import">Import</string>
+    <string name="subtitle_custom_applies_ass_on">Applies to SRT, VTT &amp; plain-text subtitles. ASS/SSA uses embedded styling while Native ASS/SSA Styling is on.</string>
+    <string name="subtitle_custom_applies_ass_off">Applies to SRT, VTT &amp; ASS/SSA subtitles (Native ASS/SSA Styling is off).</string>
+    <!-- max 14 chars: subtitle font size label -->
+    <string name="subtitle_font_size">Font Size</string>
+    <!-- max 16 chars: subtitle border style label -->
+    <string name="subtitle_border_style">Border Style</string>
+    <!-- max 22 chars: subtitle background opacity label -->
+    <string name="subtitle_bg_opacity">Background Opacity</string>
+    <!-- max 20 chars: subtitle bold toggle label -->
+    <string name="subtitle_bold_typography">Bold Typography</string>
+    <!-- max 20 chars: subtitle vertical position label -->
+    <string name="subtitle_vertical_position">Vertical Position</string>
+    <!-- max 14 chars: subtitle text color label -->
+    <string name="subtitle_text_color">Text Color</string>
+    <!-- max 12 chars: fallback subtitle language label -->
+    <string name="subtitle_fallback_english">English</string>
+    <!-- max 36 chars: applied custom subtitle font toast -->
+    <string name="subtitle_font_applied">Applied subtitle font: %1$s</string>
+    <!-- max 72 chars: image subtitle styling notice -->
+    <string name="subtitle_image_based_notice">PGS and VobSub tracks are image-based and keep their embedded styling.</string>
+
+    <!-- Player Modals (Sleep Timer, Speed, Loop/A-B, File Info, Decoder, Network Stream) -->
+    <!-- max 18 chars: player modal title -->
+    <string name="modal_playback_speed_title">Playback Speed</string>
+    <!-- max 24 chars: close playback speed description -->
+    <string name="cd_close_playback_speed">Close Playback Speed</string>
+    <!-- max 24 chars: close network stream description -->
+    <string name="cd_close_network_stream">Close Network Stream</string>
+    <!-- max 18 chars: player modal title -->
+    <string name="modal_sleep_timer_title">Sleep Timer</string>
+    <!-- max 22 chars: close sleep timer description -->
+    <string name="cd_close_sleep_timer">Close Sleep Timer</string>
+    <!-- max 10 chars: custom option chip -->
+    <string name="label_custom">Custom</string>
+    <!-- max 8 chars: set timer button -->
+    <string name="action_set">Set</string>
+    <!-- max 16 chars: end of video timer chip -->
+    <string name="sleep_end_of_video">End of Video</string>
+    <!-- max 26 chars: customize quick ribbon modal title -->
+    <string name="modal_customize_ribbon_title">Customize Quick Ribbon</string>
+    <!-- max 88 chars: customize quick ribbon caption -->
+    <string name="modal_customize_ribbon_hint">Toggle tools on/off and use arrows to reorder your horizontal quick-action ribbon:</string>
+
+    <!-- Online Subtitles Drawer -->
+    <!-- max 20 chars: online subtitles drawer title -->
+    <string name="online_sub_title">Online Subtitles</string>
+    <plurals name="online_sub_downloads_left">
+        <item quantity="one">%d left</item>
+        <item quantity="other">%d left</item>
+    </plurals>
+    <!-- max 28 chars: subtitle search placeholder -->
+    <string name="online_sub_search_hint">Movie or episode title</string>
+    <!-- max 20 chars: search subtitles icon description -->
+    <string name="cd_search_subtitles">Search Subtitles</string>
+    <!-- max 20 chars: subtitle language icon description -->
+    <string name="cd_subtitle_language">Subtitle Language</string>
+    <!-- max 24 chars: toggle language picker description -->
+    <string name="cd_toggle_language_picker">Toggle Language Picker</string>
+    <!-- max 14 chars: drawer tab or chip -->
+    <string name="online_sub_hash_ready">Hash Ready</string>
+    <!-- max 34 chars: OpenSubtitles API key header -->
+    <string name="online_sub_api_key_required">OpenSubtitles API Key Required</string>
+    <string name="online_sub_api_key_help">Get a free API key at opensubtitles.com → API Consumers (enable Anonymous Downloads for 5/day without login), or configure it anytime in Settings → Subtitles.</string>
+    <!-- max 32 chars: API key field placeholder -->
+    <string name="online_sub_paste_api_key">Paste OpenSubtitles API Key</string>
+    <!-- max 16 chars: hide API key description -->
+    <string name="cd_hide_api_key">Hide API key</string>
+    <!-- max 16 chars: show API key description -->
+    <string name="cd_show_api_key">Show API key</string>
+    <!-- max 18 chars: save and search button -->
+    <string name="online_sub_save_and_search">Save &amp; Search</string>
+    <!-- max 10 chars: retry button -->
+    <string name="action_retry">Retry</string>
+    <!-- max 18 chars: change API key button -->
+    <string name="online_sub_change_api_key">Change API Key</string>
+    <!-- max 30 chars: searching OpenSubtitles status -->
+    <string name="online_sub_searching">Searching OpenSubtitles…</string>
+    <string name="online_sub_empty_results">No subtitles found for \"%1$s\". Try shortening the title or switching language.</string>
+    <!-- max 14 chars: exact hash match badge -->
+    <string name="online_sub_exact_match">Exact Match</string>
+    <!-- max 10 chars: compact download count badge -->
+    <string name="online_sub_dl_count_format">%1$s dl</string>
+    <!-- max 20 chars: download subtitle description -->
+    <string name="cd_download_subtitle">Download Subtitle</string>
+
+    <!-- Telemetry & Chapters -->
+    <!-- max 18 chars: uppercase telemetry header -->
+    <string name="telemetry_stats_header">STATS FOR NERDS</string>
+    <!-- max 24 chars: close stats for nerds description -->
+    <string name="cd_close_stats_for_nerds">Close Stats for Nerds</string>
+    <!-- max 18 chars: initializing decoder placeholder -->
+    <string name="telemetry_initializing">Initializing…</string>
+    <!-- max 16 chars: dropped frames readout -->
+    <string name="telemetry_drops_format">Drops: %1$d</string>
+    <!-- max 14 chars: buffer duration readout -->
+    <string name="telemetry_buf_format">Buf: %1$s</string>
+    <!-- max 28 chars: legacy telemetry title -->
+    <string name="telemetry_onyx_header">ONYX TELEMETRY [%1$s]</string>
+    <!-- max 48 chars: legacy telemetry FPS line -->
+    <string name="telemetry_fps_drops_res">FPS: %1$s | Drops: %2$d | Res: %3$s</string>
+    <!-- max 32 chars: legacy telemetry video decoder line -->
+    <string name="telemetry_video_decoder_line">Video Decoder: %1$s</string>
+    <!-- max 32 chars: legacy telemetry audio decoder line -->
+    <string name="telemetry_audio_decoder_line">Audio Decoder: %1$s</string>
+    <!-- max 64 chars: legacy telemetry bitrate/buf/RAM line -->
+    <string name="telemetry_bitrate_buf_ram">Bitrate: %1$d kbps | Buf: %2$ds | RAM: %3$d MB</string>
+    <!-- max 18 chars: previous chapter description -->
+    <string name="cd_previous_chapter">Previous Chapter</string>
+    <!-- max 14 chars: chapters title -->
+    <string name="chapters_title">Chapters</string>
+    <!-- max 24 chars: compact chapter pill label -->
+    <string name="chapter_pill_format">Ch. %1$d • %2$s</string>
+    <!-- max 24 chars: open chapters drawer description -->
+    <string name="cd_open_chapters_drawer">Open Chapters Drawer</string>
+    <!-- max 16 chars: next chapter description -->
+    <string name="cd_next_chapter">Next Chapter</string>
+    <!-- max 40 chars: empty chapters caption -->
+    <string name="chapters_empty_body">No embedded chapters in this video</string>
+    <!-- max 18 chars: active chapter indicator description -->
+    <string name="cd_active_chapter">Active Chapter</string>
+
+    <!-- Gesture & Scrubbing HUD -->
+    <!-- max 12 chars: playback glyph state description -->
+    <string name="cd_playing">Playing</string>
+    <!-- max 12 chars: playback glyph state description -->
+    <string name="cd_paused">Paused</string>
+    <!-- max 28 chars: gesture sheet title -->
+    <string name="gesture_hub_title">Controls &amp; Gestures Hub</string>
+    <!-- max 48 chars: gesture sheet subtitle -->
+    <string name="gesture_hub_subtitle">Playback taps, long-press &amp; swipe tuning</string>
+    <!-- max 32 chars: gesture section header -->
+    <string name="gesture_section_quick_tap">1. QUICK-TAP CUSTOMIZATION</string>
+    <!-- max 28 chars: gesture setting label -->
+    <string name="gesture_double_tap_skip">Double-Tap Skip Interval</string>
+    <!-- max 28 chars: gesture setting label -->
+    <string name="gesture_double_tap_center">Double-Tap Center Action</string>
+    <!-- max 30 chars: gesture toggle label -->
+    <string name="gesture_double_tap_seek">Double-Tap Left/Right Seek</string>
+    <!-- max 28 chars: gesture setting label -->
+    <string name="gesture_single_tap_action">Single-Tap Screen Action</string>
+    <!-- max 32 chars: gesture section header -->
+    <string name="gesture_section_long_press">2. LONG-PRESS CUSTOMIZATION</string>
+    <!-- max 22 chars: gesture setting label -->
+    <string name="gesture_long_press_action">Long-Press Action</string>
+    <!-- max 32 chars: gesture setting label -->
+    <string name="gesture_long_press_speed">Long-Press Speed Multiplier</string>
+    <!-- max 30 chars: gesture section header -->
+    <string name="gesture_section_swipe_tuning">3. SWIPE GESTURE TUNING</string>
+    <!-- max 24 chars: gesture setting label -->
+    <string name="gesture_indicator_side">Indicator Side Layout</string>
+    <!-- max 26 chars: gesture setting label -->
+    <string name="gesture_horizontal_swipe_range">Horizontal Swipe Range</string>
+    <!-- max 72 chars: gesture setting helper caption -->
+    <string name="gesture_horizontal_swipe_desc">Full-screen swipe seconds (scaled by Gesture Sensitivity slider)</string>
+    <!-- max 24 chars: gesture toggle label -->
+    <string name="gesture_volume_swipe">Volume Swipe Gesture</string>
+    <!-- max 28 chars: gesture toggle label -->
+    <string name="gesture_brightness_swipe">Brightness Swipe Gesture</string>
+    <!-- max 28 chars: gesture toggle label -->
+    <string name="gesture_horizontal_seek">Horizontal Seek Scrubbing</string>
+    <!-- max 18 chars: gesture toggle label -->
+    <string name="gesture_pinch_zoom">Pinch to Zoom</string>
+    <!-- max 14 chars: gesture toggle label -->
+    <string name="gesture_zoom_pan">Zoom &amp; Pan</string>
+    <!-- max 24 chars: gesture section header -->
+    <string name="gesture_section_hud_prefs">4. HUD PREFERENCES</string>
+    <!-- max 22 chars: gesture setting label -->
+    <string name="gesture_hud_auto_hide">HUD Auto-Hide Delay</string>
 </resources>

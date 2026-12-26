@@ -90,11 +90,14 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.model.AspectRatioMode
 import com.example.model.DecoderMode
 import com.example.model.EqBand
@@ -179,6 +182,26 @@ fun MorePowerGridRightDrawer(
 ) {
     val haptic = LocalHapticFeedback.current
     var isEditingTools by remember { mutableStateOf(false) }
+    val lblAspectRatio = stringResource(R.string.tool_aspect_ratio)
+    val lblSpeed = stringResource(R.string.ribbon_speed)
+    val lblDisplay = stringResource(R.string.tool_display)
+    val lblPlaylists = stringResource(R.string.tab_playlists)
+    val lblNetworkStream = stringResource(R.string.screen_title_network_stream)
+    val lblFileInfo = stringResource(R.string.tool_file_info)
+    val lblShare = stringResource(R.string.action_share)
+    val lblEqualizer = stringResource(R.string.ribbon_equalizer)
+    val lblSleepTimer = stringResource(R.string.tool_sleep_timer)
+    val lblLoopAb = stringResource(R.string.tool_loop_ab)
+    val lblAudioBoost = stringResource(R.string.tool_audio_boost)
+    val lblCustomizeHud = stringResource(R.string.tool_customize_hud)
+    val lblChaptersCount = stringResource(R.string.tool_chapters_count, chapterCount)
+    val lblBookmarks = if (bookmarkCount > 0) {
+        stringResource(R.string.tool_bookmarks_count, bookmarkCount)
+    } else {
+        stringResource(R.string.tool_bookmarks)
+    }
+    val lblControlsGestures = stringResource(R.string.tool_controls_gestures)
+    val lblLockVault = stringResource(R.string.menu_lock_in_vault)
     val gridTools = remember(
         aspectRatioMode,
         playbackSpeed,
@@ -186,12 +209,24 @@ fun MorePowerGridRightDrawer(
         isSleepTimerActive,
         isAbRepeatActive,
         isAudioBoostActive,
-        isDisplayFilterActive
+        isDisplayFilterActive,
+        lblAspectRatio,
+        lblSpeed,
+        lblDisplay,
+        lblPlaylists,
+        lblNetworkStream,
+        lblFileInfo,
+        lblShare,
+        lblEqualizer,
+        lblSleepTimer,
+        lblLoopAb,
+        lblAudioBoost,
+        lblCustomizeHud
     ) {
         listOf(
             PowerGridItem(
                 id = "aspect_ratio",
-                label = "Aspect Ratio",
+                label = lblAspectRatio,
                 icon = Icons.Default.AspectRatio,
                 badgeText = aspectRatioMode.badge,
                 isActive = aspectRatioMode != AspectRatioMode.FIT,
@@ -199,7 +234,7 @@ fun MorePowerGridRightDrawer(
             ),
             PowerGridItem(
                 id = "playback_speed",
-                label = "Speed",
+                label = lblSpeed,
                 icon = Icons.Default.Speed,
                 badgeText = formatSpeedLabel(playbackSpeed),
                 isActive = kotlin.math.abs(playbackSpeed - 1.0f) > 0.01f,
@@ -207,79 +242,86 @@ fun MorePowerGridRightDrawer(
             ),
             PowerGridItem(
                 id = "display_settings",
-                label = "Display",
+                label = lblDisplay,
                 icon = Icons.Default.Tune,
                 isActive = isDisplayFilterActive,
                 onClick = onOpenDisplaySettings
             ),
             PowerGridItem(
                 id = "playlists",
-                label = "Playlists",
+                label = lblPlaylists,
                 icon = Icons.AutoMirrored.Filled.QueueMusic,
                 onClick = onOpenPlaylists
             ),
             PowerGridItem(
                 id = "network_stream",
-                label = "Network Stream",
+                label = lblNetworkStream,
                 icon = Icons.Default.Link,
                 onClick = onOpenNetworkStream
             ),
             PowerGridItem(
                 id = "information",
-                label = "File Info",
+                label = lblFileInfo,
                 icon = Icons.Default.Info,
                 onClick = onOpenMediaInfo
             ),
             PowerGridItem(
                 id = "share",
-                label = "Share",
+                label = lblShare,
                 icon = Icons.Default.Share,
                 onClick = onShareCurrentVideo
             ),
             PowerGridItem(
                 id = "equalizer",
-                label = "Equalizer",
+                label = lblEqualizer,
                 icon = Icons.Default.Equalizer,
                 isActive = isEqActive,
                 onClick = onOpenEqualizer
             ),
             PowerGridItem(
                 id = "sleep_timer",
-                label = "Sleep Timer",
+                label = lblSleepTimer,
                 icon = Icons.Default.Timer,
                 isActive = isSleepTimerActive,
                 onClick = onOpenSleepTimer
             ),
             PowerGridItem(
                 id = "ab_repeat",
-                label = "Loop / A-B",
+                label = lblLoopAb,
                 icon = Icons.Default.Refresh,
                 isActive = isAbRepeatActive,
                 onClick = onToggleAbRepeat
             ),
             PowerGridItem(
                 id = "audio_boost",
-                label = "Audio Boost",
+                label = lblAudioBoost,
                 icon = AudioBoostIcon,
                 isActive = isAudioBoostActive,
                 onClick = onOpenAudioBoost
             ),
             PowerGridItem(
                 id = "customize_ribbon",
-                label = "Customize HUD",
+                label = lblCustomizeHud,
                 icon = Icons.Default.Tune,
                 onClick = onOpenCustomizeRibbon
             )
         )
     }
 
-    val actionListItems = remember(bookmarkCount, chapterCount) {
+    val actionListItems = remember(
+        bookmarkCount,
+        chapterCount,
+        lblChaptersCount,
+        lblBookmarks,
+        lblControlsGestures,
+        lblLockVault
+    ) {
         buildList {
             if (chapterCount > 0) {
                 add(
                     PowerGridItem(
                         id = "power_grid_chapters",
-                        label = "Chapters ($chapterCount)",
+                        label = lblChaptersCount,
                         icon = Icons.AutoMirrored.Filled.FormatListBulleted,
                         onClick = onOpenChapters
                     )
@@ -288,7 +330,7 @@ fun MorePowerGridRightDrawer(
             add(
                 PowerGridItem(
                     id = "power_grid_bookmark",
-                    label = if (bookmarkCount > 0) "Bookmarks ($bookmarkCount)" else "Bookmarks",
+                    label = lblBookmarks,
                     icon = Icons.Default.Bookmark,
                     onClick = onOpenBookmarks
                 )
@@ -296,7 +338,7 @@ fun MorePowerGridRightDrawer(
             add(
                 PowerGridItem(
                     id = "power_grid_controls_gestures",
-                    label = "Controls & Gestures",
+                    label = lblControlsGestures,
                     icon = Icons.Default.TouchApp,
                     onClick = onOpenControlsGestures
                 )
@@ -304,7 +346,7 @@ fun MorePowerGridRightDrawer(
             add(
                 PowerGridItem(
                     id = "power_grid_lock_vault",
-                    label = "Lock in Vault",
+                    label = lblLockVault,
                     icon = Icons.Default.Lock,
                     onClick = onLockInVault
                 )
@@ -329,7 +371,7 @@ fun MorePowerGridRightDrawer(
     val accentFg = if (accentBg.luminance() > 0.5f) Color.Black else Color.White
 
     PlayerFloatingSideTile(
-        title = "Tools",
+        title = stringResource(R.string.tools_drawer_title),
         icon = Icons.Default.Tune,
         onClose = {
             isEditingTools = false
@@ -355,7 +397,7 @@ fun MorePowerGridRightDrawer(
             ) {
                 Icon(
                     imageVector = if (isEditingTools) Icons.Rounded.Check else Icons.Rounded.Edit,
-                    contentDescription = if (isEditingTools) "Done Editing Tools" else "Edit Tools",
+                    contentDescription = stringResource(if (isEditingTools) R.string.cd_done_editing_tools else R.string.cd_edit_tools),
                     tint = if (isEditingTools) accentFg
                     else (m3DrawerTokens?.onSurfaceVariant ?: Color.White.copy(alpha = 0.88f)),
                     modifier = Modifier.size(16.dp)
@@ -377,7 +419,7 @@ fun MorePowerGridRightDrawer(
                 val isM3eGrid = isM3eDrawer
                 if (visibleTools.isEmpty()) {
                     Text(
-                        text = "All tools hidden — tap below to restore",
+                        text = stringResource(R.string.tools_all_hidden_hint),
                         fontFamily = SpaceGroteskFontFamily,
                         fontSize = 12.sp,
                         color = m3Grid?.onSurfaceVariant ?: Color.White.copy(alpha = 0.65f),
@@ -455,7 +497,11 @@ fun MorePowerGridRightDrawer(
                                             ) {
                                                 Icon(
                                                     imageVector = tool.icon,
-                                                    contentDescription = if (isEditingTools) "Hide ${tool.label}" else tool.label,
+                                                    contentDescription = if (isEditingTools) {
+                                                        stringResource(R.string.cd_hide_tool, tool.label)
+                                                    } else {
+                                                        tool.label
+                                                    },
                                                     tint = when {
                                                         m3Grid != null && tool.isActive -> m3Grid.onPrimaryContainer
                                                         m3Grid != null -> m3Grid.onSurface
@@ -482,7 +528,7 @@ fun MorePowerGridRightDrawer(
                                                 ) {
                                                     Icon(
                                                         imageVector = Icons.Rounded.Remove,
-                                                        contentDescription = "Hide",
+                                                        contentDescription = stringResource(R.string.action_hide),
                                                         tint = Color.White,
                                                         modifier = Modifier.size(12.dp)
                                                     )
@@ -557,7 +603,7 @@ fun MorePowerGridRightDrawer(
                         .padding(vertical = 6.dp)
                 ) {
                     Text(
-                        text = "Background Audio Play",
+                        text = stringResource(R.string.tools_switch_bg_audio),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Medium,
                         fontSize = 14.sp,
@@ -581,7 +627,7 @@ fun MorePowerGridRightDrawer(
                         .padding(vertical = 6.dp)
                 ) {
                     Text(
-                        text = "Quick Shortcuts Ribbon",
+                        text = stringResource(R.string.tools_switch_quick_ribbon),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Medium,
                         fontSize = 14.sp,
@@ -605,7 +651,7 @@ fun MorePowerGridRightDrawer(
                         .padding(vertical = 6.dp)
                 ) {
                     Text(
-                        text = "Video Display",
+                        text = stringResource(R.string.tools_switch_video_display),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Medium,
                         fontSize = 14.sp,
@@ -629,7 +675,7 @@ fun MorePowerGridRightDrawer(
                         .padding(vertical = 6.dp)
                 ) {
                     Text(
-                        text = "Stats for Nerds",
+                        text = stringResource(R.string.tools_switch_stats_nerds),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Medium,
                         fontSize = 14.sp,
@@ -686,7 +732,7 @@ fun MorePowerGridRightDrawer(
                                 .padding(bottom = 10.dp)
                         ) {
                             Text(
-                                text = "HIDDEN TOOLS",
+                                text = stringResource(R.string.tools_hidden_header),
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 10.5.sp,
@@ -695,7 +741,7 @@ fun MorePowerGridRightDrawer(
                             )
                             if (hiddenTools.isNotEmpty()) {
                                 Text(
-                                    text = "Reset",
+                                    text = stringResource(R.string.action_reset),
                                     fontFamily = SpaceGroteskFontFamily,
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 12.sp,
@@ -714,7 +760,7 @@ fun MorePowerGridRightDrawer(
                         }
                         if (hiddenTools.isEmpty()) {
                             Text(
-                                text = "Tap any icon above to hide it here",
+                                text = stringResource(R.string.tools_tap_to_hide_hint),
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontSize = 12.sp,
                                 color = m3Grid?.onSurfaceVariant ?: Color.White.copy(alpha = 0.55f),
@@ -771,7 +817,7 @@ fun MorePowerGridRightDrawer(
                                                     ) {
                                                         Icon(
                                                             imageVector = tool.icon,
-                                                            contentDescription = "Restore ${tool.label}",
+                                                            contentDescription = stringResource(R.string.cd_restore_tool, tool.label),
                                                             tint = m3Grid?.onSurface ?: Color.White,
                                                             modifier = Modifier.size(20.dp)
                                                         )
@@ -791,7 +837,7 @@ fun MorePowerGridRightDrawer(
                                                     ) {
                                                         Icon(
                                                             imageVector = Icons.Rounded.Add,
-                                                            contentDescription = "Restore",
+                                                            contentDescription = stringResource(R.string.action_restore),
                                                             tint = accentFg,
                                                             modifier = Modifier.size(12.dp)
                                                         )
@@ -850,7 +896,7 @@ fun MorePowerGridRightDrawer(
                                 modifier = Modifier.size(13.dp)
                             )
                             Text(
-                                text = "${hiddenTools.size} hidden • Edit",
+                                text = pluralStringResource(R.plurals.tools_hidden_edit_count, hiddenTools.size, hiddenTools.size),
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontWeight = FontWeight.Medium,
                                 fontSize = 11.5.sp,
@@ -915,7 +961,7 @@ fun DisplaySettingsRightDrawer(
     onClose: () -> Unit
 ) {
     RightFrostedGlassDrawerContainer(
-        title = "Display & Color Filter",
+        title = stringResource(R.string.display_drawer_title),
         icon = Icons.Default.Tune,
         onClose = onClose,
         modifier = Modifier.testTag("display_settings_drawer")
@@ -927,10 +973,13 @@ fun DisplaySettingsRightDrawer(
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(
-                text = "COLOR CALIBRATION",
+                text = stringResource(R.string.display_section_color_calibration),
                 fontFamily = JetBrainsMonoFontFamily,
                 fontSize = 11.sp,
-                color = TextMuted
+                color = TextMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(end = 8.dp)
             )
             Box(
                 modifier = Modifier
@@ -941,7 +990,7 @@ fun DisplaySettingsRightDrawer(
                     .padding(horizontal = 10.dp, vertical = 4.dp)
                     .testTag("reset_colors_button")
             ) {
-                Text("Reset Colors", fontSize = 11.sp, color = NocturneCyan, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.action_reset_colors), fontSize = 11.sp, color = NocturneCyan, fontWeight = FontWeight.SemiBold, maxLines = 1)
             }
         }
 
@@ -953,28 +1002,28 @@ fun DisplaySettingsRightDrawer(
                 .padding(12.dp)
         ) {
             FilterSliderRow(
-                label = "Brightness",
+                label = stringResource(R.string.display_brightness),
                 valueText = String.format(Locale.US, "%+.0f", settings.brightnessOffset),
                 value = settings.brightnessOffset,
                 range = -50f..50f,
                 onValueChange = { v -> onUpdate { it.copy(brightnessOffset = v) } }
             )
             FilterSliderRow(
-                label = "Contrast",
+                label = stringResource(R.string.display_contrast),
                 valueText = "${settings.contrastPercent.roundToInt()}%",
                 value = settings.contrastPercent,
                 range = 50f..150f,
                 onValueChange = { v -> onUpdate { it.copy(contrastPercent = v) } }
             )
             FilterSliderRow(
-                label = "Saturation",
+                label = stringResource(R.string.display_saturation),
                 valueText = "${settings.saturationPercent.roundToInt()}%",
                 value = settings.saturationPercent,
                 range = 0f..200f,
                 onValueChange = { v -> onUpdate { it.copy(saturationPercent = v) } }
             )
             FilterSliderRow(
-                label = "Warmth / Night Tint",
+                label = stringResource(R.string.display_warmth_tint),
                 valueText = "${settings.warmthTint.roundToInt()}%",
                 value = settings.warmthTint,
                 range = 0f..100f,
@@ -984,7 +1033,7 @@ fun DisplaySettingsRightDrawer(
 
         // 2. Video Geometry (Mirror Horizontally + Rotate Canvas 0/90/180/270)
         Text(
-            text = "VIDEO GEOMETRY",
+            text = stringResource(R.string.display_section_video_geometry),
             fontFamily = JetBrainsMonoFontFamily,
             fontSize = 11.sp,
             color = TextMuted
@@ -1001,10 +1050,13 @@ fun DisplaySettingsRightDrawer(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp)
+                ) {
                     Icon(Icons.Default.Flip, contentDescription = null, tint = NocturneCyan, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Mirror Horizontally", fontSize = 13.sp, color = TextPrimary, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.display_mirror_horizontal), fontSize = 13.sp, color = TextPrimary, fontWeight = FontWeight.SemiBold)
                 }
                 OnyxSwitch(
                     checked = settings.mirrorHorizontally,
@@ -1021,7 +1073,7 @@ fun DisplaySettingsRightDrawer(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.RotateRight, contentDescription = null, tint = NocturneViolet, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Rotate Video Canvas", fontSize = 13.sp, color = TextPrimary, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.display_rotate_canvas), fontSize = 13.sp, color = TextPrimary, fontWeight = FontWeight.SemiBold)
                 }
             }
             Spacer(modifier = Modifier.height(8.dp))
@@ -1055,7 +1107,7 @@ fun DisplaySettingsRightDrawer(
 
         // 3. HUD Elements Visibility
         Text(
-            text = "HUD TELEMETRY VISIBILITY",
+            text = stringResource(R.string.display_section_hud_visibility),
             fontFamily = JetBrainsMonoFontFamily,
             fontSize = 11.sp,
             color = TextMuted
@@ -1072,7 +1124,12 @@ fun DisplaySettingsRightDrawer(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Show Battery % & Local Clock", fontSize = 13.sp, color = TextPrimary)
+                Text(
+                    text = stringResource(R.string.display_show_battery_clock),
+                    fontSize = 13.sp,
+                    color = TextPrimary,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp)
+                )
                 OnyxSwitch(
                     checked = settings.showBatteryAndClock,
                     onCheckedChange = { b -> onUpdate { it.copy(showBatteryAndClock = b) } }
@@ -1084,7 +1141,12 @@ fun DisplaySettingsRightDrawer(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Show Remaining Time on Timeline", fontSize = 13.sp, color = TextPrimary)
+                Text(
+                    text = stringResource(R.string.display_show_remaining_time),
+                    fontSize = 13.sp,
+                    color = TextPrimary,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp)
+                )
                 OnyxSwitch(
                     checked = settings.showRemainingTimeOnTimeline,
                     onCheckedChange = { r -> onUpdate { it.copy(showRemainingTimeOnTimeline = r) } }
@@ -1137,11 +1199,12 @@ fun PlaylistsQueueRightDrawer(
     onClose: () -> Unit,
     folderLabel: String = "Playlist"
 ) {
-    val cleanLabel = folderLabel.ifBlank { "Playlist" }
-    val headerTitle = if (cleanLabel.equals("Playlist", ignoreCase = true)) {
-        "Playlist (${queue.size})"
+    val defaultPlaylistLabel = stringResource(R.string.ribbon_playlist)
+    val cleanLabel = folderLabel.ifBlank { defaultPlaylistLabel }
+    val headerTitle = if (cleanLabel.equals("Playlist", ignoreCase = true) || cleanLabel == defaultPlaylistLabel) {
+        stringResource(R.string.queue_drawer_title_count, defaultPlaylistLabel, queue.size)
     } else {
-        "$cleanLabel (${queue.size})"
+        stringResource(R.string.queue_drawer_title_count, cleanLabel, queue.size)
     }
     val listState = rememberLazyListState()
     val currentUri = currentVideo?.uri
@@ -1170,7 +1233,7 @@ fun PlaylistsQueueRightDrawer(
                     .fillMaxWidth()
             ) {
                 Text(
-                    text = "No videos in this folder",
+                    text = stringResource(R.string.queue_empty_folder),
                     fontSize = 13.sp,
                     color = TextSecondary
                 )
@@ -1270,7 +1333,7 @@ private fun PlaylistQueueRowItem(
         ) {
             Icon(
                 imageVector = Icons.Default.ArrowUpward,
-                contentDescription = "Move Up",
+                contentDescription = stringResource(R.string.cd_move_up),
                 tint = if (index > 0) TextSecondary else TextMuted.copy(alpha = 0.3f),
                 modifier = Modifier.size(15.dp)
             )
@@ -1282,7 +1345,7 @@ private fun PlaylistQueueRowItem(
         ) {
             Icon(
                 imageVector = Icons.Default.ArrowDownward,
-                contentDescription = "Move Down",
+                contentDescription = stringResource(R.string.cd_move_down),
                 tint = if (index < lastIndex) TextSecondary else TextMuted.copy(alpha = 0.3f),
                 modifier = Modifier.size(15.dp)
             )
@@ -1294,7 +1357,7 @@ private fun PlaylistQueueRowItem(
             ) {
                 Icon(
                     imageVector = Icons.Default.Delete,
-                    contentDescription = "Remove from Queue",
+                    contentDescription = stringResource(R.string.cd_remove_from_queue),
                     tint = NocturneCoral,
                     modifier = Modifier.size(15.dp)
                 )
@@ -1315,7 +1378,7 @@ fun BookmarksRightDrawer(
     var noteInput by remember { mutableStateOf("") }
 
     RightFrostedGlassDrawerContainer(
-        title = "Timestamp Bookmarks",
+        title = stringResource(R.string.bookmarks_drawer_title),
         icon = Icons.Default.Bookmark,
         onClose = onClose,
         modifier = Modifier.testTag("bookmarks_right_drawer")
@@ -1323,7 +1386,7 @@ fun BookmarksRightDrawer(
         OutlinedTextField(
             value = noteInput,
             onValueChange = { noteInput = it },
-            placeholder = { Text("Optional scene note (e.g. Key Scene)") },
+            placeholder = { Text(stringResource(R.string.bookmarks_note_placeholder)) },
             singleLine = true,
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = NocturneCyan,
@@ -1348,7 +1411,7 @@ fun BookmarksRightDrawer(
             Icon(Icons.Default.BookmarkAdd, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = "Add Bookmark at ${formatDuration(currentPositionMs)}",
+                text = stringResource(R.string.bookmarks_add_at, formatDuration(currentPositionMs)),
                 fontFamily = SpaceGroteskFontFamily,
                 fontWeight = FontWeight.Bold,
                 color = TextPrimary
@@ -1357,7 +1420,7 @@ fun BookmarksRightDrawer(
 
         Spacer(modifier = Modifier.height(6.dp))
         Text(
-            text = "SAVED BOOKMARKS (${bookmarks.size})",
+            text = stringResource(R.string.bookmarks_saved_header, bookmarks.size),
             fontFamily = JetBrainsMonoFontFamily,
             fontSize = 11.sp,
             color = TextMuted
@@ -1372,7 +1435,7 @@ fun BookmarksRightDrawer(
                     .padding(16.dp)
             ) {
                 Text(
-                    text = "No bookmarks saved for this video yet. Tap above to mark the current scene.",
+                    text = stringResource(R.string.bookmarks_empty_body),
                     fontSize = 12.sp,
                     color = TextSecondary
                 )
@@ -1418,7 +1481,7 @@ fun BookmarksRightDrawer(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Delete,
-                            contentDescription = "Delete Bookmark",
+                            contentDescription = stringResource(R.string.cd_delete_bookmark),
                             tint = NocturneCoral,
                             modifier = Modifier.size(16.dp)
                         )
@@ -1441,7 +1504,7 @@ fun MediaInformationRightDrawer(
     onClose: () -> Unit
 ) {
     RightFrostedGlassDrawerContainer(
-        title = "Media & Codec Inspector",
+        title = stringResource(R.string.inspector_title),
         icon = Icons.Default.Info,
         onClose = onClose,
         modifier = Modifier.testTag("media_info_right_drawer")
@@ -1451,27 +1514,33 @@ fun MediaInformationRightDrawer(
             val ratioStr = "${videoWidth / gcd}:${videoHeight / gcd}"
             val primaryAudio = audioTracks.firstOrNull { it.isSelected } ?: audioTracks.firstOrNull()
 
-            InspectorCard("FILE & STORAGE") {
-                InspectorRow("Filename", video.displayName)
-                InspectorRow("Folder", video.bucketName)
-                InspectorRow("Size", "${formatFileSize(video.sizeBytes)} (${video.sizeBytes} bytes)")
-                InspectorRow("Full Path", video.path)
+            InspectorCard(stringResource(R.string.inspector_section_file_storage)) {
+                InspectorRow(stringResource(R.string.inspector_label_filename), video.displayName)
+                InspectorRow(stringResource(R.string.detail_label_folder), video.bucketName)
+                InspectorRow(
+                    stringResource(R.string.detail_label_size),
+                    stringResource(R.string.inspector_size_bytes_format, formatFileSize(video.sizeBytes), video.sizeBytes)
+                )
+                InspectorRow(stringResource(R.string.inspector_label_full_path), video.path)
             }
 
-            InspectorCard("VIDEO STREAM") {
-                InspectorRow("Active Engine", "${activeDecoder.badge} (${activeDecoder.label})")
-                InspectorRow("Video Decoder", videoDecoderDisplay.ifBlank { "--" })
-                InspectorRow("Resolution", "${videoWidth} × ${videoHeight} (${video.resolutionBadge})")
-                InspectorRow("Aspect Ratio", ratioStr)
-                InspectorRow("Frame Rate", "${video.frameRate.roundToInt()} fps")
-                InspectorRow("Container", video.mimeType)
-                InspectorRow("Duration", formatDuration(video.durationMs))
+            InspectorCard(stringResource(R.string.inspector_section_video_stream)) {
+                InspectorRow(stringResource(R.string.inspector_label_active_engine), "${activeDecoder.badge} (${activeDecoder.label})")
+                InspectorRow(stringResource(R.string.inspector_label_video_decoder), videoDecoderDisplay.ifBlank { "--" })
+                InspectorRow(stringResource(R.string.detail_label_resolution), "${videoWidth} × ${videoHeight} (${video.resolutionBadge})")
+                InspectorRow(stringResource(R.string.tool_aspect_ratio), ratioStr)
+                InspectorRow(stringResource(R.string.detail_label_frame_rate), "${video.frameRate.roundToInt()} fps")
+                InspectorRow(stringResource(R.string.inspector_label_container), video.mimeType)
+                InspectorRow(stringResource(R.string.detail_label_duration), formatDuration(video.durationMs))
             }
 
-            InspectorCard("AUDIO STREAM") {
-                InspectorRow("Track", primaryAudio?.label ?: "Primary Embedded Stereo")
-                InspectorRow("Audio Decoder", audioDecoderDisplay.ifBlank { "--" })
-                InspectorRow("Codec / Channels", primaryAudio?.codecInfo ?: "AAC • Stereo 2.0 • 48kHz")
+            InspectorCard(stringResource(R.string.inspector_section_audio_stream)) {
+                InspectorRow(
+                    stringResource(R.string.inspector_label_track),
+                    primaryAudio?.label ?: stringResource(R.string.inspector_primary_embedded_stereo)
+                )
+                InspectorRow(stringResource(R.string.inspector_label_audio_decoder), audioDecoderDisplay.ifBlank { "--" })
+                InspectorRow(stringResource(R.string.inspector_label_codec_channels), primaryAudio?.codecInfo ?: "AAC • Stereo 2.0 • 48kHz")
             }
         }
     }
@@ -1534,7 +1603,7 @@ fun ProEqualizerRightDrawer(
     onClose: () -> Unit
 ) {
     RightFrostedGlassDrawerContainer(
-        title = "5-Band Graphic EQ",
+        title = stringResource(R.string.eq_drawer_title),
         icon = Icons.Default.Equalizer,
         onClose = onClose,
         modifier = Modifier.testTag("pro_equalizer_drawer")
@@ -1550,15 +1619,16 @@ fun ProEqualizerRightDrawer(
                 .padding(horizontal = 12.dp, vertical = 6.dp)
         ) {
             Text(
-                text = "Enable Equalizer",
+                text = stringResource(R.string.eq_enable_label),
                 fontFamily = SpaceGroteskFontFamily,
                 fontWeight = FontWeight.Bold,
                 fontSize = 14.sp,
-                color = TextPrimary
+                color = TextPrimary,
+                modifier = Modifier.weight(1f).padding(end = 8.dp)
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onReset, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Default.Refresh, contentDescription = "Reset EQ", tint = TextSecondary)
+                    Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.cd_reset_eq), tint = TextSecondary)
                 }
                 OnyxSwitch(checked = enabled, onCheckedChange = onToggleEnabled)
             }
@@ -1648,7 +1718,13 @@ fun ProEqualizerRightDrawer(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Bass Boost", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = TextPrimary)
+                Text(
+                    text = stringResource(R.string.eq_bass_boost),
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp,
+                    color = TextPrimary,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp)
+                )
                 Text(
                     text = "${bassBoostStrength / 10}%",
                     fontFamily = JetBrainsMonoFontFamily,
@@ -1669,7 +1745,13 @@ fun ProEqualizerRightDrawer(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Loudness Boost (100%–200%)", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = TextPrimary)
+                Text(
+                    text = stringResource(R.string.eq_loudness_boost),
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp,
+                    color = TextPrimary,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp)
+                )
                 Text(
                     text = "$boostPct%",
                     fontFamily = JetBrainsMonoFontFamily,

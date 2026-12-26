@@ -1244,7 +1244,7 @@ private fun ThemedCenterPlayPauseOverlay(
     accentColor: Color
 ) {
     val glyphIcon = if (isPlaying) Icons.Default.PlayArrow else Icons.Default.Pause
-    val glyphDescription = if (isPlaying) "Playing" else "Paused"
+    val glyphDescription = stringResource(if (isPlaying) R.string.cd_playing else R.string.cd_paused)
 
     when (theme) {
         PlayerControlsTheme.DEFAULT_ONYX_CLASSIC -> {

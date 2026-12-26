@@ -76,6 +76,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -83,7 +84,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.OnyxCustomFontManager
+import com.example.locale.OnyxLocaleManager
 import com.example.model.AppFontPreset
 import com.example.model.StereoMode
 import com.example.model.SubtitleBorderStyle
@@ -200,7 +203,7 @@ fun PlayerFloatingSideTile(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Close,
-                                    contentDescription = "Close Overlay",
+                                    contentDescription = stringResource(R.string.cd_close_overlay),
                                     tint = m3Tokens.onSurfaceVariant,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -214,7 +217,7 @@ fun PlayerFloatingSideTile(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Close,
-                                    contentDescription = "Close Overlay",
+                                    contentDescription = stringResource(R.string.cd_close_overlay),
                                     tint = Color.White.copy(alpha = 0.78f),
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -329,7 +332,7 @@ fun PlayerFloatingSideTile(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
-                            contentDescription = "Close Overlay",
+                            contentDescription = stringResource(R.string.cd_close_overlay),
                             tint = m3Tokens?.onSurfaceVariant ?: Color.White.copy(alpha = 0.75f),
                             modifier = Modifier.size(18.dp)
                         )
@@ -407,8 +410,11 @@ fun AudioTrackRightDrawer(
 ) {
     var stereoExpanded by remember { mutableStateOf(false) }
 
+    val context = LocalContext.current
+    val localizedContext = remember(context) { OnyxLocaleManager.getLocalizedContext(context) }
+
     // Point 3.2: Pre-compute & remember Audio Track labels & language names outside composition scroll frames
-    val audioTracks = remember(tracks) {
+    val audioTracks = remember(tracks, localizedContext) {
         tracks.mapIndexed { idx, track ->
             val resolvedLang = resolveLanguageName(track.language)
             val displayLabel = when {
@@ -416,14 +422,14 @@ fun AudioTrackRightDrawer(
                     "${track.label} - $resolvedLang"
                 track.label.isNotBlank() -> track.label
                 resolvedLang != null -> resolvedLang
-                else -> "Audio Track ${idx + 1}"
+                else -> localizedContext.getString(R.string.player_audio_track_index, idx + 1)
             }
             track.copy(label = displayLabel)
         }
     }
 
     PlayerFloatingSideTile(
-        title = "Audio",
+        title = stringResource(R.string.ribbon_audio),
         icon = Icons.Default.MusicNote,
         onClose = onClose,
         useLazyContainer = true,
@@ -451,7 +457,7 @@ fun AudioTrackRightDrawer(
                             .padding(vertical = 12.dp)
                     ) {
                         Text(
-                            text = "Audio Track 1",
+                            text = stringResource(R.string.player_audio_track_index, 1),
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             fontSize = 15.sp,
@@ -505,11 +511,12 @@ fun AudioTrackRightDrawer(
                         .testTag("disable_audio_radio")
                 ) {
                     Text(
-                        text = "Disable Audio / Mute Track",
+                        text = stringResource(R.string.audio_disable_mute_track),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = if (isAudioDisabled) FontWeight.Bold else FontWeight.Medium,
                         fontSize = 15.sp,
-                        color = if (isAudioDisabled) NocturneCoral else Color.White
+                        color = if (isAudioDisabled) NocturneCoral else Color.White,
+                        modifier = Modifier.weight(1f).padding(end = 12.dp)
                     )
                     MinimalRadioIndicator(selected = isAudioDisabled)
                 }
@@ -530,16 +537,16 @@ fun AudioTrackRightDrawer(
                 .padding(vertical = 14.dp)
                 .testTag("use_sw_audio_checkbox")
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                 Text(
-                    text = "Use SW Audio Decoder",
+                    text = stringResource(R.string.audio_use_sw_decoder),
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.Medium,
                     fontSize = 15.sp,
                     color = Color.White
                 )
                 Text(
-                    text = "Prioritize CPU decoding for surround tracks",
+                    text = stringResource(R.string.audio_sw_decoder_desc),
                     fontSize = 11.sp,
                     color = Color.White.copy(alpha = 0.55f)
                 )
@@ -560,16 +567,16 @@ fun AudioTrackRightDrawer(
                 .padding(vertical = 14.dp)
                 .testTag("open_external_audio_button")
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                 Text(
-                    text = "Open External Audio Track",
+                    text = stringResource(R.string.audio_open_external_track),
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.Medium,
                     fontSize = 15.sp,
                     color = Color.White
                 )
                 Text(
-                    text = externalAudioName ?: "Import local .mp3, .aac, .flac, .m4a",
+                    text = externalAudioName ?: stringResource(R.string.audio_import_formats_hint),
                     fontSize = 11.sp,
                     color = if (externalAudioName != null) NocturneCyan else Color.White.copy(alpha = 0.55f),
                     maxLines = 1
@@ -577,12 +584,12 @@ fun AudioTrackRightDrawer(
             }
             if (externalAudioName != null) {
                 IconButton(onClick = onClearExternalAudio, modifier = Modifier.size(28.dp)) {
-                    Icon(Icons.Default.Close, contentDescription = "Clear External Audio", tint = NocturneCoral)
+                    Icon(Icons.Default.Close, contentDescription = stringResource(R.string.cd_clear_external_audio), tint = NocturneCoral)
                 }
             } else {
                 Icon(
                     imageVector = Icons.Default.FolderOpen,
-                    contentDescription = "Open Audio",
+                    contentDescription = stringResource(R.string.cd_open_audio),
                     tint = Color.White.copy(alpha = 0.75f),
                     modifier = Modifier.size(18.dp)
                 )
@@ -600,11 +607,12 @@ fun AudioTrackRightDrawer(
                     .padding(vertical = 14.dp)
             ) {
                 Text(
-                    text = "Stereo Mode",
+                    text = stringResource(R.string.audio_stereo_mode),
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.Medium,
                     fontSize = 15.sp,
-                    color = Color.White
+                    color = Color.White,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp)
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -667,11 +675,12 @@ fun AudioTrackRightDrawer(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = "Volume Boost",
+                    text = stringResource(R.string.audio_volume_boost),
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.Medium,
                     fontSize = 15.sp,
-                    color = Color.White
+                    color = Color.White,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp)
                 )
                 Text(
                     text = "$volPct%",
@@ -706,12 +715,12 @@ fun AudioTrackRightDrawer(
                 .padding(vertical = 10.dp)
         ) {
             Text(
-                text = "Dialogue Night DRC",
+                text = stringResource(R.string.audio_dialogue_night_drc),
                 fontFamily = SpaceGroteskFontFamily,
                 fontWeight = FontWeight.Medium,
                 fontSize = 15.sp,
                 color = Color.White,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).padding(end = 8.dp)
             )
             OnyxSwitch(
                 checked = dialogueDrcEnabled,
@@ -762,8 +771,10 @@ fun SubtitleRightDrawer(
         }
     }
 
+    val localizedContext = remember(context) { OnyxLocaleManager.getLocalizedContext(context) }
+
     // Point 3.2: Pre-compute & remember Subtitle Track labels & language names outside composition scroll frames
-    val subtitleTracks = remember(tracks) {
+    val subtitleTracks = remember(tracks, localizedContext) {
         tracks.mapIndexed { idx, track ->
             val resolvedLang = resolveLanguageName(track.language)
             val displayLabel = when {
@@ -771,14 +782,14 @@ fun SubtitleRightDrawer(
                     "${track.label} - $resolvedLang"
                 track.label.isNotBlank() -> track.label
                 resolvedLang != null -> resolvedLang
-                else -> "Subtitle ${idx + 1}"
+                else -> localizedContext.getString(R.string.player_subtitle_track_index, idx + 1)
             }
             track.copy(label = displayLabel)
         }
     }
 
     PlayerFloatingSideTile(
-        title = "Subtitle",
+        title = stringResource(R.string.ribbon_subtitle),
         icon = Icons.Default.Subtitles,
         onClose = onClose,
         useLazyContainer = true,
@@ -798,7 +809,9 @@ fun SubtitleRightDrawer(
                     .trim()
             }
         }
-        val externalFormatSubline = remember(externalSubtitleName, externalSubtitleMime) {
+        val externalFallbackLabel = stringResource(R.string.subtitle_external_label)
+        val assNativeNotice = stringResource(R.string.subtitle_ass_native_notice)
+        val externalFormatSubline = remember(externalSubtitleName, externalSubtitleMime, externalFallbackLabel) {
             if (externalSubtitleName != null) {
                 cleanFormatSubline(
                     OnyxAssSupport.formatSubtitleFormatLabel(
@@ -808,7 +821,7 @@ fun SubtitleRightDrawer(
                     )
                 )
             } else {
-                "External"
+                externalFallbackLabel
             }
         }
         val hasBitmapSubtitleTracks = remember(subtitleTracks) {
@@ -821,14 +834,15 @@ fun SubtitleRightDrawer(
             subtitlesEnabled,
             externalSubtitleName,
             isAssTrackRenderedByLibass,
-            customization.nativeAssStylingEnabled
+            customization.nativeAssStylingEnabled,
+            assNativeNotice
         ) {
             if (subtitlesEnabled &&
                 externalSubtitleName == null &&
                 isAssTrackRenderedByLibass &&
                 customization.nativeAssStylingEnabled
             ) {
-                "Embedded ASS styling active — disable Native ASS/SSA Styling in Subtitle Settings to override."
+                assNativeNotice
             } else {
                 null
             }
@@ -856,7 +870,7 @@ fun SubtitleRightDrawer(
                                 .padding(end = 12.dp)
                         ) {
                             Text(
-                                text = externalSubtitleName ?: "English",
+                                text = externalSubtitleName ?: stringResource(R.string.subtitle_fallback_english),
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontWeight = if (subtitlesEnabled) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 15.sp,
@@ -959,11 +973,12 @@ fun SubtitleRightDrawer(
                         .testTag("subtitle_off_radio")
                 ) {
                     Text(
-                        text = "Off",
+                        text = stringResource(R.string.label_off),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = if (!subtitlesEnabled) FontWeight.Bold else FontWeight.Medium,
                         fontSize = 15.sp,
-                        color = Color.White
+                        color = Color.White,
+                        modifier = Modifier.weight(1f).padding(end = 12.dp)
                     )
                     MinimalRadioIndicator(selected = !subtitlesEnabled)
                 }
@@ -983,23 +998,23 @@ fun SubtitleRightDrawer(
                 .padding(vertical = 14.dp)
                 .testTag("open_external_subtitle_button")
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                 Text(
-                    text = "Open",
+                    text = stringResource(R.string.action_open),
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.Medium,
                     fontSize = 15.sp,
                     color = Color.White
                 )
                 Text(
-                    text = "Import local .srt / .ass / .vtt",
+                    text = stringResource(R.string.subtitle_import_formats_hint),
                     fontSize = 11.sp,
                     color = Color.White.copy(alpha = 0.55f)
                 )
             }
             Icon(
                 imageVector = Icons.Default.FolderOpen,
-                contentDescription = "Open Subtitle",
+                contentDescription = stringResource(R.string.cd_open_subtitle),
                 tint = Color.White.copy(alpha = 0.75f),
                 modifier = Modifier.size(18.dp)
             )
@@ -1015,23 +1030,23 @@ fun SubtitleRightDrawer(
                 .padding(vertical = 14.dp)
                 .testTag("open_online_subtitle_search_button")
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                 Text(
-                    text = "Search Online",
+                    text = stringResource(R.string.subtitle_search_online),
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.Medium,
                     fontSize = 15.sp,
                     color = Color.White
                 )
                 Text(
-                    text = "Find & download via OpenSubtitles",
+                    text = stringResource(R.string.subtitle_search_online_desc),
                     fontSize = 11.sp,
                     color = Color.White.copy(alpha = 0.55f)
                 )
             }
             Icon(
                 imageVector = Icons.Default.CloudDownload,
-                contentDescription = "Search Online Subtitles",
+                contentDescription = stringResource(R.string.cd_search_online_subtitles),
                 tint = Color.White.copy(alpha = 0.80f),
                 modifier = Modifier.size(18.dp)
             )
@@ -1046,11 +1061,14 @@ fun SubtitleRightDrawer(
                 .padding(vertical = 14.dp)
         ) {
             Text(
-                text = "Synchronization",
+                text = stringResource(R.string.subtitle_synchronization),
                 fontFamily = SpaceGroteskFontFamily,
                 fontWeight = FontWeight.Medium,
                 fontSize = 15.sp,
-                color = Color.White
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(end = 8.dp)
             )
 
             Row(
@@ -1107,11 +1125,14 @@ fun SubtitleRightDrawer(
                 .padding(vertical = 14.dp)
         ) {
             Text(
-                text = "Speed",
+                text = stringResource(R.string.ribbon_speed),
                 fontFamily = SpaceGroteskFontFamily,
                 fontWeight = FontWeight.Medium,
                 fontSize = 15.sp,
-                color = Color.White
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(end = 8.dp)
             )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1125,7 +1146,7 @@ fun SubtitleRightDrawer(
                         .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
                         .clickable { onSubtitleSpeedChange((subtitleSpeedMultiplier - 0.02f).coerceIn(0.5f, 2.0f)) }
                 ) {
-                    Icon(Icons.Default.Remove, contentDescription = "Slower", tint = Color.White, modifier = Modifier.size(15.dp))
+                    Icon(Icons.Default.Remove, contentDescription = stringResource(R.string.cd_slower), tint = Color.White, modifier = Modifier.size(15.dp))
                 }
                 Text(
                     text = String.format(Locale.US, "%.1f%%", subtitleSpeedMultiplier * 100f),
@@ -1143,7 +1164,7 @@ fun SubtitleRightDrawer(
                         .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
                         .clickable { onSubtitleSpeedChange((subtitleSpeedMultiplier + 0.02f).coerceIn(0.5f, 2.0f)) }
                 ) {
-                    Icon(Icons.Default.Add, contentDescription = "Faster", tint = Color.White, modifier = Modifier.size(15.dp))
+                    Icon(Icons.Default.Add, contentDescription = stringResource(R.string.cd_faster), tint = Color.White, modifier = Modifier.size(15.dp))
                 }
             }
         }
@@ -1158,11 +1179,12 @@ fun SubtitleRightDrawer(
                 .padding(vertical = 14.dp)
         ) {
             Text(
-                text = "Customization",
+                text = stringResource(R.string.subtitle_customization),
                 fontFamily = SpaceGroteskFontFamily,
                 fontWeight = FontWeight.Medium,
                 fontSize = 15.sp,
-                color = Color.White
+                color = Color.White,
+                modifier = Modifier.weight(1f).padding(end = 8.dp)
             )
             Icon(
                 imageVector = if (customizationExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
@@ -1178,7 +1200,7 @@ fun SubtitleRightDrawer(
                     .padding(top = 4.dp, bottom = 12.dp)
             ) {
                 // Subtitle Font Chip Row (7 built-in + saved custom fonts + quick Import)
-                Text("Font", fontSize = 13.sp, color = Color.White.copy(alpha = 0.75f))
+                Text(stringResource(R.string.subtitle_font_label), fontSize = 13.sp, color = Color.White.copy(alpha = 0.75f))
                 Spacer(modifier = Modifier.height(6.dp))
                 val hasActiveCustom = customization.fontPreset == AppFontPreset.CUSTOM &&
                     savedFonts.any { it.fileName == customization.customFontFileName }
@@ -1288,12 +1310,12 @@ fun SubtitleRightDrawer(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.FileUpload,
-                                contentDescription = "Import custom font",
+                                contentDescription = stringResource(R.string.cd_import_custom_font),
                                 tint = Color.White,
                                 modifier = Modifier.size(14.dp)
                             )
                             Text(
-                                text = "Import",
+                                text = stringResource(R.string.action_import),
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -1304,11 +1326,13 @@ fun SubtitleRightDrawer(
                 }
                 Spacer(modifier = Modifier.height(5.dp))
                 Text(
-                    text = if (customization.nativeAssStylingEnabled) {
-                        "Applies to SRT, VTT & plain-text subtitles. ASS/SSA uses embedded styling while Native ASS/SSA Styling is on."
-                    } else {
-                        "Applies to SRT, VTT & ASS/SSA subtitles (Native ASS/SSA Styling is off)."
-                    },
+                    text = stringResource(
+                        if (customization.nativeAssStylingEnabled) {
+                            R.string.subtitle_custom_applies_ass_on
+                        } else {
+                            R.string.subtitle_custom_applies_ass_off
+                        }
+                    ),
                     fontSize = 10.5.sp,
                     lineHeight = 14.sp,
                     color = Color.White.copy(alpha = 0.52f)
@@ -1320,7 +1344,7 @@ fun SubtitleRightDrawer(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Font Size", fontSize = 13.sp, color = Color.White.copy(alpha = 0.75f))
+                    Text(stringResource(R.string.subtitle_font_size), fontSize = 13.sp, color = Color.White.copy(alpha = 0.75f))
                     Text(
                         text = "${customization.fontSizeSp.roundToInt()} sp",
                         fontFamily = JetBrainsMonoFontFamily,
@@ -1340,7 +1364,7 @@ fun SubtitleRightDrawer(
                 )
 
                 // Text Color Swatches
-                Text("Text Color", fontSize = 13.sp, color = Color.White.copy(alpha = 0.75f))
+                Text(stringResource(R.string.subtitle_text_color), fontSize = 13.sp, color = Color.White.copy(alpha = 0.75f))
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1379,7 +1403,7 @@ fun SubtitleRightDrawer(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 // Background & Border Style
-                Text("Border Style", fontSize = 13.sp, color = Color.White.copy(alpha = 0.75f))
+                Text(stringResource(R.string.subtitle_border_style), fontSize = 13.sp, color = Color.White.copy(alpha = 0.75f))
                 Spacer(modifier = Modifier.height(8.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1412,7 +1436,12 @@ fun SubtitleRightDrawer(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Background Opacity", fontSize = 13.sp, color = Color.White.copy(alpha = 0.75f))
+                    Text(
+                        text = stringResource(R.string.subtitle_bg_opacity),
+                        fontSize = 13.sp,
+                        color = Color.White.copy(alpha = 0.75f),
+                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                    )
                     Text(
                         text = "${(customization.backgroundOpacity * 100f).roundToInt()}%",
                         fontFamily = JetBrainsMonoFontFamily,
@@ -1437,7 +1466,12 @@ fun SubtitleRightDrawer(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Bold Typography", fontSize = 14.sp, color = Color.White)
+                    Text(
+                        text = stringResource(R.string.subtitle_bold_typography),
+                        fontSize = 14.sp,
+                        color = Color.White,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                    )
                     OnyxSwitch(
                         checked = customization.isBold,
                         onCheckedChange = { bold -> onUpdateCustomization { it.copy(isBold = bold) } }
@@ -1451,7 +1485,12 @@ fun SubtitleRightDrawer(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Vertical Position", fontSize = 13.sp, color = Color.White.copy(alpha = 0.75f))
+                    Text(
+                        text = stringResource(R.string.subtitle_vertical_position),
+                        fontSize = 13.sp,
+                        color = Color.White.copy(alpha = 0.75f),
+                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                    )
                     Text(
                         text = "${(customization.subtitleVerticalPosition.coerceIn(0f, 1.0f) * 100f).roundToInt()}%",
                         fontFamily = JetBrainsMonoFontFamily,
@@ -1477,7 +1516,7 @@ fun SubtitleRightDrawer(
         if (hasBitmapSubtitleTracks) {
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "PGS and VobSub tracks are image-based and keep their embedded styling.",
+                text = stringResource(R.string.subtitle_image_based_notice),
                 fontSize = 11.sp,
                 lineHeight = 15.sp,
                 color = Color.White.copy(alpha = 0.44f),

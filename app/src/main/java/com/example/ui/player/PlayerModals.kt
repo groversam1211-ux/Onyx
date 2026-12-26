@@ -232,13 +232,13 @@ fun PlaybackSpeedDialog(
                     )
                     Spacer(modifier = Modifier.width(if (isPortrait) 7.dp else 8.dp))
                     Text(
-                        text = "Playback Speed",
+                        text = stringResource(R.string.modal_playback_speed_title),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = if (isPortrait) 15.sp else 16.sp,
                         color = Color.White,
                         maxLines = 1,
-                        softWrap = false
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Spacer(modifier = Modifier.width(if (isPortrait) 6.dp else 8.dp))
@@ -271,7 +271,7 @@ fun PlaybackSpeedDialog(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
-                            contentDescription = "Close Playback Speed",
+                            contentDescription = stringResource(R.string.cd_close_playback_speed),
                             tint = Color.White.copy(alpha = 0.72f),
                             modifier = Modifier.size(18.dp)
                         )
@@ -443,7 +443,7 @@ fun PlayerNetworkStreamDialog(
                     )
                     Spacer(modifier = Modifier.width(if (isPortrait) 7.dp else 8.dp))
                     Text(
-                        text = "Network Stream",
+                        text = stringResource(R.string.screen_title_network_stream),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Medium,
                         fontSize = if (isPortrait) 15.sp else 16.sp,
@@ -462,7 +462,7 @@ fun PlayerNetworkStreamDialog(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
-                        contentDescription = "Close Network Stream",
+                        contentDescription = stringResource(R.string.cd_close_network_stream),
                         tint = Color.White.copy(alpha = 0.72f),
                         modifier = Modifier.size(18.dp)
                     )
@@ -493,7 +493,7 @@ fun PlayerNetworkStreamDialog(
                 ) {
                     if (streamTitle.isEmpty()) {
                         Text(
-                            text = "Stream Title (optional)",
+                            text = stringResource(R.string.network_stream_title_optional),
                             fontFamily = SpaceGroteskFontFamily,
                             fontSize = 13.sp,
                             color = Color.White.copy(alpha = 0.50f),
@@ -538,7 +538,7 @@ fun PlayerNetworkStreamDialog(
                     ) {
                         if (streamUrl.isEmpty()) {
                             Text(
-                                text = "Direct Video URL (.m3u8, .mp4, .mkv, .webm)",
+                                text = stringResource(R.string.network_stream_url_label),
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontSize = 13.sp,
                                 color = Color.White.copy(alpha = 0.50f),
@@ -573,7 +573,7 @@ fun PlayerNetworkStreamDialog(
                     ) {
                         Icon(
                             imageVector = Icons.Default.ContentPaste,
-                            contentDescription = "Paste URL",
+                            contentDescription = stringResource(R.string.cd_paste_url),
                             tint = Color.White,
                             modifier = Modifier.size(17.dp)
                         )
@@ -598,7 +598,7 @@ fun PlayerNetworkStreamDialog(
                         .testTag("cancel_url_stream_button")
                 ) {
                     Text(
-                        text = "Cancel",
+                        text = stringResource(R.string.action_cancel),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Medium,
                         fontSize = 12.sp,
@@ -624,7 +624,7 @@ fun PlayerNetworkStreamDialog(
                         .testTag("play_url_stream_button")
                 ) {
                     Text(
-                        text = "Play Stream",
+                        text = stringResource(R.string.action_play_stream),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp,
@@ -733,7 +733,7 @@ fun SleepTimerDialog(
                     )
                     Spacer(modifier = Modifier.width(if (isPortrait) 7.dp else 8.dp))
                     Text(
-                        text = "Sleep Timer",
+                        text = stringResource(R.string.modal_sleep_timer_title),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = if (isPortrait) 15.sp else 16.sp,
@@ -776,7 +776,7 @@ fun SleepTimerDialog(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
-                        contentDescription = "Close Sleep Timer",
+                        contentDescription = stringResource(R.string.cd_close_sleep_timer),
                         tint = Color.White.copy(alpha = 0.72f),
                         modifier = Modifier.size(18.dp)
                     )
@@ -791,7 +791,7 @@ fun SleepTimerDialog(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     OnyxSleepTimerPill(
-                        label = "Off",
+                        label = stringResource(R.string.label_off),
                         selected = isOffSelected,
                         fontFamily = SpaceGroteskFontFamily,
                         pillHeight = pillHeight,
@@ -849,7 +849,7 @@ fun SleepTimerDialog(
                     }
 
                     OnyxSleepTimerPill(
-                        label = "Custom",
+                        label = stringResource(R.string.label_custom),
                         selected = showCustomStepper || isCustomTimerActive,
                         fontFamily = SpaceGroteskFontFamily,
                         pillHeight = pillHeight,
@@ -971,7 +971,7 @@ fun SleepTimerDialog(
                                 .testTag("sleep_timer_custom_set_button")
                         ) {
                             Text(
-                                text = "Set",
+                                text = stringResource(R.string.action_set),
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 12.sp,
@@ -986,7 +986,7 @@ fun SleepTimerDialog(
 
             // Row 3: Full-width End of Video pill
             OnyxSleepTimerPill(
-                label = "End of Video",
+                label = stringResource(R.string.sleep_end_of_video),
                 selected = sleepAtEnd,
                 fontFamily = SpaceGroteskFontFamily,
                 pillHeight = pillHeight,
@@ -1097,24 +1097,29 @@ fun CustomiseRibbonDialog(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp)
+                ) {
                     Icon(Icons.Default.Tune, contentDescription = null, tint = Color.White)
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = "Customize Quick Ribbon",
+                        text = stringResource(R.string.modal_customize_ribbon_title),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 17.sp,
-                        color = TextPrimary
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Default.Check, contentDescription = "Done", tint = Color.White)
+                    Icon(Icons.Default.Check, contentDescription = stringResource(R.string.action_done), tint = Color.White)
                 }
             }
 
             Text(
-                text = "Toggle tools on/off and use arrows to reorder your horizontal quick-action ribbon:",
+                text = stringResource(R.string.modal_customize_ribbon_hint),
                 fontSize = 12.sp,
                 color = TextSecondary,
                 modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
@@ -1166,7 +1171,7 @@ fun CustomiseRibbonDialog(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.KeyboardArrowUp,
-                                    contentDescription = "Move Up",
+                                    contentDescription = stringResource(R.string.cd_move_up),
                                     tint = if (pinnedIdx > 0) TextPrimary else Color(0xFF484850),
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -1180,7 +1185,7 @@ fun CustomiseRibbonDialog(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.KeyboardArrowDown,
-                                    contentDescription = "Move Down",
+                                    contentDescription = stringResource(R.string.cd_move_down),
                                     tint = if (pinnedIdx >= 0 && pinnedIdx < pinnedItems.lastIndex) TextPrimary else Color(0xFF484850),
                                     modifier = Modifier.size(18.dp)
                                 )

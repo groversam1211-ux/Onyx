@@ -27,9 +27,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.model.CenterDoubleTapAction
 import com.example.model.GestureCustomizationConfig
 import com.example.model.HorizontalScrubSensitivity
@@ -66,13 +68,13 @@ fun ControlsAndGesturesDialog(
     onDismiss: () -> Unit
 ) {
     OnyxSettingsModalDialog(
-        title = "Controls & Gestures Hub",
-        subtitle = "Playback taps, long-press & swipe tuning",
+        title = stringResource(R.string.gesture_hub_title),
+        subtitle = stringResource(R.string.gesture_hub_subtitle),
         icon = Icons.Default.TouchApp,
         onDismiss = onDismiss,
         dialogTestTag = "controls_gestures_dialog",
         closeButtonTestTag = "controls_gestures_close_button",
-        doneButtonText = "Done",
+        doneButtonText = stringResource(R.string.action_done),
         doneButtonTestTag = "controls_gestures_done_button",
         maxWidth = 480.dp,
         maxHeightCap = 680.dp
@@ -119,9 +121,9 @@ fun GestureCustomizationContent(
     }
 
     // 1. QUICK-TAP CUSTOMIZATION
-    SectionTitle("1. QUICK-TAP CUSTOMIZATION")
+    SectionTitle(stringResource(R.string.gesture_section_quick_tap))
     Column(modifier = Modifier.fillMaxWidth()) {
-        Text("Double-Tap Skip Interval", fontFamily = InterFontFamily, fontSize = 12.sp, color = subLabelColor)
+        Text(stringResource(R.string.gesture_double_tap_skip), fontFamily = InterFontFamily, fontSize = 12.sp, color = subLabelColor)
         Spacer(modifier = Modifier.height(6.dp))
         Row(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -152,7 +154,7 @@ fun GestureCustomizationContent(
         }
 
         Spacer(modifier = Modifier.height(10.dp))
-        Text("Double-Tap Center Action", fontFamily = InterFontFamily, fontSize = 12.sp, color = subLabelColor)
+        Text(stringResource(R.string.gesture_double_tap_center), fontFamily = InterFontFamily, fontSize = 12.sp, color = subLabelColor)
         Spacer(modifier = Modifier.height(6.dp))
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -181,13 +183,13 @@ fun GestureCustomizationContent(
 
         Spacer(modifier = Modifier.height(8.dp))
         ToggleSettingRow(
-            label = "Double-Tap Left/Right Seek",
+            label = stringResource(R.string.gesture_double_tap_seek),
             checked = config.doubleTapLeftRightSeekEnabled,
             onCheckedChange = { v -> onUpdateConfig { it.copy(doubleTapLeftRightSeekEnabled = v) } }
         )
 
         Spacer(modifier = Modifier.height(6.dp))
-        Text("Single-Tap Screen Action", fontFamily = InterFontFamily, fontSize = 12.sp, color = subLabelColor)
+        Text(stringResource(R.string.gesture_single_tap_action), fontFamily = InterFontFamily, fontSize = 12.sp, color = subLabelColor)
         Spacer(modifier = Modifier.height(6.dp))
         Row(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -220,9 +222,9 @@ fun GestureCustomizationContent(
     HorizontalDivider(color = sectionHairlineColor, thickness = 0.5.dp)
 
     // 2. LONG-PRESS CUSTOMIZATION
-    SectionTitle("2. LONG-PRESS CUSTOMIZATION")
+    SectionTitle(stringResource(R.string.gesture_section_long_press))
     Column(modifier = Modifier.fillMaxWidth()) {
-        Text("Long-Press Action", fontFamily = InterFontFamily, fontSize = 12.sp, color = subLabelColor)
+        Text(stringResource(R.string.gesture_long_press_action), fontFamily = InterFontFamily, fontSize = 12.sp, color = subLabelColor)
         Spacer(modifier = Modifier.height(6.dp))
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -250,7 +252,7 @@ fun GestureCustomizationContent(
         }
 
         Spacer(modifier = Modifier.height(10.dp))
-        Text("Long-Press Speed Multiplier", fontFamily = InterFontFamily, fontSize = 12.sp, color = subLabelColor)
+        Text(stringResource(R.string.gesture_long_press_speed), fontFamily = InterFontFamily, fontSize = 12.sp, color = subLabelColor)
         Spacer(modifier = Modifier.height(6.dp))
         Row(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -283,9 +285,9 @@ fun GestureCustomizationContent(
     HorizontalDivider(color = sectionHairlineColor, thickness = 0.5.dp)
 
     // 3. SWIPE GESTURE TUNING
-    SectionTitle("3. SWIPE GESTURE TUNING")
+    SectionTitle(stringResource(R.string.gesture_section_swipe_tuning))
     Column(modifier = Modifier.fillMaxWidth()) {
-        Text("Indicator Side Layout", fontFamily = InterFontFamily, fontSize = 12.sp, color = subLabelColor)
+        Text(stringResource(R.string.gesture_indicator_side), fontFamily = InterFontFamily, fontSize = 12.sp, color = subLabelColor)
         Spacer(modifier = Modifier.height(6.dp))
         IndicatorSideLayout.entries.forEach { layout ->
             val active = config.indicatorSideLayout == layout
@@ -320,9 +322,9 @@ fun GestureCustomizationContent(
         }
 
         Spacer(modifier = Modifier.height(10.dp))
-        Text("Horizontal Swipe Range", fontFamily = InterFontFamily, fontSize = 12.sp, color = subLabelColor)
+        Text(stringResource(R.string.gesture_horizontal_swipe_range), fontFamily = InterFontFamily, fontSize = 12.sp, color = subLabelColor)
         Text(
-            "Full-screen swipe seconds (scaled by Gesture Sensitivity slider)",
+            stringResource(R.string.gesture_horizontal_swipe_desc),
             fontFamily = InterFontFamily,
             fontSize = 10.sp,
             color = subLabelColor.copy(alpha = 0.78f)
@@ -360,22 +362,22 @@ fun GestureCustomizationContent(
 
         Spacer(modifier = Modifier.height(8.dp))
         ToggleSettingRow(
-            label = "Volume Swipe Gesture",
+            label = stringResource(R.string.gesture_volume_swipe),
             checked = config.volumeSwipeEnabled,
             onCheckedChange = { v -> onUpdateConfig { it.copy(volumeSwipeEnabled = v) } }
         )
         ToggleSettingRow(
-            label = "Brightness Swipe Gesture",
+            label = stringResource(R.string.gesture_brightness_swipe),
             checked = config.brightnessSwipeEnabled,
             onCheckedChange = { v -> onUpdateConfig { it.copy(brightnessSwipeEnabled = v) } }
         )
         ToggleSettingRow(
-            label = "Horizontal Seek Scrubbing",
+            label = stringResource(R.string.gesture_horizontal_seek),
             checked = config.horizontalSeekEnabled,
             onCheckedChange = { v -> onUpdateConfig { it.copy(horizontalSeekEnabled = v) } }
         )
         ToggleSettingRow(
-            label = "Pinch to Zoom",
+            label = stringResource(R.string.gesture_pinch_zoom),
             checked = config.pinchZoomEnabled,
             testTag = "toggle_pinch_to_zoom",
             onCheckedChange = { enabled ->
@@ -392,7 +394,7 @@ fun GestureCustomizationContent(
             }
         )
         ToggleSettingRow(
-            label = "Zoom & Pan",
+            label = stringResource(R.string.gesture_zoom_pan),
             checked = config.pinchZoomEnabled && config.pinchZoomAndPanEnabled,
             testTag = "toggle_zoom_and_pan",
             onCheckedChange = { enabled ->
@@ -413,9 +415,9 @@ fun GestureCustomizationContent(
     HorizontalDivider(color = sectionHairlineColor, thickness = 0.5.dp)
 
     // 4. HUD PREFERENCES
-    SectionTitle("4. HUD PREFERENCES")
+    SectionTitle(stringResource(R.string.gesture_section_hud_prefs))
     Column(modifier = Modifier.fillMaxWidth()) {
-        Text("HUD Auto-Hide Delay", fontFamily = InterFontFamily, fontSize = 12.sp, color = subLabelColor)
+        Text(stringResource(R.string.gesture_hud_auto_hide), fontFamily = InterFontFamily, fontSize = 12.sp, color = subLabelColor)
         Spacer(modifier = Modifier.height(6.dp))
         Row(
             horizontalArrangement = Arrangement.spacedBy(6.dp),

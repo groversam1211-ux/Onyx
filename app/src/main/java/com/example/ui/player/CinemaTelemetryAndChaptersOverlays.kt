@@ -41,11 +41,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.model.PlayerStatsSnapshot
 import com.example.model.VideoChapter
 import com.example.model.formatDuration
@@ -162,13 +164,15 @@ private fun StatsForNerdsOverlayCard(
                         .background(NocturneCyan)
                 )
                 Text(
-                    text = "STATS FOR NERDS",
+                    text = stringResource(R.string.telemetry_stats_header),
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 10.sp,
                     letterSpacing = 0.6.sp,
                     color = TextPrimary,
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
                 TelemetryBadgePill(
                     text = stats.dynamicRangeLabel,
@@ -193,7 +197,7 @@ private fun StatsForNerdsOverlayCard(
             ) {
                 Icon(
                     imageVector = Icons.Default.Close,
-                    contentDescription = "Close Stats for Nerds",
+                    contentDescription = stringResource(R.string.cd_close_stats_for_nerds),
                     tint = Color.White.copy(alpha = 0.85f),
                     modifier = Modifier.size(13.dp)
                 )
@@ -211,7 +215,7 @@ private fun StatsForNerdsOverlayCard(
         // Video Decoder Engine Line
         val videoDecoderTag = if (videoDecIsSw) "SW" else "HW"
         val videoDecoderDisplay = if (stats.videoDecoderName == "Initializing...") {
-            stats.videoDecoderName
+            stringResource(R.string.telemetry_initializing)
         } else {
             "${stats.videoDecoderName} ($videoDecoderTag)"
         }
@@ -275,7 +279,7 @@ private fun StatsForNerdsOverlayCard(
                 modifier = Modifier.width(34.dp)
             )
             Text(
-                text = "Drops: ${stats.droppedVideoFrames}",
+                text = stringResource(R.string.telemetry_drops_format, stats.droppedVideoFrames),
                 style = monoTabular,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -300,7 +304,7 @@ private fun StatsForNerdsOverlayCard(
                 color = Color.White.copy(alpha = 0.35f)
             )
             Text(
-                text = "Buf: $bufferedSecLabel",
+                text = stringResource(R.string.telemetry_buf_format, bufferedSecLabel),
                 style = monoTabular,
                 fontSize = 10.sp,
                 color = NocturneCyan
@@ -403,7 +407,7 @@ fun ActiveChapterIndicatorBar(
         ) {
             Icon(
                 imageVector = Icons.Default.ChevronLeft,
-                contentDescription = "Previous Chapter",
+                contentDescription = stringResource(R.string.cd_previous_chapter),
                 tint = TextPrimary,
                 modifier = Modifier.size(18.dp)
             )
@@ -423,12 +427,12 @@ fun ActiveChapterIndicatorBar(
         ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.FormatListBulleted,
-                contentDescription = "Chapters",
+                contentDescription = stringResource(R.string.chapters_title),
                 tint = accentColor,
                 modifier = Modifier.size(13.dp)
             )
             Text(
-                text = "Ch. ${activeChapter.index} • ${activeChapter.title}",
+                text = stringResource(R.string.chapter_pill_format, activeChapter.index, activeChapter.title),
                 fontFamily = SpaceGroteskFontFamily,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 11.sp,
@@ -439,7 +443,7 @@ fun ActiveChapterIndicatorBar(
             )
             Icon(
                 imageVector = Icons.Default.ChevronRight,
-                contentDescription = "Open Chapters Drawer",
+                contentDescription = stringResource(R.string.cd_open_chapters_drawer),
                 tint = Color.White.copy(alpha = 0.65f),
                 modifier = Modifier.size(14.dp)
             )
@@ -457,7 +461,7 @@ fun ActiveChapterIndicatorBar(
         ) {
             Icon(
                 imageVector = Icons.Default.ChevronRight,
-                contentDescription = "Next Chapter",
+                contentDescription = stringResource(R.string.cd_next_chapter),
                 tint = TextPrimary,
                 modifier = Modifier.size(18.dp)
             )
@@ -502,7 +506,7 @@ fun ChaptersRightDrawer(
     }
 
     PlayerFloatingSideTile(
-        title = "Chapters",
+        title = stringResource(R.string.chapters_title),
         icon = Icons.AutoMirrored.Filled.FormatListBulleted,
         onClose = onClose,
         useLazyContainer = true,
@@ -534,7 +538,7 @@ fun ChaptersRightDrawer(
                     .weight(1f)
             ) {
                 Text(
-                    text = "No embedded chapters in this video",
+                    text = stringResource(R.string.chapters_empty_body),
                     fontFamily = SpaceGroteskFontFamily,
                     fontSize = 13.sp,
                     color = TextSecondary
@@ -598,7 +602,7 @@ fun ChaptersRightDrawer(
                             if (isActive) {
                                 Icon(
                                     imageVector = Icons.Default.PlayArrow,
-                                    contentDescription = "Active Chapter",
+                                    contentDescription = stringResource(R.string.cd_active_chapter),
                                     tint = Color.Black,
                                     modifier = Modifier.size(16.dp)
                                 )

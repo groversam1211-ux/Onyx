@@ -57,6 +57,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -65,6 +67,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.NocturnePrefs
 import com.example.model.withUniqueLazyKeys
 import com.example.player.OnlineSubtitleDownloadResult
@@ -167,7 +170,7 @@ fun OnlineSubtitleSearchRightDrawer(
     }
 
     PlayerFloatingSideTile(
-        title = "Online Subtitles",
+        title = stringResource(R.string.online_sub_title),
         icon = Icons.Default.CloudDownload,
         onClose = onClose,
         useLazyContainer = true,
@@ -181,7 +184,7 @@ fun OnlineSubtitleSearchRightDrawer(
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
                     Text(
-                        text = "$remainingDownloads left",
+                        text = pluralStringResource(R.plurals.online_sub_downloads_left, remainingDownloads, remainingDownloads),
                         fontFamily = JetBrainsMonoFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 10.sp,
@@ -204,7 +207,7 @@ fun OnlineSubtitleSearchRightDrawer(
                 singleLine = true,
                 placeholder = {
                     Text(
-                        text = "Movie or episode title",
+                        text = stringResource(R.string.online_sub_search_hint),
                         fontSize = 12.sp,
                         color = Color.White.copy(alpha = 0.45f)
                     )
@@ -226,7 +229,7 @@ fun OnlineSubtitleSearchRightDrawer(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Search,
-                            contentDescription = "Search Subtitles",
+                            contentDescription = stringResource(R.string.cd_search_subtitles),
                             tint = if (hasApiKey) accentColor else Color.White.copy(alpha = 0.35f),
                             modifier = Modifier.size(18.dp)
                         )
@@ -269,7 +272,7 @@ fun OnlineSubtitleSearchRightDrawer(
             ) {
                 Icon(
                     imageVector = Icons.Default.Language,
-                    contentDescription = "Subtitle Language",
+                    contentDescription = stringResource(R.string.cd_subtitle_language),
                     tint = accentColor,
                     modifier = Modifier.size(14.dp)
                 )
@@ -282,7 +285,7 @@ fun OnlineSubtitleSearchRightDrawer(
                 )
                 Icon(
                     imageVector = if (showLanguagePicker) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                    contentDescription = "Toggle Language Picker",
+                    contentDescription = stringResource(R.string.cd_toggle_language_picker),
                     tint = Color.White.copy(alpha = 0.7f),
                     modifier = Modifier.size(15.dp)
                 )
@@ -297,7 +300,7 @@ fun OnlineSubtitleSearchRightDrawer(
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
                     Text(
-                        text = "Hash Ready",
+                        text = stringResource(R.string.online_sub_hash_ready),
                         fontFamily = JetBrainsMonoFontFamily,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 10.sp,
@@ -377,7 +380,7 @@ fun OnlineSubtitleSearchRightDrawer(
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
-                        text = "OpenSubtitles API Key Required",
+                        text = stringResource(R.string.online_sub_api_key_required),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp,
@@ -385,7 +388,7 @@ fun OnlineSubtitleSearchRightDrawer(
                     )
                 }
                 Text(
-                    text = "Get a free API key at opensubtitles.com -> API Consumers (enable Anonymous Downloads for 5/day without login), or configure it anytime in Settings -> Subtitles.",
+                    text = stringResource(R.string.online_sub_api_key_help),
                     fontSize = 11.sp,
                     lineHeight = 15.sp,
                     color = TextSecondary
@@ -396,7 +399,7 @@ fun OnlineSubtitleSearchRightDrawer(
                     singleLine = true,
                     placeholder = {
                         Text(
-                            text = "Paste OpenSubtitles API Key",
+                            text = stringResource(R.string.online_sub_paste_api_key),
                             fontSize = 12.sp,
                             color = Color.White.copy(alpha = 0.45f)
                         )
@@ -410,7 +413,7 @@ fun OnlineSubtitleSearchRightDrawer(
                         IconButton(onClick = { showApiKeyText = !showApiKeyText }) {
                             Icon(
                                 imageVector = if (showApiKeyText) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                contentDescription = if (showApiKeyText) "Hide API key" else "Show API key",
+                                contentDescription = stringResource(if (showApiKeyText) R.string.cd_hide_api_key else R.string.cd_show_api_key),
                                 tint = Color.White.copy(alpha = 0.70f),
                                 modifier = Modifier.size(18.dp)
                             )
@@ -458,7 +461,7 @@ fun OnlineSubtitleSearchRightDrawer(
                         .testTag("online_sub_save_and_search_button")
                 ) {
                     Text(
-                        text = "Save & Search",
+                        text = stringResource(R.string.online_sub_save_and_search),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp,
@@ -492,7 +495,7 @@ fun OnlineSubtitleSearchRightDrawer(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Retry",
+                        text = stringResource(R.string.action_retry),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp,
@@ -503,7 +506,7 @@ fun OnlineSubtitleSearchRightDrawer(
                             .padding(horizontal = 6.dp, vertical = 3.dp)
                     )
                     Text(
-                        text = "Change API Key",
+                        text = stringResource(R.string.online_sub_change_api_key),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Medium,
                         fontSize = 12.sp,
@@ -537,7 +540,7 @@ fun OnlineSubtitleSearchRightDrawer(
                             modifier = Modifier.size(28.dp)
                         )
                         Text(
-                            text = "Searching OpenSubtitles...",
+                            text = stringResource(R.string.online_sub_searching),
                             fontFamily = SpaceGroteskFontFamily,
                             fontSize = 12.sp,
                             color = TextSecondary
@@ -554,7 +557,7 @@ fun OnlineSubtitleSearchRightDrawer(
                         .weight(1f)
                 ) {
                     Text(
-                        text = "No subtitles found for \"$searchQuery\". Try shortening the title or switching language.",
+                        text = stringResource(R.string.online_sub_empty_results, searchQuery),
                         fontFamily = SpaceGroteskFontFamily,
                         fontSize = 12.sp,
                         color = TextSecondary,
@@ -645,7 +648,7 @@ fun OnlineSubtitleSearchRightDrawer(
                                 ) {
                                     if (item.isHashMatch) {
                                         OnlineSubBadgePill(
-                                            text = "Exact Match",
+                                            text = stringResource(R.string.online_sub_exact_match),
                                             fg = NocturneEmerald,
                                             bg = NocturneEmerald.copy(alpha = 0.22f)
                                         )
@@ -663,7 +666,7 @@ fun OnlineSubtitleSearchRightDrawer(
                                         )
                                     }
                                     Text(
-                                        text = "${formatCompactCount(item.downloadCount)} dl",
+                                        text = stringResource(R.string.online_sub_dl_count_format, formatCompactCount(item.downloadCount)),
                                         fontFamily = JetBrainsMonoFontFamily,
                                         fontSize = 10.sp,
                                         color = TextSecondary
@@ -706,7 +709,7 @@ fun OnlineSubtitleSearchRightDrawer(
                                 } else {
                                     Icon(
                                         imageVector = Icons.Default.Download,
-                                        contentDescription = "Download Subtitle",
+                                        contentDescription = stringResource(R.string.cd_download_subtitle),
                                         tint = accentColor,
                                         modifier = Modifier.size(17.dp)
                                     )

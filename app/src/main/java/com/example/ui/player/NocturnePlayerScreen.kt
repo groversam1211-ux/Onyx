@@ -215,8 +215,10 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import com.example.locale.OnyxLocaleManager
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -304,16 +306,16 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
 import kotlin.math.roundToInt
 
-private fun AspectRatioMode.toHudPillLabel(): String = when (this) {
-    AspectRatioMode.FIT -> "Fit"
-    AspectRatioMode.FILL_CROP -> "Zoom / Crop"
-    AspectRatioMode.STRETCH -> "Fill / Stretch"
+private fun AspectRatioMode.toHudPillLabel(localizedContext: Context): String = when (this) {
+    AspectRatioMode.FIT -> localizedContext.getString(R.string.aspect_fit)
+    AspectRatioMode.FILL_CROP -> localizedContext.getString(R.string.aspect_zoom_crop)
+    AspectRatioMode.STRETCH -> localizedContext.getString(R.string.aspect_fill_stretch)
     AspectRatioMode.RATIO_16_9 -> "16:9"
     AspectRatioMode.RATIO_4_3 -> "4:3"
     AspectRatioMode.RATIO_21_9 -> "21:9"
     AspectRatioMode.RATIO_18_9 -> "18:9"
     AspectRatioMode.RATIO_1_1 -> "1:1"
-    AspectRatioMode.ORIGINAL_100 -> "100% Original"
+    AspectRatioMode.ORIGINAL_100 -> localizedContext.getString(R.string.aspect_original_100)
 }
 
 private fun computeAspectRatioScale(
@@ -676,8 +678,10 @@ fun NocturnePlayerScreen(
     val statsForNerdsEnabled by playerEngine.statsForNerdsEnabled.collectAsState()
     val chapters by playerEngine.chapters.collectAsState()
 
+    val localizedContext = remember(context) { OnyxLocaleManager.getLocalizedContext(context) }
+
     // Point 3.2: Pre-compute & remember Audio Track and Subtitle Track lists outside composition scroll frames
-    val audioTracks = remember(rawAudioTracks) {
+    val audioTracks = remember(rawAudioTracks, localizedContext) {
         rawAudioTracks.mapIndexed { idx, track ->
             val resolvedLang = resolveLanguageName(track.language)
             val displayLabel = when {
@@ -685,12 +689,12 @@ fun NocturnePlayerScreen(
                     "${track.label} - $resolvedLang"
                 track.label.isNotBlank() -> track.label
                 resolvedLang != null -> resolvedLang
-                else -> "Audio Track ${idx + 1}"
+                else -> localizedContext.getString(R.string.player_audio_track_index, idx + 1)
             }
             track.copy(label = displayLabel)
         }
     }
-    val subtitleTracks = remember(rawSubtitleTracks) {
+    val subtitleTracks = remember(rawSubtitleTracks, localizedContext) {
         rawSubtitleTracks.mapIndexed { idx, track ->
             val resolvedLang = resolveLanguageName(track.language)
             val displayLabel = when {
@@ -698,7 +702,7 @@ fun NocturnePlayerScreen(
                     "${track.label} - $resolvedLang"
                 track.label.isNotBlank() -> track.label
                 resolvedLang != null -> resolvedLang
-                else -> "Subtitle ${idx + 1}"
+                else -> localizedContext.getString(R.string.player_subtitle_track_index, idx + 1)
             }
             track.copy(label = displayLabel)
         }
@@ -894,7 +898,7 @@ fun NocturnePlayerScreen(
         zoomScale = 1.0f
         zoomOffsetX = 0f
         zoomOffsetY = 0f
-        aspectRatioPillText = nextMode.toHudPillLabel()
+        aspectRatioPillText = nextMode.toHudPillLabel(localizedContext)
         aspectRatioPillToken += 1
     }
 
@@ -1805,7 +1809,7 @@ fun NocturnePlayerScreen(
                         }
                         android.widget.Toast.makeText(
                             context,
-                            "Applied subtitle font: ${result.displayName}",
+                            localizedContext.getString(R.string.subtitle_font_applied, result.displayName),
                             android.widget.Toast.LENGTH_SHORT
                         ).show()
                     }
@@ -1852,7 +1856,7 @@ fun NocturnePlayerScreen(
             }
             isLocked -> {
                 showLockedPadlock = true
-                playerEngine.showGlassToast("Screen Locked — tap padlock to unlock", isCritical = true)
+                playerEngine.showGlassToast(localizedContext.getString(R.string.player_screen_locked_hint), isCritical = true)
             }
             isHudCustomizeMode -> {
                 isHudCustomizeMode = false
@@ -2295,9 +2299,9 @@ fun NocturnePlayerScreen(
                         }
                     }
                     if (savedOk) {
-                        playerEngine.showGlassToast("Screenshot saved to Pictures/Onyx", isCritical = true)
+                        playerEngine.showGlassToast(localizedContext.getString(R.string.player_screenshot_saved), isCritical = true)
                     } else {
-                        playerEngine.showGlassToast("Screenshot captured", isCritical = true)
+                        playerEngine.showGlassToast(localizedContext.getString(R.string.player_screenshot_captured), isCritical = true)
                     }
                 }
             }
@@ -2317,10 +2321,10 @@ fun NocturnePlayerScreen(
                 }
                 if (isCurrentlyLandscape) {
                     activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-                    playerEngine.showGlassToast("Orientation: Portrait")
+                    playerEngine.showGlassToast(localizedContext.getString(R.string.player_orientation_portrait))
                 } else {
                     activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                    playerEngine.showGlassToast("Orientation: Landscape")
+                    playerEngine.showGlassToast(localizedContext.getString(R.string.player_orientation_landscape))
                 }
             }
             QuickActionItem.LOOP -> playerEngine.cycleLoopMode()
@@ -2372,7 +2376,7 @@ fun NocturnePlayerScreen(
                 isHudVisible = false
                 showLockedPadlock = true
                 activeRightDrawer = ActiveRightDrawer.NONE
-                playerEngine.showGlassToast("Screen Locked", isCritical = true)
+                playerEngine.showGlassToast(localizedContext.getString(R.string.player_screen_locked), isCritical = true)
             }
             QuickActionItem.ASPECT_RATIO -> {
                 val nextMode = playerEngine.cycleAspectRatio(isLandscape)
@@ -2382,7 +2386,7 @@ fun NocturnePlayerScreen(
                 isHudVisible = false
                 activeRightDrawer = ActiveRightDrawer.NONE
                 if (isPlayingFromVault) {
-                    playerEngine.showGlassToast("PiP is disabled for Private Vault", isCritical = true)
+                    playerEngine.showGlassToast(localizedContext.getString(R.string.toast_pip_disabled_vault), isCritical = true)
                 } else {
                     val activity = context as? Activity
                     playerEngine.saveCurrentProgressSnapshot()
@@ -2392,7 +2396,7 @@ fun NocturnePlayerScreen(
                                 viewModel.enterCustomResizablePopup(activity = activity, moveToBack = true)
                             } else {
                                 playerEngine.showGlassToast(
-                                    "Enable 'Display over other apps' for Resizable Popup",
+                                    localizedContext.getString(R.string.player_overlay_permission_popup),
                                     isCritical = true
                                 )
                                 com.example.player.OnyxFloatingPopupManager.openOverlayPermissionSettings(context)
@@ -2889,13 +2893,13 @@ fun NocturnePlayerScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Headphones,
-                        contentDescription = "Audio Only Mode",
+                        contentDescription = stringResource(R.string.cd_audio_only_mode),
                         tint = NocturneCyan,
                         modifier = Modifier.size(56.dp)
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = "Audio-Only OLED Battery Saver",
+                        text = stringResource(R.string.player_audio_only_oled),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 16.sp,
@@ -3248,7 +3252,7 @@ fun NocturnePlayerScreen(
                 isHudVisible = false
                 showLockedPadlock = true
                 activeRightDrawer = ActiveRightDrawer.NONE
-                playerEngine.showGlassToast("Screen Locked")
+                playerEngine.showGlassToast(localizedContext.getString(R.string.player_screen_locked))
             },
             onSingleTapHudToggle = {
                 if (activeRightDrawer != ActiveRightDrawer.NONE || activeModal != ActivePlayerModal.NONE || showNetworkStreamDialog) {
@@ -3372,7 +3376,7 @@ fun NocturnePlayerScreen(
                     isLocked = false
                     showLockedPadlock = false
                     isHudVisible = true
-                    playerEngine.showGlassToast("Controls Unlocked")
+                    playerEngine.showGlassToast(localizedContext.getString(R.string.player_controls_unlocked))
                 }
             }
 
@@ -3955,7 +3959,7 @@ fun NocturnePlayerScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = "Back",
+                                    contentDescription = stringResource(R.string.action_back),
                                     tint = Color.White,
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -3965,7 +3969,7 @@ fun NocturnePlayerScreen(
                     } else if (isM3eControls) {
                         M3eTopBarIconButton(
                             icon = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
+                            contentDescription = stringResource(R.string.action_back),
                             accentColor = topBarAccent,
                             m3PrimaryHint = onyxTheme.m3Primary,
                             interactionSource = backInteraction,
@@ -3987,7 +3991,7 @@ fun NocturnePlayerScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Back",
+                                contentDescription = stringResource(R.string.action_back),
                                 tint = TextPrimary,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -4140,7 +4144,7 @@ fun NocturnePlayerScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.MoreVert,
-                                    contentDescription = "More Controls",
+                                    contentDescription = stringResource(R.string.cd_more_controls),
                                     tint = Color.White,
                                     modifier = Modifier.size(19.dp)
                                 )
@@ -4150,7 +4154,7 @@ fun NocturnePlayerScreen(
                         val isMoreLit = activeRightDrawer == ActiveRightDrawer.MORE_POWER_GRID
                         M3eTopBarIconButton(
                             icon = Icons.Default.MoreVert,
-                            contentDescription = "More Controls",
+                            contentDescription = stringResource(R.string.cd_more_controls),
                             accentColor = topBarAccent,
                             m3PrimaryHint = onyxTheme.m3Primary,
                             interactionSource = moreInteraction,
@@ -4183,7 +4187,7 @@ fun NocturnePlayerScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.MoreVert,
-                                contentDescription = "More Controls",
+                                contentDescription = stringResource(R.string.cd_more_controls),
                                 tint = if (activeRightDrawer == ActiveRightDrawer.MORE_POWER_GRID) {
                                     Color.White
                                 } else {
@@ -4535,7 +4539,7 @@ fun NocturnePlayerScreen(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.ChevronRight,
-                                            contentDescription = "Expand Quick Tools",
+                                            contentDescription = stringResource(R.string.cd_expand_quick_tools),
                                             tint = expandBtnSpec.iconTint,
                                             modifier = Modifier.size(18.dp)
                                         )
@@ -5355,7 +5359,9 @@ fun NocturnePlayerScreen(
                             val curIdx = speeds.indexOfFirst { kotlin.math.abs(it - gestureConfig.longPressSpeedMultiplier) < 0.05f }
                             val nextSpeed = speeds[(curIdx + 1) % speeds.size]
                             viewModel.updateGestureConfig { it.copy(longPressSpeedMultiplier = nextSpeed) }
-                            playerEngine.showGlassToast("Long-Press Speed FF: ${formatSpeedLabel(nextSpeed)}")
+                            playerEngine.showGlassToast(
+                                localizedContext.getString(R.string.player_long_press_speed_ff, formatSpeedLabel(nextSpeed))
+                            )
                         },
                         onOpenEqualizer = { activeRightDrawer = ActiveRightDrawer.PRO_EQUALIZER },
                         onOpenSubtitleStyle = { activeRightDrawer = ActiveRightDrawer.SUBTITLE },
@@ -5454,11 +5460,13 @@ fun NocturnePlayerScreen(
 
                 ActiveRightDrawer.PLAYLISTS -> {
                     val isVaultPlayback by viewModel.isPlayingFromVault.collectAsState()
-                    val scopedFolderLabel = remember(isVaultPlayback, currentVideo?.bucketName) {
+                    val vaultLabel = stringResource(R.string.vault_title)
+                    val defaultPlaylistLabel = stringResource(R.string.ribbon_playlist)
+                    val scopedFolderLabel = remember(isVaultPlayback, currentVideo?.bucketName, vaultLabel, defaultPlaylistLabel) {
                         if (isVaultPlayback) {
-                            "Vault"
+                            vaultLabel
                         } else {
-                            currentVideo?.bucketName?.takeIf { it.isNotBlank() } ?: "Playlist"
+                            currentVideo?.bucketName?.takeIf { it.isNotBlank() } ?: defaultPlaylistLabel
                         }
                     }
                     PlaylistsQueueRightDrawer(
@@ -5820,7 +5828,7 @@ fun NocturnePlayerScreen(
             ) { pillTokens ->
                 Icon(
                     imageVector = Icons.Default.AspectRatio,
-                    contentDescription = "Aspect ratio mode",
+                    contentDescription = stringResource(R.string.cd_aspect_ratio_mode),
                     tint = pillTokens.accentIconTint,
                     modifier = Modifier.size(18.dp)
                 )
@@ -5902,7 +5910,7 @@ fun NocturnePlayerScreen(
                     contentSpacing = 5.dp
                 ) { pillTokens ->
                     Text(
-                        text = "${formatSpeedLabel(gestureConfig.longPressSpeedMultiplier)} Speed",
+                        text = stringResource(R.string.player_speed_label_format, formatSpeedLabel(gestureConfig.longPressSpeedMultiplier)),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 12.sp,
@@ -5911,7 +5919,7 @@ fun NocturnePlayerScreen(
                     )
                     Icon(
                         imageVector = Icons.Rounded.FastForward,
-                        contentDescription = "Fast Forward",
+                        contentDescription = stringResource(R.string.cd_fast_forward),
                         tint = pillTokens.speedChevronTint,
                         modifier = Modifier.size(15.dp)
                     )
@@ -6526,7 +6534,7 @@ private fun ThemedTransportCluster(
     modifier: Modifier = Modifier
 ) {
     val playIcon = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow
-    val playContentDesc = if (isPlaying) "Pause" else "Play"
+    val playContentDesc = stringResource(if (isPlaying) R.string.cd_pause else R.string.action_play)
     // Section 6: Prev and Next are identical 44.dp buttons with symmetric 18.dp spacing around the 60.dp Play/Pause button
     val centerSize = 60.dp
     val spacing = 18.dp
@@ -6552,7 +6560,7 @@ private fun ThemedTransportCluster(
                 ) {
                     Icon(
                         imageVector = Icons.Default.SkipPrevious,
-                        contentDescription = "Previous Video",
+                        contentDescription = stringResource(R.string.cd_previous_video),
                         tint = TextPrimary,
                         modifier = Modifier.size(22.dp)
                     )
@@ -6586,7 +6594,7 @@ private fun ThemedTransportCluster(
                 ) {
                     Icon(
                         imageVector = Icons.Default.SkipNext,
-                        contentDescription = "Next Video",
+                        contentDescription = stringResource(R.string.cd_next_video),
                         tint = TextPrimary,
                         modifier = Modifier.size(22.dp)
                     )
@@ -6615,7 +6623,7 @@ private fun ThemedTransportCluster(
                 ) {
                     Icon(
                         imageVector = Icons.Default.SkipPrevious,
-                        contentDescription = "Previous Video",
+                        contentDescription = stringResource(R.string.cd_previous_video),
                         tint = TextPrimary,
                         modifier = Modifier.size(22.dp)
                     )
@@ -6651,7 +6659,7 @@ private fun ThemedTransportCluster(
                 ) {
                     Icon(
                         imageVector = Icons.Default.SkipNext,
-                        contentDescription = "Next Video",
+                        contentDescription = stringResource(R.string.cd_next_video),
                         tint = TextPrimary,
                         modifier = Modifier.size(22.dp)
                     )
@@ -6676,7 +6684,7 @@ private fun ThemedTransportCluster(
                 ) {
                     Icon(
                         imageVector = Icons.Default.SkipPrevious,
-                        contentDescription = "Previous Video",
+                        contentDescription = stringResource(R.string.cd_previous_video),
                         tint = Color.White,
                         modifier = Modifier.size(22.dp)
                     )
@@ -6712,7 +6720,7 @@ private fun ThemedTransportCluster(
                 ) {
                     Icon(
                         imageVector = Icons.Default.SkipNext,
-                        contentDescription = "Next Video",
+                        contentDescription = stringResource(R.string.cd_next_video),
                         tint = Color.White,
                         modifier = Modifier.size(22.dp)
                     )
@@ -6742,7 +6750,7 @@ private fun ThemedTransportCluster(
                 ) {
                     Icon(
                         imageVector = Icons.Default.SkipPrevious,
-                        contentDescription = "Previous Video",
+                        contentDescription = stringResource(R.string.cd_previous_video),
                         tint = TextPrimary,
                         modifier = Modifier.size(22.dp)
                     )
@@ -6775,7 +6783,7 @@ private fun ThemedTransportCluster(
                 ) {
                     Icon(
                         imageVector = Icons.Default.SkipNext,
-                        contentDescription = "Next Video",
+                        contentDescription = stringResource(R.string.cd_next_video),
                         tint = TextPrimary,
                         modifier = Modifier.size(22.dp)
                     )
@@ -6804,7 +6812,7 @@ private fun ThemedTransportCluster(
                 ) {
                     Icon(
                         imageVector = Icons.Default.SkipPrevious,
-                        contentDescription = "Previous Video",
+                        contentDescription = stringResource(R.string.cd_previous_video),
                         tint = TextPrimary,
                         modifier = Modifier.size(21.dp)
                     )
@@ -6841,7 +6849,7 @@ private fun ThemedTransportCluster(
                 ) {
                     Icon(
                         imageVector = Icons.Default.SkipNext,
-                        contentDescription = "Next Video",
+                        contentDescription = stringResource(R.string.cd_next_video),
                         tint = TextPrimary,
                         modifier = Modifier.size(21.dp)
                     )
@@ -6869,7 +6877,7 @@ private fun ThemedTransportCluster(
                 ) {
                     Icon(
                         imageVector = Icons.Default.SkipPrevious,
-                        contentDescription = "Previous Video",
+                        contentDescription = stringResource(R.string.cd_previous_video),
                         tint = TextPrimary,
                         modifier = Modifier.size(20.dp)
                     )
@@ -6909,7 +6917,7 @@ private fun ThemedTransportCluster(
                 ) {
                     Icon(
                         imageVector = Icons.Default.SkipNext,
-                        contentDescription = "Next Video",
+                        contentDescription = stringResource(R.string.cd_next_video),
                         tint = TextPrimary,
                         modifier = Modifier.size(20.dp)
                     )
@@ -6939,7 +6947,7 @@ private fun ThemedTransportCluster(
                 ) {
                     Icon(
                         imageVector = Icons.Default.SkipPrevious,
-                        contentDescription = "Previous Video",
+                        contentDescription = stringResource(R.string.cd_previous_video),
                         tint = accentColor,
                         modifier = Modifier.size(22.dp)
                     )
@@ -6981,7 +6989,7 @@ private fun ThemedTransportCluster(
                 ) {
                     Icon(
                         imageVector = Icons.Default.SkipNext,
-                        contentDescription = "Next Video",
+                        contentDescription = stringResource(R.string.cd_next_video),
                         tint = accentColor,
                         modifier = Modifier.size(22.dp)
                     )
@@ -7043,7 +7051,7 @@ private fun ThemedTransportCluster(
                 ) {
                     Icon(
                         imageVector = Icons.Default.SkipPrevious,
-                        contentDescription = "Previous Video",
+                        contentDescription = stringResource(R.string.cd_previous_video),
                         tint = Color.White,
                         modifier = Modifier.size(22.dp)
                     )
@@ -7103,7 +7111,7 @@ private fun ThemedTransportCluster(
                 ) {
                     Icon(
                         imageVector = Icons.Default.SkipNext,
-                        contentDescription = "Next Video",
+                        contentDescription = stringResource(R.string.cd_next_video),
                         tint = Color.White,
                         modifier = Modifier.size(22.dp)
                     )
@@ -7182,7 +7190,7 @@ private fun ThemedTransportCluster(
                 ) {
                     Icon(
                         imageVector = Icons.Default.SkipPrevious,
-                        contentDescription = "Previous Video",
+                        contentDescription = stringResource(R.string.cd_previous_video),
                         tint = M3eSoloInactiveIcon,
                         modifier = Modifier.size(24.dp)
                     )
@@ -7234,7 +7242,7 @@ private fun ThemedTransportCluster(
                 ) {
                     Icon(
                         imageVector = Icons.Default.SkipNext,
-                        contentDescription = "Next Video",
+                        contentDescription = stringResource(R.string.cd_next_video),
                         tint = M3eSoloInactiveIcon,
                         modifier = Modifier.size(24.dp)
                     )
@@ -9000,27 +9008,28 @@ private fun ContinuousRibbonToolItem(
     }
 }
 
+@Composable
 private fun shortRibbonLabel(item: QuickActionItem): String {
     return when (item) {
-        QuickActionItem.SPEED -> "Speed"
-        QuickActionItem.SCREENSHOT -> "Shot"
-        QuickActionItem.BACKGROUND_PLAY -> "BG Play"
-        QuickActionItem.SCREEN_ROTATION -> "Rotate"
-        QuickActionItem.LOOP -> "Loop"
-        QuickActionItem.NIGHT_MODE -> "Night"
-        QuickActionItem.CUSTOMISE_ITEMS -> "Customize"
-        QuickActionItem.SHUFFLE -> "Shuffle"
-        QuickActionItem.MUTE -> "Mute"
-        QuickActionItem.SLEEP_TIMER -> "Timer"
+        QuickActionItem.SPEED -> stringResource(R.string.ribbon_speed)
+        QuickActionItem.SCREENSHOT -> stringResource(R.string.ribbon_shot)
+        QuickActionItem.BACKGROUND_PLAY -> stringResource(R.string.ribbon_bg_play)
+        QuickActionItem.SCREEN_ROTATION -> stringResource(R.string.ribbon_rotate)
+        QuickActionItem.LOOP -> stringResource(R.string.ribbon_loop)
+        QuickActionItem.NIGHT_MODE -> stringResource(R.string.ribbon_night)
+        QuickActionItem.CUSTOMISE_ITEMS -> stringResource(R.string.ribbon_customize)
+        QuickActionItem.SHUFFLE -> stringResource(R.string.ribbon_shuffle)
+        QuickActionItem.MUTE -> stringResource(R.string.ribbon_mute)
+        QuickActionItem.SLEEP_TIMER -> stringResource(R.string.ribbon_timer)
         QuickActionItem.AB_REPEAT -> "A-B"
-        QuickActionItem.EQUALIZER -> "Equalizer"
-        QuickActionItem.AUDIO_TRACK -> "Audio"
-        QuickActionItem.SUBTITLES -> "Subtitle"
+        QuickActionItem.EQUALIZER -> stringResource(R.string.ribbon_equalizer)
+        QuickActionItem.AUDIO_TRACK -> stringResource(R.string.ribbon_audio)
+        QuickActionItem.SUBTITLES -> stringResource(R.string.ribbon_subtitle)
         QuickActionItem.DECODER_BADGE -> "HW+"
-        QuickActionItem.SCREEN_LOCK -> "Lock"
-        QuickActionItem.ASPECT_RATIO -> "Zoom"
+        QuickActionItem.SCREEN_LOCK -> stringResource(R.string.ribbon_lock)
+        QuickActionItem.ASPECT_RATIO -> stringResource(R.string.ribbon_zoom)
         QuickActionItem.PIP_MODE -> "PiP"
-        QuickActionItem.PLAYLISTS -> "Playlist"
+        QuickActionItem.PLAYLISTS -> stringResource(R.string.ribbon_playlist)
     }
 }
 
@@ -9126,7 +9135,7 @@ private fun CustomizableHudSlotView(
             ) {
                 Icon(
                     imageVector = Icons.Default.Add,
-                    contentDescription = "Empty HUD Slot",
+                    contentDescription = stringResource(R.string.cd_empty_hud_slot),
                     tint = if (isSlotEmphasized) Color(0xFF4ADE80) else Color(0xFF22C55E),
                     modifier = Modifier.size(16.dp)
                 )
@@ -9786,7 +9795,7 @@ private fun CenteredCustomizeHudModalCard(
     ) {
         // Compact Header Instruction
         Text(
-            text = "Tap to toggle, or hold & drag to reorder",
+            text = stringResource(R.string.hud_customize_hint),
             fontFamily = InterFontFamily,
             fontWeight = FontWeight.Medium,
             fontSize = if (isPortrait) 10.5.sp else 11.sp,
@@ -10004,7 +10013,7 @@ private fun CenteredCustomizeHudModalCard(
                 if (pagerState.currentPage > 0) {
                     Icon(
                         imageVector = Icons.Default.ChevronLeft,
-                        contentDescription = "Previous icons page",
+                        contentDescription = stringResource(R.string.cd_previous_icons_page),
                         tint = Color.White.copy(alpha = 0.65f),
                         modifier = Modifier
                             .align(Alignment.CenterStart)
@@ -10021,7 +10030,7 @@ private fun CenteredCustomizeHudModalCard(
                 if (pagerState.currentPage < modalPages.lastIndex) {
                     Icon(
                         imageVector = Icons.Default.ChevronRight,
-                        contentDescription = "Next icons page",
+                        contentDescription = stringResource(R.string.cd_next_icons_page),
                         tint = Color.White.copy(alpha = 0.65f),
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
@@ -10059,7 +10068,7 @@ private fun CenteredCustomizeHudModalCard(
                     .testTag("customize_hud_cancel_button")
             ) {
                 Text(
-                    text = "Cancel",
+                    text = stringResource(R.string.action_cancel),
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.Medium,
                     fontSize = if (isPortrait) 11.5.sp else 12.sp,
@@ -10080,7 +10089,7 @@ private fun CenteredCustomizeHudModalCard(
                     .testTag("customize_hud_apply_button")
             ) {
                 Text(
-                    text = "Apply",
+                    text = stringResource(R.string.action_apply),
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = if (isPortrait) 11.5.sp else 12.sp,
@@ -10191,7 +10200,7 @@ private fun CustomizeHudGridCell(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Check,
-                        contentDescription = "Active on HUD",
+                        contentDescription = stringResource(R.string.cd_active_on_hud),
                         tint = OledBlack,
                         modifier = Modifier.size(8.dp)
                     )
@@ -10208,7 +10217,7 @@ private fun CustomizeHudGridCell(
                 ) {
                     Icon(
                         imageVector = Icons.Default.PanToolAlt,
-                        contentDescription = "Hold 0.5s to Drag",
+                        contentDescription = stringResource(R.string.cd_hold_to_drag),
                         tint = Color.White,
                         modifier = Modifier.size(7.dp)
                     )
@@ -10232,20 +10241,21 @@ private fun CustomizeHudGridCell(
     }
 }
 
+@Composable
 private fun customizeGridLabel(item: QuickActionItem): String {
     return when (item) {
-        QuickActionItem.DECODER_BADGE -> "HW+ Accel"
-        QuickActionItem.PLAYLISTS -> "Playlists"
-        QuickActionItem.AUDIO_TRACK -> "Audio"
-        QuickActionItem.SUBTITLES -> "Subtitles"
-        QuickActionItem.PIP_MODE -> "PiP Window"
-        QuickActionItem.ASPECT_RATIO -> "Zoom"
-        QuickActionItem.SCREEN_ROTATION -> "Rotation"
-        QuickActionItem.SPEED -> "Speed"
-        QuickActionItem.EQUALIZER -> "Equalizer"
-        QuickActionItem.SLEEP_TIMER -> "Timer"
-        QuickActionItem.BACKGROUND_PLAY -> "BG Play"
-        QuickActionItem.LOOP -> "Loop"
+        QuickActionItem.DECODER_BADGE -> stringResource(R.string.hud_tile_hw_accel)
+        QuickActionItem.PLAYLISTS -> stringResource(R.string.tab_playlists)
+        QuickActionItem.AUDIO_TRACK -> stringResource(R.string.ribbon_audio)
+        QuickActionItem.SUBTITLES -> stringResource(R.string.hud_tile_subtitles)
+        QuickActionItem.PIP_MODE -> stringResource(R.string.hud_tile_pip_window)
+        QuickActionItem.ASPECT_RATIO -> stringResource(R.string.ribbon_zoom)
+        QuickActionItem.SCREEN_ROTATION -> stringResource(R.string.hud_tile_rotation)
+        QuickActionItem.SPEED -> stringResource(R.string.ribbon_speed)
+        QuickActionItem.EQUALIZER -> stringResource(R.string.ribbon_equalizer)
+        QuickActionItem.SLEEP_TIMER -> stringResource(R.string.ribbon_timer)
+        QuickActionItem.BACKGROUND_PLAY -> stringResource(R.string.ribbon_bg_play)
+        QuickActionItem.LOOP -> stringResource(R.string.ribbon_loop)
         else -> item.label
     }
 }
@@ -10276,13 +10286,16 @@ private fun AbRepeatGlyphIcon(
 ) {
     val isPendingA = abLoopState == 1
     val letterBTint = if (isPendingA) tint.copy(alpha = 0.35f) else tint
+    val abContentDesc = stringResource(
+        when (abLoopState) {
+            1 -> R.string.cd_ab_repeat_point_a_set
+            2 -> R.string.cd_ab_repeat_active
+            else -> R.string.cd_ab_repeat
+        }
+    )
     Canvas(
         modifier = modifier.semantics {
-            contentDescription = when (abLoopState) {
-                1 -> "A-B Repeat: Point A set"
-                2 -> "A-B Repeat: Active"
-                else -> "A-B Repeat"
-            }
+            contentDescription = abContentDesc
         }
     ) {
         val w = size.width
@@ -10454,7 +10467,7 @@ private fun LiveDecoderTelemetryHud(
             .testTag("live_decoder_debug_overlay")
     ) {
         Text(
-            text = "ONYX TELEMETRY [$decoderBadge]",
+            text = stringResource(R.string.telemetry_onyx_header, decoderBadge),
             fontFamily = JetBrainsMonoFontFamily,
             fontWeight = FontWeight.Bold,
             fontSize = 10.sp,
@@ -10467,25 +10480,30 @@ private fun LiveDecoderTelemetryHud(
             "—"
         }
         Text(
-            text = "FPS: $fpsDisplay | Drops: ${telemetry.droppedFrames} | Res: $resolutionBadge",
+            text = stringResource(R.string.telemetry_fps_drops_res, fpsDisplay, telemetry.droppedFrames, resolutionBadge),
             fontFamily = JetBrainsMonoFontFamily,
             fontSize = 10.sp,
             color = TextPrimary
         )
         Text(
-            text = "Video Decoder: ${telemetry.videoCodecName}",
+            text = stringResource(R.string.telemetry_video_decoder_line, telemetry.videoCodecName),
             fontFamily = JetBrainsMonoFontFamily,
             fontSize = 10.sp,
             color = NocturneCyan
         )
         Text(
-            text = "Audio Decoder: ${telemetry.audioCodecName}",
+            text = stringResource(R.string.telemetry_audio_decoder_line, telemetry.audioCodecName),
             fontFamily = JetBrainsMonoFontFamily,
             fontSize = 10.sp,
             color = TextSecondary
         )
         Text(
-            text = "Bitrate: ${telemetry.videoBitrateKbps} kbps | Buf: ${telemetry.bufferedDurationMs / 1000}s | RAM: ${telemetry.ramAllocatedMb} MB",
+            text = stringResource(
+                R.string.telemetry_bitrate_buf_ram,
+                telemetry.videoBitrateKbps,
+                telemetry.bufferedDurationMs / 1000,
+                telemetry.ramAllocatedMb
+            ),
             fontFamily = JetBrainsMonoFontFamily,
             fontSize = 10.sp,
             color = NocturneAmber
@@ -10513,7 +10531,7 @@ private fun AskEveryTimeResumeBanner(
             .testTag("ask_resume_banner")
     ) {
         Text(
-            text = "Resume from ${formatDuration(positionMs)}?",
+            text = stringResource(R.string.player_resume_from_prompt, formatDuration(positionMs)),
             fontFamily = SpaceGroteskFontFamily,
             fontWeight = FontWeight.Bold,
             fontSize = 13.sp,
@@ -10527,7 +10545,7 @@ private fun AskEveryTimeResumeBanner(
                 .padding(horizontal = 12.dp, vertical = 5.dp)
         ) {
             Text(
-                text = "Resume",
+                text = stringResource(R.string.action_resume),
                 fontFamily = SpaceGroteskFontFamily,
                 fontWeight = FontWeight.Bold,
                 fontSize = 12.sp,
@@ -10542,7 +10560,7 @@ private fun AskEveryTimeResumeBanner(
                 .padding(horizontal = 12.dp, vertical = 5.dp)
         ) {
             Text(
-                text = "Start Over",
+                text = stringResource(R.string.action_start_over),
                 fontFamily = SpaceGroteskFontFamily,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 12.sp,
@@ -11178,7 +11196,7 @@ private fun FloatingAbRepeatPill(
                 )
         ) {
             Text(
-                text = "A-B Loop:",
+                text = stringResource(R.string.player_ab_loop_prefix),
                 fontFamily = SpaceGroteskFontFamily,
                 fontWeight = FontWeight.Bold,
                 fontSize = if (isAbPortrait) 11.sp else 12.sp,
@@ -11187,7 +11205,7 @@ private fun FloatingAbRepeatPill(
                 softWrap = false
             )
             AbPillActionChip(
-                text = abPointAMs?.let { "A: ${formatDuration(it)}" } ?: "Set A",
+                text = abPointAMs?.let { "A: ${formatDuration(it)}" } ?: stringResource(R.string.player_ab_set_a),
                 isSet = isPointASet,
                 isPortrait = isAbPortrait,
                 isM3e = isM3e,
@@ -11196,7 +11214,7 @@ private fun FloatingAbRepeatPill(
                 onClick = onSetPointA
             )
             AbPillActionChip(
-                text = abPointBMs?.let { "B: ${formatDuration(it)}" } ?: "Set B",
+                text = abPointBMs?.let { "B: ${formatDuration(it)}" } ?: stringResource(R.string.player_ab_set_b),
                 isSet = isPointBSet,
                 isPortrait = isAbPortrait,
                 isM3e = isM3e,
@@ -11205,7 +11223,7 @@ private fun FloatingAbRepeatPill(
                 onClick = onSetPointB
             )
             AbPillActionChip(
-                text = "Clear",
+                text = stringResource(R.string.action_clear),
                 isSet = false,
                 isPortrait = isAbPortrait,
                 isM3e = isM3e,
